@@ -2384,7 +2384,10 @@ function dailyPlan(c, raw = false) {
   const np = nextPeriod(c.ym), nIt = S.essentials.map(e => [isCore(e), itemFor(S, e, np) * rate(cOf(e))]), nTot = nIt.reduce((a, x) => a + x[1], 0);
   const floorN = sp.debtOn && nTot > 0 ? sp.En * nIt.filter(x => x[0]).reduce((a, x) => a + x[1], 0) / nTot : 0;
   const plan = !raw && S.monthPlan?.ym === c.ym ? S.monthPlan : null; // 🧮 اللي اخترته في "رتّب فلوسي"
-  const needM = plan ? Math.max(0, plan.m - Math.max(0, (c.mo.essSpent || 0) - plan.spent0)) : all.reduce((a, r) => a + r.remain, 0);
+  // مصاريف أساسيات من غير بند (زي "دفعت 95") بتنقص من المحتاج لآخر الدورة برضه، مش من احتياطي الـ10 أيام
+  // (طلب صاحب الحساب، 2026-11-29: دفع 95 من الـ140 وفضل شايف 140 والاحتياطي ناقص 95)
+  const noItem = Math.max(0, (c.mo.essSpent || 0) - Object.values(c.mo.items || {}).reduce((a, v) => a + (+v || 0), 0));
+  const needM = plan ? Math.max(0, plan.m - Math.max(0, (c.mo.essSpent || 0) - plan.spent0)) : Math.max(0, all.reduce((a, r) => a + r.remain, 0) - noItem);
   const En = plan ? Math.min(sp.debtOn ? sp.En : 0, plan.n) : (sp.debtOn ? sp.En : 0), solfa = -funNeg;
   const PK = pocketsOf(realHave, needM, En, floorM), P0 = pocketsOf(realHave + solfa, needM, En, floorM); // P0 = لو مفيش سلفة
   const fromN = Math.max(0, P0.pk2 - PK.pk2), fromM = Math.max(0, P0.pk1 - PK.pk1), fromX = Math.max(0, P0.extra - PK.extra);
