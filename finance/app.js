@@ -3344,7 +3344,13 @@ async function flowSpend(preset) {
   const cat = BX[bucket].n;
   let item = null, sub = '';
   if (bucket === 'essentials') {
-    const it = await ask(L('أنهي بند في الأساسيات؟', 'Which Essentials item?'), [...S.essentials.map(e => ({ l: `${e.icon} ${e.name}`, v: 'e:' + e.id })), BACK]); if (it === null) return;
+    // كل بند بالفاضل منه الدورة دي وبعملته، واللي لسه محتاج فلوس الأول (طلب صاحب الحساب، 2026-11-29:
+    // دفع 95 من الأكل واتسجلت على Living بالغلط، فالـ140 ما اتغيرتش)
+    const remOf = new Map(); try { for (const r of dailyPlan(ctx()).items) remOf.set(r.id, r.remain); } catch { /* من غير الفاضل */ }
+    const opts = S.essentials.map(e => { const cu = cOf(e) || 'AED', r = remOf.get(e.id), left = r == null ? null : r / rate(cu);
+      return { e, left, l: `${e.icon || '🧾'} ${e.name} · ${left == null ? L('مش الدورة دي', 'not this cycle') : `${L('فاضل', 'left')} ${fmt(left)} ${CUR[cu]?.s || cu}`}` }; })
+      .sort((a, b) => ((b.left || 0) > 0.5) - ((a.left || 0) > 0.5));
+    const it = await ask(L('أنهي بند في الأساسيات؟', 'Which Essentials item?'), [...opts.map(o => ({ l: o.l, v: 'e:' + o.e.id })), BACK]); if (it === null) return;
     const e = S.essentials.find(e => 'e:' + e.id === it) || S.essentials.find(e => e.name === String(it).trim());
     if (!e) return bot(L('البند ده مش في الأساسيات. ضيفه الأول من كارت الأساسيات، أو سجّله على "فلوس حرّة".', 'That item isn\'t in your Essentials. Add it from the Essentials card first, or log it under "Fun free money".'));
     item = e.id; sub = e.name;
@@ -3390,8 +3396,9 @@ async function flowSpend(preset) {
   const c = ctx();
   let msg;
   if (bucket === 'essentials') {
-    const e = S.essentials.find(x => x.id === item), sp = c.mo.items[item] || 0;
-    msg = L(`اتسجلت على ${esc(note)}. صرفت منه ${fmt(sp)} من ${fmt(e?.amount || 0)} الشهر ده${sp > (e?.amount || 0) ? ' 🚨 عدّيت الميزانية' : ''}.`, `Logged under ${esc(note)}. You've spent ${fmt(sp)} of ${fmt(e?.amount || 0)} on it this month${sp > (e?.amount || 0) ? ' 🚨 over budget' : ''}.`);
+    // المصروف متخزّن بالدرهم، والميزانية بعملة البند: نحوّل المصروف لعملة البند عشان المقارنة تبقى صح
+    const e = S.essentials.find(x => x.id === item), ic = cOf(e || {}) || 'AED', sy = CUR[ic]?.s || ic, sp = (c.mo.items[item] || 0) / rate(ic), bud = e ? itemFor(S, e, c.ym) : 0;
+    msg = L(`اتسجلت على ${esc(note)}. صرفت منه ${fmt(sp)} ${sy} من ${fmt(bud)} ${sy} الدورة دي${sp > bud + 0.5 ? ' 🚨 عدّيت الميزانية' : ''}.`, `Logged under ${esc(note)}. You've spent ${fmt(sp)} ${sy} of ${fmt(bud)} ${sy} on it this cycle${sp > bud + 0.5 ? ' 🚨 over budget' : ''}.`);
   } else if (bucket === 'reward') {
     msg = c.R.rewardAED >= 0 ? L(`اتخصمت من الفلوس الحرّة. فاضل في الحصّالة ${fmt(c.R.rewardAED)} درهم.`, `Taken out of Fun free money. ${fmt(c.R.rewardAED)} AED left in the jar.`) : L(`🫙 الحصّالة فضيت، والسلفة من الأساسيات بقت ${fmt(-c.R.rewardAED)} درهم${solfaPaydays(c, -c.R.rewardAED)}. هتترد من نصيب الفلوس الحرّة في القبض الجاي.`, `🫙 The jar is empty and the loan from Essentials is now ${fmt(-c.R.rewardAED)} AED${solfaPaydays(c, -c.R.rewardAED)}. It's paid back from the free money share on the next payday.`);
   } else if (bucket === 'sadaqa') {
