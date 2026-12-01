@@ -226,7 +226,7 @@ async function openEss(id) {
     else return;
   }
   const item = id ? S.essentials.find(x => x.id === id) : null; if (id && !item) return;
-  const pd = paydayOf(S), ym = periodOf(today(), pd), days = cycleBounds(S, ym).days;
+  const pd = paydayOf(S), ym = periodOf(today(), pd), [y, m] = ym.split('-').map(Number), days = cycleBounds(S, ym).days;
   const raw = v => (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const others = (cur, ex) => S.essentials.filter(e => cOf(e) === cur && e.id !== ex);
   const r = await essWizard(item, {
