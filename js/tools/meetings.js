@@ -228,6 +228,14 @@
      opts.actions   extra HTML for the card's foot (edit/delete buttons)
      opts.reminders show which reminder emails have gone out
      opts.seriesOf  function (m) -> { n, total } when m is one of a repeating series */
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-lecture]");
+    if (!b || !window.Files) return;
+    ev.preventDefault();
+    window.Files.open(b.getAttribute("data-lecture"), { name: b.getAttribute("data-lname"), type: b.getAttribute("data-ltype"), size: Number(b.getAttribute("data-lsize")) })
+      .catch(function (e) { alert(e.message); });
+  });
+
   function cardHtml(m, now, opts) {
     var tz = opts.tz;
     var start = new Date(m.starts_at);
@@ -270,6 +278,11 @@
     }
 
     if (m.topic) html += '<div class="meet__topic">' + esc(m.topic) + "</div>";
+    // the lecture this session covers (owner, 2026-12-01)
+    if (m.lecture && opts.lectureBase) {
+      html += '<button type="button" class="meet__lec" data-lecture="' + esc(opts.lectureBase + Number(m.id)) + '" data-lname="' + esc(m.lecture.name) +
+        '" data-ltype="' + esc(m.lecture.type) + '" data-lsize="' + Number(m.lecture.size || 0) + '">📄 ' + esc(m.lecture.name) + "</button>";
+    }
 
     html += '<div class="meet__foot">';
     if (link && st !== "past") {

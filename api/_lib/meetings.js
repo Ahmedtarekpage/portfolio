@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import { json } from "./util.js";
 import { mailConfig, renderEmail, renderText, sendBatch } from "./mail.js";
 import { computeClient } from "./hours.js";
+import { checkUpload, attachMeetingUpload, dropUpload } from "./files.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -197,6 +198,7 @@ export function shape(m, { admin = false } = {}) {
     platform: platform(m.link),
     topic: m.topic || null,
     series_id: m.series_id || null,
+    lecture: m.lecture_name ? { name: m.lecture_name, type: m.lecture_type || "application/pdf", size: Number(m.lecture_size) || 0 } : null,
   };
   if (admin) {
     out.remind_day_at = iso(m.remind_day_at);
@@ -247,6 +249,108 @@ function readMeeting(b) {
     link: link || null,
     topic: String(b.topic || "").trim().slice(0, 300) || null,
   };
+}
+
+/* ---------------- overlaps with the admin's own day ----------------
+   owner, 2026-12-01: "connect to my schedule that's already in Time; if something is
+   booked then, tell me there's an overlap and let me confirm". A new meeting is checked
+   against every other client meeting, the timed tasks on the Time page, and the
+   repeating routines (sleep, prayer, gym…) — all read in the admin's own time zone. */
+
+const hm = (d, tz) => { const p = parts(d, tz); return `${String(p.hour % 24).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`; };
+const ymd = (d, tz) => { const p = parts(d, tz); return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`; };
+const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
+/** A wall-clock span on a day in tz → [startMs, endMs]; an end at or before the start runs past midnight. */
+function span(date, from, to, tz, fallbackMin = 30) {
+  const s = zonedToUtc(`${date}T${from}`, tz); if (!s) return null;
+  let e = to ? zonedToUtc(`${date}T${to}`, tz) : new Date(s.getTime() + fallbackMin * 60000);
+  if (!e) return null;
+  if (e <= s) e = new Date(e.getTime() + DAY_MS);
+  return [s.getTime(), e.getTime()];
+}
+
+/**
+ * For each candidate [{ starts_at }], everything already in the diary that it overlaps.
+ * skip: meeting ids that are this one (an edit does not clash with itself).
+ * Returns an array (same order) of [{ kind, title, date, from, to }] in the admin's zone.
+ */
+async function clashesFor(sql, candidates, durationMin, skip = []) {
+  if (!candidates.length) return [];
+  const tz = adminZone(await getSettings(sql));
+  const wins = candidates.map((c) => { const s = new Date(c.starts_at).getTime(); return [s, s + durationMin * 60000]; });
+  const lo = Math.min(...wins.map((w) => w[0])), hi = Math.max(...wins.map((w) => w[1]));
+  const d1 = addDays(ymd(new Date(lo), tz), -1), d2 = ymd(new Date(hi), tz);
+  const busy = [];
+
+  const ms = await sql`SELECT m.id, m.starts_at, m.duration_min, m.topic, c.name AS client_name
+    FROM meetings m JOIN clients c ON c.id = m.client_id
+    WHERE m.starts_at < ${new Date(hi).toISOString()}::timestamptz
+      AND m.starts_at + (m.duration_min * interval '1 minute') > ${new Date(lo).toISOString()}::timestamptz`;
+  for (const m of ms) {
+    if (skip.includes(Number(m.id))) continue;
+    const s = new Date(m.starts_at).getTime();
+    busy.push({ kind: "meeting", title: `${m.client_name}${m.topic ? " — " + m.topic : ""}`, win: [s, s + Number(m.duration_min) * 60000] });
+  }
+
+  try {
+    const tasks = await sql`SELECT task_date::text AS date, title, time_from, time_to, auto_key FROM tasks
+      WHERE task_date BETWEEN ${d1}::date AND ${d2}::date AND time_from IS NOT NULL`;
+    for (const t of tasks) {
+      if (String(t.auto_key || "").startsWith("meeting:")) continue; // the meeting itself, counted above
+      const w = span(t.date, t.time_from, t.time_to, tz);
+      if (w) busy.push({ kind: "task", title: t.title, win: w });
+    }
+    const routines = await sql`SELECT id, title, time_from, time_to, days, start_date::text AS start_date, end_date::text AS end_date
+      FROM routines WHERE active AND time_from IS NOT NULL`;
+    const skips = new Set((await sql`SELECT task_date::text AS date, auto_key FROM task_skips
+      WHERE task_date BETWEEN ${d1}::date AND ${d2}::date`).map((x) => `${x.date}|${x.auto_key}`));
+    for (let d = d1; d <= d2; d = addDays(d, 1)) {
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      for (const r of routines) {
+        if (!(r.days || []).map(Number).includes(dow) || d < r.start_date || (r.end_date && d > r.end_date)) continue;
+        if (skips.has(`${d}|routine:${r.id}`)) continue;
+        const w = span(d, r.time_from, r.time_to, tz);
+        if (w) busy.push({ kind: "routine", title: r.title, win: w });
+      }
+    }
+  } catch { /* no Time page tables yet: only meetings are checked */ }
+
+  return wins.map(([a, b]) => {
+    const seen = new Set(), out = [];
+    for (const x of busy) {
+      if (!(x.win[0] < b && a < x.win[1])) continue;
+      const from = hm(new Date(x.win[0]), tz), to = hm(new Date(x.win[1]), tz), key = `${x.title}|${from}|${to}`;
+      if (seen.has(key)) continue; seen.add(key); // a routine and the task it made
+      out.push({ kind: x.kind, title: x.title, date: ymd(new Date(x.win[0]), tz), from, to });
+    }
+    return out;
+  });
+}
+
+const clashWords = (list) => list.slice(0, 3).map((c) => `${c.title} (${c.from}–${c.to})`).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
+
+/* ---------------- lectures ----------------
+   owner, 2026-12-01: when scheduling, add the lectures — lecture 1, 2, 3… each a title and a
+   PDF — and they go onto the sessions in order, so the client sees what each session covers.
+   lectures: [{ title?, file_upload_id?, file_name? }] — index i goes with session i. */
+async function readLectures(sql, list) {
+  const out = [];
+  for (const l of Array.isArray(list) ? list.slice(0, MAX_SERIES) : []) {
+    const title = String(l?.title || "").trim().slice(0, 300) || null;
+    let file = null;
+    if (l?.file_upload_id) {
+      file = await checkUpload(sql, l.file_upload_id, l.file_name);
+      if (typeof file === "string") { await dropUpload(sql, l.file_upload_id); return { error: `${title || l.file_name || "A lecture"}: ${file}` }; }
+      file = { upload: l.file_upload_id, file };
+    }
+    out.push({ title, file });
+  }
+  return { lectures: out };
+}
+async function putLecture(sql, meetingId, lec) {
+  if (!lec) return;
+  if (lec.file) await attachMeetingUpload(sql, meetingId, lec.file.upload, lec.file.file);
 }
 
 /* ---------------- repeating meetings ----------------
@@ -422,24 +526,42 @@ export async function handleMeetings(req, res, sql) {
     if (rule) {
       const plan = await planSeries(sql, clientId, b, m, rule);
       if (plan.error) return refuse(plan.error);
-      const series = { count: plan.occurrences.length, note: plan.note, stopped: plan.stopped };
+      const clashes = await clashesFor(sql, plan.occurrences, m.duration);
+      plan.occurrences.forEach((o, i) => { o.clashes = clashes[i]; });
+      const nClash = clashes.filter((c) => c.length).length;
+      const series = { count: plan.occurrences.length, note: plan.note, stopped: plan.stopped, clashes: nClash };
       // a dry run: what the rule would make, without making it
       if (b.preview) return json(res, 200, { preview: true, occurrences: plan.occurrences, series });
+      if (nClash && !b.allow_overlap) return json(res, 409, { error: `${nClash} of these sessions overlap your schedule. Confirm to book anyway.`, overlap: true, occurrences: plan.occurrences });
+      const L = await readLectures(sql, b.lectures);
+      if (L.error) return json(res, 400, { error: L.error });
       const seriesId = crypto.randomBytes(9).toString("base64url");
+      const topics = plan.occurrences.map((_, i) => L.lectures[i]?.title || m.topic);
       const rows = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic, series_id)
-        SELECT ${clientId}, t::timestamptz, ${m.duration}, ${m.tz}, ${m.link}, ${m.topic}, ${seriesId}
-        FROM unnest(${plan.occurrences.map((o) => o.starts_at)}::text[]) AS t
+        SELECT ${clientId}, t.s::timestamptz, ${m.duration}, ${m.tz}, ${m.link}, t.topic, ${seriesId}
+        FROM unnest(${plan.occurrences.map((o) => o.starts_at)}::text[], ${topics}::text[]) AS t(s, topic)
         RETURNING *`;
+      rows.sort((x, y) => new Date(x.starts_at) - new Date(y.starts_at));
+      for (let i = 0; i < rows.length; i++) await putLecture(sql, rows[i].id, L.lectures[i]);
+      // lectures beyond the sessions booked: their pieces are not kept
+      for (const l of L.lectures.slice(rows.length)) if (l.file) await dropUpload(sql, l.file.upload);
       await sql`UPDATE clients SET timezone = ${m.tz} WHERE id = ${clientId}`;
-      const meetings = rows.map((r) => shape(r, { admin: true })).sort((x, y) => x.starts_at.localeCompare(y.starts_at));
-      return json(res, 201, { meetings, series });
+      const fresh = await sql`SELECT * FROM meetings WHERE series_id = ${seriesId} ORDER BY starts_at`;
+      return json(res, 201, { meetings: fresh.map((r) => shape(r, { admin: true })), series });
     }
 
+    const [clash] = await clashesFor(sql, [{ starts_at: m.startsAt }], m.duration);
+    if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered: true, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0 } });
+    if (clash.length && !b.allow_overlap) return json(res, 409, { error: `This overlaps ${clashWords(clash)}. Confirm to book anyway.`, overlap: true });
+    const L = await readLectures(sql, b.lecture ? [b.lecture] : []);
+    if (L.error) return json(res, 400, { error: L.error });
     const [row] = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic)
-      VALUES (${clientId}, ${m.startsAt}::timestamptz, ${m.duration}, ${m.tz}, ${m.link}, ${m.topic})
+      VALUES (${clientId}, ${m.startsAt}::timestamptz, ${m.duration}, ${m.tz}, ${m.link}, ${L.lectures[0]?.title || m.topic})
       RETURNING *`;
+    await putLecture(sql, row.id, L.lectures[0]);
     await sql`UPDATE clients SET timezone = ${m.tz} WHERE id = ${clientId}`;
-    return json(res, 201, { meeting: shape(row, { admin: true }) });
+    const [fresh] = await sql`SELECT * FROM meetings WHERE id = ${row.id}`;
+    return json(res, 201, { meeting: shape(fresh, { admin: true }) });
   }
 
   // One new link for everything still to come (owner, 2026-10-18: "change url
@@ -460,8 +582,14 @@ export async function handleMeetings(req, res, sql) {
   if (!id) return json(res, 400, { error: "id is required" });
 
   if (req.method === "PATCH") {
-    const m = readMeeting(req.body || {});
+    const b = req.body || {};
+    const m = readMeeting(b);
     if (m.error) return json(res, 400, { error: m.error });
+    const [clash] = await clashesFor(sql, [{ starts_at: m.startsAt }], m.duration, [id]);
+    if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered: true, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0 } });
+    if (clash.length && !b.allow_overlap) return json(res, 409, { error: `This overlaps ${clashWords(clash)}. Confirm to book anyway.`, overlap: true });
+    const L = await readLectures(sql, b.lecture ? [b.lecture] : []);
+    if (L.error) return json(res, 400, { error: L.error });
     // A meeting moved to a new time is owed its reminders again; one that only
     // had its link or topic changed is not.
     const [row] = await sql`UPDATE meetings SET
@@ -474,8 +602,14 @@ export async function handleMeetings(req, res, sql) {
         topic = ${m.topic}
       WHERE id = ${id} RETURNING *`;
     if (!row) return json(res, 404, { error: "Meeting not found" });
+    if (L.lectures[0]?.file) await putLecture(sql, id, L.lectures[0]);
+    else if (b.remove_lecture) {
+      await sql`DELETE FROM meeting_files WHERE meeting_id = ${id}`;
+      await sql`UPDATE meetings SET lecture_name = NULL, lecture_type = NULL, lecture_size = NULL WHERE id = ${id}`;
+    }
     await sql`UPDATE clients SET timezone = ${m.tz} WHERE id = ${row.client_id}`;
-    return json(res, 200, { meeting: shape(row, { admin: true }) });
+    const [fresh] = await sql`SELECT * FROM meetings WHERE id = ${id}`;
+    return json(res, 200, { meeting: shape(fresh, { admin: true }) });
   }
 
   if (req.method === "DELETE") {

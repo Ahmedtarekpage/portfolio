@@ -74,6 +74,15 @@ async function migrate(sql) {
   // meetings made together as one repeating series share this, so "this one
   // and the ones after it" can be deleted in one go
   await sql`ALTER TABLE meetings ADD COLUMN IF NOT EXISTS series_id TEXT`;
+  // the lecture a meeting covers (owner, 2026-12-01): its file sits in meeting_files, so listing
+  // meetings never drags the bytes along; the name/type/size live on the meeting
+  await sql`ALTER TABLE meetings ADD COLUMN IF NOT EXISTS lecture_name TEXT`;
+  await sql`ALTER TABLE meetings ADD COLUMN IF NOT EXISTS lecture_type TEXT`;
+  await sql`ALTER TABLE meetings ADD COLUMN IF NOT EXISTS lecture_size INTEGER`;
+  await sql`CREATE TABLE IF NOT EXISTS meeting_files (
+    meeting_id INTEGER PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
+    data BYTEA NOT NULL
+  )`;
   await sql`CREATE INDEX IF NOT EXISTS meetings_client_idx ON meetings (client_id)`;
   await sql`CREATE INDEX IF NOT EXISTS meetings_starts_idx ON meetings (starts_at)`;
   // the admin's own preferences: time zone, default meeting link, reminder address

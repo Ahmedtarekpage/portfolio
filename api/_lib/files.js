@@ -97,6 +97,38 @@ export async function attachUpload(sql, sessionId, id, file) {
   await sql`DELETE FROM upload_chunks WHERE upload_id = ${id}`;
 }
 
+/** Put a checked upload onto a meeting as its lecture, then drop the pieces. */
+export async function attachMeetingUpload(sql, meetingId, id, file) {
+  await sql`INSERT INTO meeting_files (meeting_id, data)
+    SELECT ${meetingId}, string_agg(data, ''::bytea ORDER BY idx) FROM upload_chunks WHERE upload_id = ${id}
+    ON CONFLICT (meeting_id) DO UPDATE SET data = EXCLUDED.data`;
+  await sql`UPDATE meetings SET lecture_name = ${file.name}, lecture_type = ${file.type}, lecture_size = ${file.size} WHERE id = ${meetingId}`;
+  await sql`DELETE FROM upload_chunks WHERE upload_id = ${id}`;
+}
+
+/** A meeting's lecture file, served like a session's: whole, ?info=1, or ?part=k. clientId limits it to one client (share link). */
+export async function serveMeetingFile(sql, res, query, meetingId, clientId) {
+  const [meta] = await sql`SELECT m.lecture_name, m.lecture_type, octet_length(f.data) AS size
+    FROM meetings m JOIN meeting_files f ON f.meeting_id = m.id
+    WHERE m.id = ${meetingId} AND (${clientId ?? null}::int IS NULL OR m.client_id = ${clientId ?? null}::int)`;
+  if (!meta) return json(res, 404, { error: "No lecture file for this meeting" });
+  const size = Number(meta.size), type = meta.lecture_type || "application/pdf", name = meta.lecture_name || "lecture.pdf";
+  res.setHeader("Cache-Control", "private, no-store");
+  if (query.info) return json(res, 200, { name, type, size, parts: Math.ceil(size / PART_BYTES), part_bytes: PART_BYTES });
+  if (query.part !== undefined) {
+    const k = Number(query.part);
+    if (!Number.isInteger(k) || k < 0 || k * PART_BYTES >= size) return json(res, 400, { error: "No such part" });
+    const [row] = await sql`SELECT substring(data from ${k * PART_BYTES + 1} for ${PART_BYTES}) AS bytes FROM meeting_files WHERE meeting_id = ${meetingId}`;
+    res.setHeader("Content-Type", "application/octet-stream");
+    return res.status(200).send(toBuf(row.bytes));
+  }
+  if (size > WHOLE_BYTES) return json(res, 413, { error: "This file is sent in parts", parts: Math.ceil(size / PART_BYTES) });
+  const [row] = await sql`SELECT data FROM meeting_files WHERE meeting_id = ${meetingId}`;
+  res.setHeader("Content-Type", type);
+  res.setHeader("Content-Disposition", `${type === "application/pdf" ? "inline" : "attachment"}; filename="${String(name).replace(/[^\w.\- ]+/g, "_")}"`);
+  return res.status(200).send(toBuf(row.data));
+}
+
 export async function dropUpload(sql, id) {
   if (/^[\w-]{16,64}$/.test(String(id || ""))) await sql`DELETE FROM upload_chunks WHERE upload_id = ${id}`;
 }

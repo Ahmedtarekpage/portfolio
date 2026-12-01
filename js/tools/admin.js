@@ -6,7 +6,7 @@
   var state = {
     clientId: null, detail: null, editingSessionId: null, chartFrom: null, chartTo: null,
     clients: [], agenda: [], settings: null, editingMeetingId: null,
-    daysTouched: false, seriesPlan: null, seriesSeq: 0,
+    daysTouched: false, seriesPlan: null, seriesSeq: 0, lectures: [], removeLecture: false,
     route: "home", loaded: false,
     // every visit opens on Today (owner, 2026-10-16); another filter lasts for the visit
     agendaRange: "today",
@@ -395,6 +395,7 @@
         otherTz: m.timezone,
         otherName: firstName(c.name),
         who: { name: c.name, avatarHtml: avatarHtml(c, "avatar--sm") },
+        lectureBase: "/api/pdf?meeting=",
         noLinkText: T("No link yet", "مفيش لينك لسه"),
         actions: function (mm, st) {
           if (st === "past") return "";
@@ -805,6 +806,7 @@
       tz: myZone(),
       otherName: firstName(data.client.name),
       seriesOf: function (m) { return seriesPos[m.id] || null; },
+      lectureBase: "/api/pdf?meeting=",
       copy: true,
       reminders: !!(state.settings && state.settings.reminders_enabled),
       noLinkText: T("No link yet", "لسه مفيش لينك"),
@@ -881,6 +883,10 @@
     form.querySelectorAll(".repeat-only").forEach(function (el) { el.classList.toggle("is-off", !!m); });
     state.daysTouched = false;
     state.seriesPlan = null;
+    state.removeLecture = false;
+    state.editingLecture = m && m.lecture ? m.lecture : null;
+    state.lectures = m ? [{ title: "", file: null }] : [];
+    renderLectures();
     syncRepeatFields();
     $("#btnMeetingSubmit").textContent = reschedule ? T("Save the new time ✓", "احفظ الميعاد الجديد ✓") : m ? T("Update meeting", "حدّث الاجتماع") : T("Schedule meeting", "احجز الاجتماع");
     form.hidden = false;
@@ -1048,10 +1054,84 @@
       $("#seriesPreview").hidden = true;
       $("#btnMeetingSubmit").textContent = state.editingMeetingId ? T("Update meeting", "حدّث الاجتماع") : T("Schedule meeting", "احجز الاجتماع");
       $("#btnMeetingSubmit").disabled = false;
-      return;
     }
+    renderLectures();
     planSeries();
   }
+
+  /* ---------------- overlaps with your own day (owner, 2026-12-01) ---------------- */
+  var CLASH_ICON = { meeting: "👥", task: "✅", routine: "🔁" };
+  function clashHtml(list) {
+    if (!list || !list.length) return "";
+    return '<span class="clash">⚠️ ' + T("Overlaps ", "متداخل مع ") + list.map(function (c) {
+      return (CLASH_ICON[c.kind] || "•") + " " + esc(c.title) + ' <span dir="ltr">' + esc(c.from + "–" + c.to) + "</span>";
+    }).join(" · ") + "</span>";
+  }
+  function clashSummary(plan) {
+    var n = (plan.occurrences || []).filter(function (o) { return o.clashes && o.clashes.length; }).length;
+    return n ? '<p class="clash-sum">⚠️ ' + T(n + " session" + (n === 1 ? "" : "s") + " overlap your schedule on the Time page. You'll be asked to confirm.",
+      I18N.N(n, "session", "sessions", ["جلسة واحدة", "جلستين", "جلسات", "جلسة"]) + " متداخلة مع جدولك في صفحة الوقت. هتتسألك تأكد قبل الحجز.") + "</p>"
+      : '<p class="clash-ok">✅ ' + T("Free in your schedule.", "فاضي في جدولك.") + "</p>";
+  }
+  function renderSingle(plan, error) {
+    var box = $("#seriesPreview");
+    if (error) { box.hidden = false; box.className = "span2 series series--error"; box.textContent = error; return; }
+    var o = plan.occurrences[0];
+    box.hidden = false;
+    box.className = "span2 series";
+    box.innerHTML = (o.clashes && o.clashes.length ? '<p class="clash-sum">' + clashHtml(o.clashes) + "</p>" : "") + clashSummary(plan);
+  }
+
+  /* ---------------- lectures: lecture 1 → session 1, lecture 2 → session 2 … ---------------- */
+  function repeatingNow() { var f = $("#meetingForm").elements; return !state.editingMeetingId && f.repeat.value !== "none"; }
+  function lectureFor(i) {
+    var l = state.lectures[i]; if (!l) return "";
+    return [l.title, l.file ? "📄 " + l.file.name : ""].filter(Boolean).join(" · ") || T("Lecture " + (i + 1), "محاضرة " + (i + 1));
+  }
+  function renderLectures() {
+    var box = $("#lectureList"); if (!box) return;
+    var many = repeatingNow();
+    if (!many && state.lectures.length > 1) state.lectures = state.lectures.slice(0, 1);
+    box.innerHTML = state.lectures.map(function (l, i) {
+      return '<div class="lec" data-i="' + i + '"><b class="lec__n">' + (many ? T("Lecture " + (i + 1), "محاضرة " + (i + 1)) : T("Lecture", "المحاضرة")) + "</b>" +
+        '<input class="lec__title" maxlength="300" placeholder="' + T("Title (shown as the session topic)", "العنوان (بيظهر موضوع للجلسة)") + '" value="' + esc(l.title || "") + '" />' +
+        '<label class="btn btn--ghost btn--sm lec__pick">' + (l.file ? "📄 " + esc(l.file.name) : T("📎 Attach PDF", "📎 ضيف PDF")) +
+        '<input type="file" class="lec__file" accept="' + esc(Files.accept) + '" hidden /></label>' +
+        '<button type="button" class="iconbtn iconbtn--del lec__del" aria-label="' + T("Remove lecture", "شيل المحاضرة") + '">✕</button></div>';
+    }).join("") +
+      (state.editingLecture && !state.removeLecture ? '<p class="muted lec__cur">' + T("Current file: ", "الملف الحالي: ") + "📄 " + esc(state.editingLecture.name) +
+        ' <button type="button" class="btn btn--ghost btn--sm" id="btnDropLecture">' + T("Remove it", "شيله") + "</button></p>" : "");
+    $("#btnAddLecture").hidden = !many && state.lectures.length >= 1;
+    var plan = $("#lecturePlan");
+    var named = state.lectures.filter(function (l) { return l.title || l.file; }).length;
+    plan.hidden = !named;
+    plan.textContent = named ? T(named + " lecture" + (named === 1 ? "" : "s") + (many ? ", one per session in order" : ""),
+      I18N.N(named, "lecture", "lectures", ["محاضرة واحدة", "محاضرتين", "محاضرات", "محاضرة"]) + (many ? "، واحدة لكل جلسة بالترتيب" : "")) : "";
+  }
+  $("#btnAddLecture").addEventListener("click", function () {
+    state.lectures.push({ title: "", file: null }); renderLectures();
+    var all = $("#lectureList").querySelectorAll(".lec__title"); if (all.length) all[all.length - 1].focus();
+  });
+  $("#lectureList").addEventListener("input", function (ev) {
+    var row = ev.target.closest(".lec"); if (!row || !ev.target.classList.contains("lec__title")) return;
+    state.lectures[Number(row.getAttribute("data-i"))].title = ev.target.value;
+    if (state.seriesPlan) renderSeries(state.seriesPlan);
+  });
+  $("#lectureList").addEventListener("change", function (ev) {
+    var row = ev.target.closest(".lec"); if (!row || !ev.target.classList.contains("lec__file")) return;
+    var file = ev.target.files[0]; if (!file) return;
+    var problem = Files.check(file); if (problem) { toast(problem, true); return; }
+    var l = state.lectures[Number(row.getAttribute("data-i"))];
+    l.file = file;
+    if (!l.title) l.title = file.name.replace(/\.[a-z0-9]+$/i, "");
+    renderLectures(); if (state.seriesPlan) renderSeries(state.seriesPlan);
+  });
+  $("#lectureList").addEventListener("click", function (ev) {
+    if (ev.target.id === "btnDropLecture") { state.removeLecture = true; return renderLectures(); }
+    var del = ev.target.closest(".lec__del"); if (!del) return;
+    state.lectures.splice(Number(del.closest(".lec").getAttribute("data-i")), 1);
+    renderLectures(); if (state.seriesPlan) renderSeries(state.seriesPlan);
+  });
 
   function renderSeries(plan, error) {
     var box = $("#seriesPreview");
@@ -1079,13 +1159,15 @@
     box.innerHTML =
       '<div class="series__head"><b>' + T(list.length + " session" + (list.length === 1 ? "" : "s"), I18N.N(list.length, "session", "sessions", ["جلسة واحدة", "جلستين", "جلسات", "جلسة"])) + "</b>" +
       '<span class="muted">' + esc(every + " · " + span) + "</span></div>" +
-      '<ol class="series__list">' + list.map(function (o) {
-        var d = new Date(o.starts_at);
+      '<ol class="series__list">' + list.map(function (o, i) {
+        var d = new Date(o.starts_at), lec = lectureFor(i);
         return "<li>" + esc(Meet.fmt(d, tz, { weekday: "short", day: "numeric", month: "short" })) +
           '<span class="muted">' + esc(Meet.fmtTime(d, tz)) + "</span>" +
-          (o.covered ? "" : '<span class="badge badge--warn">' + T("no credit", "مفيش رصيد") + '</span>') + "</li>";
+          (o.covered ? "" : '<span class="badge badge--warn">' + T("no credit", "مفيش رصيد") + '</span>') +
+          (lec ? '<span class="series__lec">📚 ' + esc(lec) + "</span>" : "") +
+          clashHtml(o.clashes) + "</li>";
       }).join("") + "</ol>" +
-      '<p class="series__note">' + esc(plan.series.note || "") + "</p>";
+      '<p class="series__note">' + esc(plan.series.note || "") + "</p>" + clashSummary(plan);
     btn.textContent = T("Schedule " + list.length + " meeting" + (list.length === 1 ? "" : "s"), "احجز " + I18N.N(list.length, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]));
     btn.disabled = false;
   }
@@ -1097,7 +1179,19 @@
     var rule = repeatRule();
     var f = $("#meetingForm").elements;
     clearTimeout(seriesTimer);
-    if (!rule) return;
+    if (!rule) {
+      // one meeting: only ask whether it overlaps your day
+      var sq = ++state.seriesSeq;
+      if (!f.date.value || !f.time.value) return;
+      seriesTimer = setTimeout(function () {
+        var body = meetingBody(); body.preview = true;
+        var id = state.editingMeetingId;
+        api(id ? "/api/sessions?resource=meetings&id=" + id : "/api/sessions?resource=meetings", { method: id ? "PATCH" : "POST", body: body })
+          .then(function (plan) { if (sq !== state.seriesSeq) return; state.singlePlan = plan.error ? null : plan; renderSingle(plan, plan.error); })
+          .catch(function (e) { if (sq === state.seriesSeq) renderSingle(null, e.message); });
+      }, 250);
+      return;
+    }
     var seq = ++state.seriesSeq;
     if (!f.date.value || !f.time.value) {
       state.seriesPlan = null;
@@ -1170,6 +1264,36 @@
     });
   }
 
+  /* Overlaps found by the preview: ask before booking over them. Resolves true to go ahead. */
+  function confirmOverlaps(plan) {
+    var hit = ((plan && plan.occurrences) || []).filter(function (o) { return o.clashes && o.clashes.length; });
+    if (!hit.length) return Promise.resolve(true);
+    var tz = myZone();
+    var lines = hit.slice(0, 6).map(function (o) {
+      return Meet.fmt(new Date(o.starts_at), tz, { weekday: "short", day: "numeric", month: "short" }) + " " + Meet.fmtTime(new Date(o.starts_at), tz) + " ↔ " +
+        o.clashes.map(function (c) { return c.title + " " + c.from + "–" + c.to; }).join(", ");
+    }).join("\n") + (hit.length > 6 ? "\n+" + (hit.length - 6) : "");
+    return ask(T("You have an overlap", "عندك تداخل"), lines, [
+      { value: "go", label: T("Book anyway", "احجز برضه"), cls: "btn--primary" },
+      { value: "cancel", label: T("Change the time", "غيّر الميعاد") },
+    ]).then(function (v) { return v === "go"; });
+  }
+
+  /* Each lecture with a file goes up in pieces first; returns the list the API takes. */
+  function uploadLectures(btn) {
+    var out = [], i = 0, list = state.lectures;
+    var next = function () {
+      if (i >= list.length) return Promise.resolve(out);
+      var l = list[i], k = i++;
+      var item = { title: (l.title || "").trim() };
+      out.push(item);
+      if (!l.file) return next();
+      return Files.upload(l.file, function (p) { btn.textContent = T("Uploading lecture " + (k + 1) + ": " + p + "%…", "بيرفع محاضرة " + (k + 1) + ": " + p + "%…"); })
+        .then(function (id) { item.file_upload_id = id; item.file_name = l.file.name; return next(); });
+    };
+    return next();
+  }
+
   $("#meetingForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var form = this;
@@ -1178,10 +1302,25 @@
     var body = meetingBody();
     var rule = repeatRule();
     if (rule) body.repeat = rule;
+    var label = btn.textContent;
+    var seen = rule ? state.seriesPlan : state.singlePlan;
+    confirmOverlaps(seen).then(function (go) {
+    if (!go) return;
+    // only what you were shown and confirmed is let through; with no preview the server still checks
+    if (seen) body.allow_overlap = true;
     busy(btn, true);
-    (editingId
+    uploadLectures(btn).then(function (lectures) {
+      btn.textContent = T("Saving…", "بيتحفظ…");
+      if (rule) body.lectures = lectures;
+      else if (lectures[0]) {
+        body.lecture = lectures[0];
+        if (lectures[0].title) body.topic = lectures[0].title;
+      }
+      if (editingId && state.removeLecture) body.remove_lecture = true;
+      return editingId
       ? api("/api/sessions?resource=meetings&id=" + editingId, { method: "PATCH", body: body })
-      : api("/api/sessions?resource=meetings", { method: "POST", body: body }))
+      : api("/api/sessions?resource=meetings", { method: "POST", body: body });
+    })
       .then(function (r) {
         var made = r.meetings || [r.meeting];
         var ids = made.map(function (m) { return m.id; });
@@ -1194,7 +1333,8 @@
         closeMeetingForm();
       })
       .catch(function (e) { toast(e.message, true); })
-      .finally(function () { busy(btn, false); });
+      .finally(function () { busy(btn, false); btn.textContent = label; });
+    });
   });
 
   $("#meetingsCard").addEventListener("click", function (ev) {

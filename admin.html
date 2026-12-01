@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=15" />
+  <link rel="stylesheet" href="css/tools/app.css?v=16" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=5" />
@@ -403,6 +403,11 @@
             </label>
             <label><span data-ar="الموضوع">Topic</span><input name="topic" placeholder="What is the session about?" data-ar-placeholder="الجلسة عن إيه؟" maxlength="300" /></label>
           </fieldset>
+          <fieldset class="go-wiz__step" data-title="Lectures" data-title-ar="المحاضرات" data-hint="Lecture 1 goes to session 1, lecture 2 to session 2, and so on. The client sees each lecture on its session." data-hint-ar="محاضرة 1 للجلسة 1، ومحاضرة 2 للجلسة 2، وهكذا. العميل بيشوف كل محاضرة على جلستها." data-glyph="📚" data-optional>
+            <div class="lectures" id="lectureList"></div>
+            <button type="button" class="btn btn--ghost btn--sm" id="btnAddLecture" data-ar="+ ضيف محاضرة">+ Add lecture</button>
+            <div class="lectures__plan" id="lecturePlan" data-wiz-review hidden aria-live="polite"></div>
+          </fieldset>
           <div class="go-wiz__actions">
             <button type="submit" class="btn btn--primary" id="btnMeetingSubmit">Schedule meeting</button>
             <button type="button" class="btn btn--ghost" id="btnCancelMeeting" data-ar="إلغاء">Cancel</button>
@@ -530,10 +535,10 @@
 
   <script src="js/tools/chart.js?v=21"></script>
   <script src="js/tools/theme.js?v=5"></script>
-  <script src="js/tools/meetings.js?v=5"></script>
+  <script src="js/tools/meetings.js?v=6"></script>
   <script src="js/tools/go.js?v=6"></script>
   <script src="js/tools/country.js?v=2"></script>
   <script src="js/tools/files.js?v=3"></script>
-  <script src="js/tools/admin.js?v=20"></script>
+  <script src="js/tools/admin.js?v=21"></script>
 </body>
 </html>

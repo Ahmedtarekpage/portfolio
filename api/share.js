@@ -11,7 +11,7 @@
 import { db } from "./_lib/db.js";
 import { withErrors, json, safeEqual } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
-import { serveSessionFile } from "./_lib/files.js";
+import { serveSessionFile, serveMeetingFile } from "./_lib/files.js";
 import { runReminders, remindersOn, shape, getSettings, adminZone, todayIn, calendarFeed } from "./_lib/meetings.js";
 
 
@@ -48,6 +48,9 @@ export default withErrors(async (req, res) => {
   const sql = await db();
   const [client] = await sql`SELECT id, name, gender, photo FROM clients WHERE share_token = ${token}`;
   if (!client) return json(res, 404, { error: "This link is not valid anymore" });
+
+  const lectureId = Number(req.query.meeting);
+  if (lectureId) return serveMeetingFile(sql, res, req.query, lectureId, client.id);
 
   const pdfId = Number(req.query.pdf);
   if (pdfId) {

@@ -99,8 +99,8 @@
       .filter(function (m) { return m.id !== lead.id && Meet.status(m, now) !== "past"; })
       .sort(function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); })
       .slice(0, 6);
-    var opts = { tz: tz, noLinkText: "The link will be sent to you" };
-    $("#meetingHero").innerHTML = Meet.cardHtml(lead, now, { tz: tz, hero: true, noLinkText: opts.noLinkText });
+    var opts = { tz: tz, noLinkText: "The link will be sent to you", lectureBase: "/api/share?token=" + encodeURIComponent(token) + "&meeting=" };
+    $("#meetingHero").innerHTML = Meet.cardHtml(lead, now, { tz: tz, hero: true, noLinkText: opts.noLinkText, lectureBase: opts.lectureBase });
     $("#meetingList").innerHTML = rest.map(function (m) { return Meet.cardHtml(m, now, opts); }).join("");
     $("#meetingList").hidden = rest.length === 0;
     $("#agendaZone").textContent = "Times are shown in your time zone: " + Meet.zoneLabel(tz) + ".";

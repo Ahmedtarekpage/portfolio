@@ -787,3 +787,21 @@ button.meet__who:hover strong { color: var(--blue-2); }
   [dir="rtl"] .meet__actions { margin-right: 0; }
 }
 /* ============================ end RTL overrides ============================ */
+
+/* owner, 2026-12-01: lectures on scheduled sessions + overlaps with the Time page */
+.lectures { display: grid; gap: 8px; }
+.lec { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 12px; background: rgba(255,255,255,.03); }
+.lec__n { font-size: .8rem; white-space: nowrap; }
+.lec__title { min-width: 0; }
+.lec__pick { cursor: pointer; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.lec__cur { margin: 4px 0 0; font-size: .82rem; }
+@media (max-width: 560px) { .lec { grid-template-columns: 1fr auto; } .lec__n { grid-column: 1 / -1; } }
+.lectures__plan { font-size: .82rem; opacity: .85; margin-top: 6px; }
+.series__lec { font-size: .78rem; opacity: .9; overflow-wrap: anywhere; }
+.clash { display: block; width: 100%; font-size: .76rem; color: #ffb4a8; margin-top: 2px; }
+.clash-sum { margin: 6px 0 0; font-size: .82rem; color: #ffc46b; }
+.clash-ok { margin: 6px 0 0; font-size: .82rem; color: #7ee2a8; }
+.meet__lec { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: rgba(255,255,255,.05); color: inherit; font: inherit; font-size: .82rem; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meet__lec:hover { background: rgba(255,255,255,.1); }
+#askText { white-space: pre-line; }
+.series__list li { flex-wrap: wrap; white-space: normal; }
