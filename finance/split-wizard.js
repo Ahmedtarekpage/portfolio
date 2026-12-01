@@ -133,28 +133,39 @@ export function splitWizard(deps) {
   // 🇦🇪 / 🇪🇬 every item in its own currency, grouped by country, with why it is that amount (owner, 2026-12-02)
   const cyc = deps.cyc || { days: r.cycDays, monthDays: r.monthDays || r.cycDays };
   const PL = { AED: L('🇦🇪 الإمارات', '🇦🇪 UAE'), EGP: L('🇪🇬 مصر', '🇪🇬 Egypt') };
+  // key 'now': each item's month ÷ the month's days × this cycle's days; 'next': next month's ÷ its days × 10 (owner, 2026-12-02:
+  // "every month has its own need … write the days, so rent won't be 1,000, it'll be more")
   const byCountry = key => {
     const g = {}; for (const x of items) (g[x.cur || 'AED'] = g[x.cur || 'AED'] || []).push(x);
-    const nat = x => key === 'now' ? x.nowNat : x.nextNat, aed = x => x[key] || 0, why = x => key === 'now' ? x.why : x.whyNext;
-    return `<table class="sw-t sw-items">${Object.keys(g).map(c => {
-      const list = g[c], sub = list.reduce((a, x) => a + aed(x), 0), subNat = list.reduce((a, x) => a + (nat(x) || 0), 0), sy = list[0].sym || c;
-      return `<tr class="hd"><td>${PL[c] || (list[0].flag || '') + ' ' + c}</td><td dir="ltr">${fmt(subNat, 0)} ${sy}${c !== 'AED' ? ` ≈ ${n(sub)}` : ''}</td></tr>` +
-        list.map(x => `<tr class="${aed(x) > 0.005 ? '' : 'zero'}"><td>${x.icon || '•'} ${esc(x.name)}<br><small class="mu">${esc(why(x) || '')}</small></td><td dir="ltr">${fmt(nat(x) || 0, 0)} ${sy}${c !== 'AED' && aed(x) > 0.005 ? `<br><small>≈ ${n(aed(x))}</small>` : ''}</td></tr>`).join('');
-    }).join('')}<tr class="ft"><td>${L('المجموع (شهر)', 'Total (a month)')}</td><td dir="ltr">${n(items.reduce((a, x) => a + (x[key] || 0), 0))}</td></tr></table>`;
+    const md = key === 'now' ? cyc.monthDays : cyc.nMonthDays, dd = key === 'now' ? (r.f < 1 ? r.cycLeft : cyc.days) : 10;
+    const nat = x => (key === 'now' ? x.nowNat : x.nextNat) || 0, mAed = x => x[key] || 0;
+    // what the days cost: this cycle uses the engine's own figure (first cycle, 💯 in full…); the 10 days are month ÷ days × 10
+    const dAed = x => key === 'now' ? (x.nowEff || 0) : mAed(x) * 10 / (md || 1), dNat = x => mAed(x) > 0.005 ? nat(x) * dAed(x) / mAed(x) : 0;
+    const why = x => key === 'now' ? x.why : x.whyNext;
+    const cols = `<tr class="hd"><td>${L('البند', 'Item')}</td><td>${L('في الشهر', 'A month')}</td><td>${key === 'now' ? L(`${dd} يوم`, `${dd} days`) : L('10 أيام', '10 days')}</td></tr>`;
+    let tm = 0, td = 0;
+    const body = Object.keys(g).map(c => {
+      const list = g[c], sy = list[0].sym || c, subM = list.reduce((a, x) => a + nat(x), 0), subD = list.reduce((a, x) => a + dNat(x), 0);
+      tm += list.reduce((a, x) => a + mAed(x), 0); td += list.reduce((a, x) => a + dAed(x), 0);
+      return `<tr class="grp"><td>${PL[c] || (list[0].flag || '') + ' ' + c}</td><td dir="ltr">${fmt(subM, 0)} ${sy}</td><td dir="ltr">${fmt(subD, 0)} ${sy}${c !== 'AED' ? `<br><small>≈ ${n(list.reduce((a, x) => a + dAed(x), 0))}</small>` : ''}</td></tr>` +
+        list.map(x => `<tr class="${mAed(x) > 0.005 ? '' : 'zero'}"><td>${x.icon || '•'} ${esc(x.name)}<br><small class="mu">${esc(why(x) || '')}</small></td><td dir="ltr">${fmt(nat(x), 0)} ${sy}</td>` +
+          `<td dir="ltr">${mAed(x) > 0.005 ? `<b>${fmt(dNat(x), 0)} ${sy}</b><br><small class="mu">${fmt(nat(x), 0)} ÷ ${md} × ${dd}</small>${c !== 'AED' ? `<br><small>≈ ${n(dAed(x))}</small>` : ''}` : '0'}</td></tr>`).join('');
+    }).join('');
+    return `<table class="sw-t sw-items">${cols}${body}<tr class="ft"><td>${L('المجموع بالدرهم', 'Total in AED')}</td><td dir="ltr">${n(tm)}</td><td dir="ltr">${n(td)}</td></tr></table>`;
   };
   const perDay = r.Efull / (cyc.monthDays || 1);
   const essCalc = () => [
     [L('📅 الدورة دي', '📅 This cycle'), `${cyc.from || ''} → ${cyc.to || ''}`, 0, L(`${cyc.days} يوم`, `${cyc.days} days`),
       `<p>${cyc.early ? L(`المرتب جه قبل يوم القبض، فالشهر الجديد بدأ من يومه (${cyc.from}) وبيخلص ${cyc.to}، يوم قبل القبض الجاي. يعني ${cyc.days} يوم بدل ${cyc.monthDays}.`, `The salary came before payday, so the new month started that day (${cyc.from}) and ends ${cyc.to}, the day before the next payday: ${cyc.days} days instead of ${cyc.monthDays}.`)
         : L(`من يوم القبض لحد اليوم اللي قبل القبض الجاي: ${cyc.days} يوم.`, `From payday to the day before the next payday: ${cyc.days} days.`)}</p>`],
-    [L('أساسيات الشهر (كل البنود)', "A month of essentials (every item)"), n(r.Efull), 0, '',
-      `<p>${L('كل بند بعملته وبلده، وليه بالمبلغ ده. البند المدفوع مقدّم بيتحسب صفر لحد ما مدته تخلص:', 'Every item in its own currency and country, and why. A prepaid item counts as zero until it runs out:')}</p>${byCountry('now')}`],
+    [L('أساسيات الشهر ده (كل البنود)', "This month's essentials (every item)"), n(r.Efull), 0, '',
+      `<p>${L(`كل بند بعملته وبلده، وليه بالمبلغ ده، وكام لأيام الدورة (${cyc.from} → ${cyc.to}). البند المدفوع مقدّم بيتحسب صفر لحد ما مدته تخلص:`, `Every item in its own currency and country, why, and what the cycle's days (${cyc.from} → ${cyc.to}) cost. A prepaid item counts as zero until it runs out:`)}</p>${byCountry('now')}`],
     [L('نصيب اليوم', 'A day'), n(perDay), 0, `${d0(r.Efull)} ÷ ${cyc.monthDays} = ${d0(perDay)}`, `<p>${L(`أساسيات الشهر ÷ أيام الشهر (${cyc.monthDays}).`, `A month of essentials ÷ the days in the month (${cyc.monthDays}).`)}</p>`],
     [L('أساسيات الدورة دي', "This cycle's essentials"), n(r.E), 1, r.f < 1 ? `${d0(perDay)} × ${r.cycLeft} ${L('يوم', 'days')} = ${d0(r.E)}` : `${d0(perDay)} × ${cyc.days} ${L('يوم', 'days')} = ${d0(r.E)}`,
       r.f < 1 ? `<p>${L(`أول دورة ليك (${r.cycLeft} يوم من ${r.cycDays}): كل بند بالأيام اللي فاضلة، إلا اللي معلّم «💯 كامل»:`, `Your first cycle (${r.cycLeft} of ${r.cycDays} days): each item by the days left, except the ones marked “💯 in full”:`)}</p>${firstRows()}`
         : `<p>${L(`نصيب اليوم × أيام الدورة (${cyc.days}).`, `A day × the days in this cycle (${cyc.days}).`)}</p>`],
     ...(debtOn ? [
-      [L('الشهر الجاي كله', 'The whole next month'), n(r.nextFull), 0, '', `<p>${L('نفس البنود في الشهر الجاي (اللي كان مدفوع مقدّم ممكن يرجع):', 'The same items next month (a prepaid one may come back):')}</p>${byCountry('next')}`],
+      [L('الشهر الجاي كله (احتياجاته هو)', "Next month in full (its own needs)"), n(r.nextFull), 0, '', `<p>${L(`كل شهر ليه احتياجاته: البنود في الشهر الجاي (اللي كان مدفوع مقدّم ممكن يرجع)، وكام منها للـ10 أيام (${cyc.nFrom} → ${cyc.n10}):`, `Every month has its own needs: the items next month (a prepaid one may come back), and what its 10 days (${cyc.nFrom} → ${cyc.n10}) cost:`)}</p>${byCountry('next')}`],
       [L(`🛟 احتياطي 10 أيام (${cyc.nFrom || ''} → ${cyc.n10 || ''})`, `🛟 10-day reserve (${cyc.nFrom || ''} → ${cyc.n10 || ''})`), n(r.Enext), 0, `${d0(r.nextFull)} ÷ ${r.nextDays} × 10 = ${d0(r.Enext)}`,
         `<p>${L('عليك دين، فبنحجز أول 10 أيام من الشهر الجاي، عشان لو الدخل اتأخر ما ترجعش تستلف.', 'You have debt, so we hold the first 10 days of next month, so a late income never makes you borrow again.')}</p>`],
     ] : []),

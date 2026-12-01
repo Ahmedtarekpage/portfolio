@@ -1596,3 +1596,17 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .sw-items tr.hd td { font-weight: 800; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12); }
 .sw-items tr.zero { opacity: .55; }
 .sw-items small.mu { opacity: .7; font-size: .7rem; }
+
+/* owner, 2026-12-02: free money & loan history */
+.funlog { max-width: 620px; }
+.fl-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.fl-sum > div { padding: 10px; border-radius: 12px; background: rgba(255,255,255,.06); display: grid; gap: 2px; text-align: center; }
+.fl-sum > div.bad { background: rgba(239,68,68,.16); }
+.fl-sum > div.ok { background: rgba(34,197,94,.14); }
+.fl-sum b { font-size: 1.1rem; }
+.fl-t td { vertical-align: top; }
+.fl-t td.neg { color: #f87171; } .fl-t td.pos { color: #4ade80; }
+.fl-tag { display: inline-block; margin-top: 3px; font-size: .72rem; font-weight: 700; padding: 2px 7px; border-radius: 7px; }
+.fl-tag.bad { background: rgba(239,68,68,.18); } .fl-tag.ok { background: rgba(34,197,94,.18); }
+.ess-loan { cursor: pointer; text-decoration: underline dotted; }
+.sw-items tr.grp td { font-weight: 800; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.14); }

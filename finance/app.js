@@ -1842,7 +1842,7 @@ function render() {
     // كارت صغير (طلب صاحب الحساب، 2026-11-25: "مش أحسن UI"): الجيبين جنب بعض + المصروف اليومي + سطر تنبيهات، والتفاصيل كلها في الشباك
     const exReal = DP.extra;
     const pkc = (ok, part) => ok ? 'ok' : part ? 'part' : 'none';
-    const alerts = [SF.shortM > 0.5 ? `⚠️ ${L('ناقص أكل', 'food short')} ${fmt(SF.shortM)}` : '', DP.resShort > 0.5 ? `🛟 ${L('الاحتياطي ناقص', 'reserve short')} ${fmt(DP.resShort)}` : '', DP.solfa > 0.5 ? `🎉 ${L('سلفة', 'loan')} ${fmt(DP.solfa)}` : '', exReal > 0.5 ? `⬆️ ${L('فلوس زيادة عن الجيبين', 'more than both pockets need')} ${fmt(exReal)}` : ''].filter(Boolean);
+    const alerts = [SF.shortM > 0.5 ? `⚠️ ${L('ناقص أكل', 'food short')} ${fmt(SF.shortM)}` : '', DP.resShort > 0.5 ? `🛟 ${L('الاحتياطي ناقص', 'reserve short')} ${fmt(DP.resShort)}` : '', DP.solfa > 0.5 ? `<span data-funlog class="ess-loan">🎉 ${L('سلفة', 'loan')} ${fmt(DP.solfa)} ›</span>` : '', exReal > 0.5 ? `⬆️ ${L('فلوس زيادة عن الجيبين', 'more than both pockets need')} ${fmt(exReal)}` : ''].filter(Boolean);
     sm.innerHTML =
       `<span class="ess-pks">
         <span class="ess-pk ${pkc(SF.shortM <= 0.5, pk1 > 0.5)}"><i>👛 ${L('لحد', 'to')} ${sd(endD)}</i><b dir="ltr">${fmt(pk1)}</b></span>
@@ -1956,6 +1956,7 @@ function whyPanel(k, U0) {
     ${total > 0.5 && lines.filter(([, v]) => v > 0.5).length > 1 ? `<div class="stack">${lines.filter(([, v]) => v > 0.5).map(([, v], i) => `<i style="flex:${v};background:${['#f5c542', '#5571AC', '#fb923c', '#F4EDE0', '#a3e635', '#FF6B5B'][i % 6]}"></i>`).join('')}</div>` : ''}
     <ul>${lines.map(([n, v, s]) => `<li>${n}<b>${fmt(v)} ${U}${total > 0.5 && v > 0.5 ? ` · ${fmt(v / total * 100, 1)}%` : ''}</b><small>${s}</small></li>`).join('')}</ul>
     <div class="tot"><span>${L('الإجمالي', 'Total')}</span><span dir="ltr">${fmt(total)} ${U}</span></div>
+    ${k === 'reward' ? `<div class="chips-c"><button class="pill" data-funlog>📒 ${L('حركة الفلوس الحرّة والسلفة', 'Free money & loan history')}</button></div>` : ''}
     ${k !== 'sadaqa' ? `<div class="chips-c"><button class="pill" data-xfer="${k}">🔁 ${L(k !== 'essentials' && k !== 'reward' && debts().some(d => dLeft(R, d) > 0.5) ? 'حوّل لعملة تانية أو سدّ دين' : 'حوّل لعملة تانية', k !== 'essentials' && k !== 'reward' && debts().some(d => dLeft(R, d) > 0.5) ? 'Convert to another currency or pay a debt' : 'Convert to another currency')}</button></div>` : ''}`;
   if (UI.why !== k) sfx.open();
   el.hidden = false; UI.why = k;
@@ -2084,6 +2085,52 @@ function essSplit(c) {
     // الفلوس اللي ينفع تتصرف لحد آخر الدورة: فلوس الدورة دي + اللي فوق المطلوب − اللي اتصرف (سالب = كلت من فلوس الـ10 أيام)
     avail: nowHave + extra - spent, short: Math.max(0, Ec + En - alloc) };
 }
+
+/* 📒 حركة الفلوس الحرّة والسلفة (طلب صاحب الحساب، 2026-12-02: "تاب أشوف فيه السلفة راحت على إيه"):
+   كل درهم دخل أو خرج من الفلوس الحرّة بالترتيب، والرصيد بعده، وأي مصروف عدّى الحصّالة اتحوّل لكام سلفة،
+   وكل دخل ردّ منها كام، والتصفير. الحساب من نفس المحرّك (R.rows) فالأرقام هي هي اللي في الكارت. */
+function funLog() {
+  const R = ctx().R, rows = [];
+  let bal = 0, took = 0, back = 0;
+  const sorted = S.tx.map((t, i) => [t, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]);
+  for (const [t] of sorted) {
+    const r = R.rows[t.id]; if (!r) continue;
+    let d = 0, what = '', kind = '';
+    if (t.type === 'income') { d = r.d?.reward || 0; what = `💰 ${esc(t.note || L('دخل', 'Income'))}`; kind = 'in'; }
+    else if (t.type === 'expense' && t.bucket === 'reward') { d = -r.aed; what = `🛍️ ${esc(t.sub || t.note || t.cat || '')}${t.desc ? ` <small>· ${esc(t.desc)}</small>` : ''}`; kind = 'out'; }
+    else if (t.type === 'transfer') {
+      if (t.bucket === 'reward') d -= r.aed;
+      if ((t.toBucket || t.bucket) === 'reward' && t.bucket !== 'reward') d += r.inAED || 0;
+      if (r.spread) d += r.spread.reward || 0;
+      what = `🔁 ${esc(t.note || L('تحويل', 'Transfer'))}`; kind = /تصفير|قفل سلفة|loan/i.test(t.note || '') ? 'reset' : 'xfer';
+    } else if (t.type === 'essout' && r.spread) { d = r.spread.reward || 0; what = `🔀 ${esc(t.note || L('توزيع زيادة الأساسيات', 'Extra essentials split'))}`; kind = 'in'; }
+    else if ((t.type === 'debtpay' || t.type === 'invest' || t.type === 'divest') && t.bucket === 'reward') { d = (t.type === 'divest' ? 1 : -1) * r.aed; what = `💳 ${esc(t.note || '')}`; kind = 'out'; }
+    if (Math.abs(d) < 0.005) continue;
+    const before = bal; bal += d;
+    const loanUp = Math.max(0, Math.max(0, -bal) - Math.max(0, -before)), loanDown = Math.max(0, Math.max(0, -before) - Math.max(0, -bal));
+    took += loanUp; back += loanDown;
+    rows.push({ date: t.date, what, d, bal, loanUp, loanDown, kind });
+  }
+  const loan = Math.max(0, -bal), sd = x => { const [y, m, dd] = x.split('-'); return `${+dd}/${+m}`; };
+  const o = document.createElement('div');
+  o.className = 'wiz'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
+  o.innerHTML = `<div class="wiz-card glass dd funlog">
+    <div class="wiz-top"><b>📒 ${L('الفلوس الحرّة والسلفة', 'Free money & the loan')}</b><button type="button" class="wiz-x" data-close aria-label="${L('اقفل', 'Close')}">✕</button></div>
+    <div class="fl-sum">
+      <div class="${loan > 0.5 ? 'bad' : 'ok'}"><small>${loan > 0.5 ? L('السلفة دلوقتي', 'Loan now') : L('في الحصّالة', 'In the jar')}</small><b dir="ltr">${fmt(loan > 0.5 ? loan : bal, 2)} Đ</b></div>
+      <div><small>${L('اتاخد سلفة', 'Borrowed')}</small><b dir="ltr">${fmt(took, 2)}</b></div>
+      <div><small>${L('اتردّ', 'Paid back')}</small><b dir="ltr">${fmt(back, 2)}</b></div>
+    </div>
+    <p class="note">${L('السلفة = لما تصرف من الفلوس الحرّة أكتر من اللي في الحصّالة، الفرق بيتاخد من فلوس الأساسيات. وبتترد من نصيب الفلوس الحرّة في أي دخل جاي بس.', "A loan = when you spend more free money than the jar holds, the difference comes out of Essentials. It's paid back only from the free money share of the next incomes.")}</p>
+    ${rows.length ? `<table class="sw-t fl-t"><tr class="hd"><td>${L('التاريخ', 'Date')}</td><td>${L('إيه', 'What')}</td><td>±</td><td>${L('الرصيد', 'Balance')}</td></tr>
+      ${rows.slice().reverse().map(x => `<tr class="fl-${x.kind}"><td dir="ltr">${sd(x.date)}</td><td>${x.what}${x.loanUp > 0.005 ? `<br><span class="fl-tag bad">🔴 ${L(`منها ${fmt(x.loanUp, 2)} بقت سلفة من الأساسيات`, `${fmt(x.loanUp, 2)} of it became a loan from Essentials`)}</span>` : ''}${x.loanDown > 0.005 ? `<br><span class="fl-tag ok">🟢 ${x.kind === 'reset' ? L(`السلفة اتقفلت (${fmt(x.loanDown, 2)})`, `Loan closed (${fmt(x.loanDown, 2)})`) : L(`ردّ ${fmt(x.loanDown, 2)} من السلفة`, `Paid back ${fmt(x.loanDown, 2)} of the loan`)}</span>` : ''}</td>
+        <td dir="ltr" class="${x.d < 0 ? 'neg' : 'pos'}">${x.d > 0 ? '+' : ''}${fmt(x.d, 2)}</td><td dir="ltr" class="${x.bal < -0.005 ? 'neg' : ''}">${fmt(x.bal, 2)}</td></tr>`).join('')}</table>`
+      : `<p class="note">${L('لسه مفيش حركة على الفلوس الحرّة.', 'No free money movement yet.')}</p>`}
+  </div>`;
+  document.body.appendChild(o); sfx.open();
+  o.addEventListener('click', e => { if (e.target === o || e.target.closest('[data-close]')) { o.classList.add('out'); setTimeout(() => o.remove(), 220); } });
+}
+document.addEventListener('click', e => { if (!e.target.closest('[data-funlog]')) return; e.stopPropagation(); e.preventDefault(); funLog(); }, true);
 
 /* 🧾 الأساسيات بالتفصيل: جدول المطلوب / اتحط / اتدفع / فاضل لكل جزء، وإزاي الـ10 أيام اتحسبوا */
 function essDetails() {
