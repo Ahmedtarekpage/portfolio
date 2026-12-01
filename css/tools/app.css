@@ -845,3 +845,10 @@ button.meet__who:hover strong { color: var(--blue-2); }
 .book__when { display: grid; }
 .book__lec { font-size: .85rem; margin-top: 2px; overflow-wrap: anywhere; }
 .book__clash { margin: 4px 0 0; padding: 0; list-style: none; font-size: .84rem; color: #b91c1c; }
+
+/* owner, 2026-12-01: whose weekdays — my time / client's time */
+.dayzone { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(127,127,127,.12); margin-bottom: 8px; flex-wrap: wrap; }
+.dayzone[hidden] { display: none; }
+.dayzone__b { font: inherit; font-size: .84rem; font-weight: 600; padding: 7px 14px; border-radius: 999px; border: 0; background: transparent; color: inherit; cursor: pointer; opacity: .7; }
+.dayzone__b.on { background: #ff6b5b; color: #fff; opacity: 1; box-shadow: 0 2px 8px rgba(255,107,91,.35); }
+.series__their { font-size: .76rem; opacity: .6; }

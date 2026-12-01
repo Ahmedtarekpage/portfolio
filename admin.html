@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=17" />
+  <link rel="stylesheet" href="css/tools/app.css?v=18" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=5" />
@@ -370,6 +370,10 @@
               </select>
             </div>
             <div class="field repeat-only" id="daysField" hidden>
+              <div class="dayzone" id="dayZone" role="group" aria-label="Whose days">
+                <button type="button" class="dayzone__b" data-dz="mine" aria-pressed="true">🏠 <span id="dzMine">My time</span></button>
+                <button type="button" class="dayzone__b" data-dz="client" aria-pressed="false">🧑 <span id="dzClient">Client's time</span></button>
+              </div>
               <span class="field__label" id="daysLabel" data-ar="في الأيام دي">On these days</span>
               <div class="daychips" id="dayChips" role="group" aria-labelledby="daysLabel">
                 <button type="button" class="chip" data-day="1" aria-pressed="false" data-ar="الاتنين">Mon</button>
@@ -542,6 +546,6 @@
   <script src="js/tools/go.js?v=6"></script>
   <script src="js/tools/country.js?v=2"></script>
   <script src="js/tools/files.js?v=3"></script>
-  <script src="js/tools/admin.js?v=22"></script>
+  <script src="js/tools/admin.js?v=23"></script>
 </body>
 </html>

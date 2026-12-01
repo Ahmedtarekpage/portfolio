@@ -379,7 +379,9 @@ function readRepeat(b) {
     untilDate = String(r.until_date || "").slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDate)) return { error: "Pick the date the series ends on." };
   }
-  return { interval, days, until, count, untilDate };
+  // owner, 2026-12-01: the weekdays can be the admin's ("my time") or the client's — tz is the zone they're counted in
+  const tz = isZone(r.tz) ? String(r.tz) : null;
+  return { interval, days, until, count, untilDate, tz };
 }
 
 /**
@@ -460,7 +462,14 @@ async function creditFor(sql, clientId, candidates, hours) {
 /** Works a rule out into meetings. Returns { error } or { occurrences, note, stopped }. */
 async function planSeries(sql, clientId, b, m, rule) {
   const hours = m.duration / 60;
-  let dates = seriesDates(b.local, m.tz, rule);
+  // days in another zone (the admin's): the same first instant, read on that zone's clock
+  let dates;
+  if (rule.tz && rule.tz !== m.tz) {
+    const p = parts(new Date(m.startsAt), rule.tz);
+    const two = (n) => String(n).padStart(2, "0");
+    const local = `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour % 24)}:${two(p.minute)}`;
+    dates = seriesDates(local, rule.tz, rule);
+  } else dates = seriesDates(b.local, m.tz, rule);
   if (!dates.length) {
     return { error: rule.until === "date" ? "The end date is before the first session." : "That rule does not land on any date." };
   }

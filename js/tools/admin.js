@@ -1021,7 +1021,7 @@
   function repeatRule() {
     var f = $("#meetingForm").elements;
     if (state.editingMeetingId || f.repeat.value === "none") return null;
-    var rule = { interval: Number(f.repeat.value), days: chosenDays(), until: f.until.value };
+    var rule = { interval: Number(f.repeat.value), days: chosenDays(), until: f.until.value, tz: daysZone() };
     if (rule.until === "count") rule.count = Number(f.count.value);
     if (rule.until === "date") rule.until_date = f.until_date.value;
     return rule;
@@ -1039,8 +1039,33 @@
     };
   }
 
+  /* 🏠 my time / 🧑 client's time (owner, 2026-12-01): which clock the chosen weekdays are on.
+     Remembered between bookings. */
+  var dz = (function () { try { return localStorage.getItem("meet.daysZone") || "mine"; } catch (e) { return "mine"; } })();
+  function daysZone() { var f = $("#meetingForm").elements; return dz === "mine" ? myZone() : f.timezone.value; }
+  function startIn(zone) {
+    var f = $("#meetingForm").elements, st = Meet.zonedToUtc(f.date.value + "T" + (f.time.value || "12:00"), f.timezone.value);
+    return st ? Meet.localFields(st, zone) : null;
+  }
+  function syncDayZone() {
+    var f = $("#meetingForm").elements, theirs = f.timezone.value, mine = myZone(), same = theirs === mine;
+    var who = firstName(((state.detail || {}).client || {}).name) || T("Client", "العميل");
+    $("#dzMine").textContent = T("My time", "توقيتي") + " · " + Meet.zoneLabel(mine);
+    $("#dzClient").textContent = T(who + "'s time", "توقيت " + who) + " · " + Meet.zoneLabel(theirs);
+    $("#dayZone").hidden = same;
+    $("#dayZone").querySelectorAll("[data-dz]").forEach(function (b) { var on = b.getAttribute("data-dz") === dz; b.setAttribute("aria-pressed", on ? "true" : "false"); b.classList.toggle("on", on); });
+    $("#daysLabel").textContent = same ? T("On these days", "في الأيام دي") : T("On these days (" + Meet.zoneLabel(daysZone()) + ")", "في الأيام دي (" + Meet.zoneLabel(daysZone()) + ")");
+  }
+  $("#dayZone").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-dz]"); if (!b) return;
+    dz = b.getAttribute("data-dz"); try { localStorage.setItem("meet.daysZone", dz); } catch (e) {}
+    state.daysTouched = false; // the day follows the start date again, now on this clock
+    syncRepeatFields();
+  });
+
   function syncRepeatFields() {
     var f = $("#meetingForm").elements;
+    syncDayZone();
     var repeating = !state.editingMeetingId && f.repeat.value !== "none";
     $("#untilField").hidden = !repeating;
     $("#daysField").hidden = !repeating;
@@ -1048,7 +1073,8 @@
     $("#untilDateField").hidden = !(repeating && f.until.value === "date");
     // until someone picks days by hand, the day follows the date
     if (repeating && !state.daysTouched && f.date.value) {
-      setDays([new Date(f.date.value + "T00:00:00Z").getUTCDay()]);
+      var sd = startIn(daysZone());
+      setDays([new Date((sd ? sd.date : f.date.value) + "T00:00:00Z").getUTCDay()]);
     }
     if (!repeating) {
       state.seriesPlan = null;
@@ -1162,8 +1188,10 @@
       '<span class="muted">' + esc(every + " · " + span) + "</span></div>" +
       '<ol class="series__list">' + list.map(function (o, i) {
         var d = new Date(o.starts_at), lec = lectureFor(i);
+        var their = $("#meetingForm").elements.timezone.value, who = firstName(state.detail.client.name) || T("Client", "العميل");
         return "<li>" + esc(Meet.fmt(d, tz, { weekday: "short", day: "numeric", month: "short" })) +
           '<span class="muted">' + esc(Meet.fmtTime(d, tz)) + "</span>" +
+          (their !== tz ? '<span class="series__their">' + esc(who + ": " + Meet.fmt(d, their, { weekday: "short", day: "numeric" }) + " " + Meet.fmtTime(d, their)) + "</span>" : "") +
           (o.covered ? "" : '<span class="badge badge--warn">' + T("no credit", "مفيش رصيد") + '</span>') +
           (lec ? '<span class="series__lec">📚 ' + esc(lec) + "</span>" : "") +
           clashHtml(o.clashes) + "</li>";
@@ -1229,7 +1257,7 @@
     planSeries();
   });
 
-  ["repeat", "until", "date"].forEach(function (k) {
+  ["repeat", "until", "date", "time", "timezone"].forEach(function (k) {
     $("#meetingForm").elements[k].addEventListener("change", syncRepeatFields);
   });
   ["time", "timezone", "duration_min", "count", "until_date"].forEach(function (k) {
