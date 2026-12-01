@@ -382,10 +382,13 @@ function dNext(R, d) {
     // plan.pre = what was already paid before it was recorded here (e.g. Tabby's first payment at checkout)
     const got = dPaid(R, d) + (+pl.pre || 0), paidN = Math.min(pl.n - 1, Math.floor((got + 0.005) / pl.amt)), date = dAddMonths(pl.first, paidN);
     const due = Math.max(0.01, (paidN + 1) * pl.amt - got); // a part-paid instalment asks only for the rest of it
-    return { date, days: dDays(date), amt: Math.min(due, left), k: paidN + 1, n: +pl.n, last: dAddMonths(pl.first, pl.n - 1) };
+    return { date, days: dDays(date), amt: Math.min(due, left), full: Math.min(+pl.amt, left + (+pl.amt - due)), k: paidN + 1, n: +pl.n, last: dAddMonths(pl.first, pl.n - 1) };
   }
   return d.due ? { date: d.due, days: dDays(d.due), amt: left } : null;
 }
+// owner, 2026-12-01: which instalment, and how much of it is still due when part of it was paid
+const dInst = nx => nx?.n ? L(`قسط ${nx.k} من ${nx.n}`, `Instalment ${nx.k} of ${nx.n}`) : '';
+const dPart = nx => nx?.n && nx.full && nx.amt < nx.full - 0.005 ? L(`فاضل منه ${fmt(nx.amt, 2)} من ${fmt(nx.full, 2)}`, `${fmt(nx.amt, 2)} of ${fmt(nx.full, 2)} still due`) : '';
 const dWhen = n => n.days < 0 ? L(`متأخر ${-n.days} يوم`, `${-n.days} days late`) : n.days === 0 ? L('النهارده', 'today') : n.days === 1 ? L('بكرة', 'tomorrow') : L(`بعد ${n.days} يوم`, `in ${n.days} days`);
 /** الدين اللي بيتسد دلوقتي (أول واحد لسه عليه فلوس) — للرسايل زي "حوّل 500 لـ…" */
 function dName() {
@@ -3244,7 +3247,7 @@ async function flowIncome(kind, preset, opt = {}) {
     const dl = debts().map(d => ({ name: d.name, left: dLeft(R0, d) * rate(cOf(d)) })).filter(d => d.left > 0.5);
     // the open debts by due date (soonest first; no date last) so the income can be sent to the one that is due
     const debtsPick = debts().filter(d => dLeft(R0, d) > 0.5).map(d => ({ d, nx: dNext(R0, d) })).sort((a, b) => (a.nx ? a.nx.date : '9999') < (b.nx ? b.nx.date : '9999') ? -1 : 1)
-      .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
+      .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
     const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
     if (!res) return bot(L('تمام، ما سجّلتش الدخل ده 👍 لما تحب ابدأ تاني.', "Okay, I didn't save that income 👍 Start again whenever you like."));
     if (Object.keys(res.ov).length) tx.ov = res.ov;
@@ -3848,7 +3851,7 @@ function renderDebtBar() {
   const tot = open.reduce((n, d) => n + dLeft(R, d) * rate(cOf(d)), 0), egp = rate('EGP') > 0 ? tot / rate('EGP') : 0, soon = dSoonest(R);
   const groups = dGroups(open); UI.dbGroups = groups;
   const nDebt = open.length ? groups.length + 1 : 0, n = nDebt + next.length; if (n !== dbN) dbI = Math.min(dbI, n - 1); dbN = n;
-  const cd = nx => nx ? `<span class="dc-next ${nx.days < 0 ? 'bad' : nx.days <= 3 ? 'warn' : ''}${nx.days <= 7 ? ' urgent' : ''}"><small>📅 ${nx.n ? L(`قسط ${nx.k} من ${nx.n}`, `Payment ${nx.k} of ${nx.n}`) : L('السداد', 'Pay back')} · <b dir="ltr">${fmt(nx.amt, 2)}</b> · ${dDate(nx.date)}</small>` +
+  const cd = nx => nx ? `<span class="dc-next ${nx.days < 0 ? 'bad' : nx.days <= 3 ? 'warn' : ''}${nx.days <= 7 ? ' urgent' : ''}"><small>📅 ${nx.n ? dInst(nx) : L('السداد', 'Pay back')} · ${dPart(nx) ? `<b>${dPart(nx)}</b>` : `<b dir="ltr">${fmt(nx.amt, 2)}</b>`} · ${dDate(nx.date)}</small>` +
       `<b class="db-count" dir="ltr" ${nx.days < 0 ? '' : `data-due="${nx.date}"`}>${nx.days < 0 ? L(`متأخر ${-nx.days} يوم`, `${-nx.days} days late`) : dCards(new Date(nx.date + 'T00:00:00') - Date.now())}</b></span>`
     : `<span class="dc-next"><small>${L('من غير ميعاد سداد', 'No pay-back date')}</small></span>`;
   const card = (g, k) => {
@@ -3969,7 +3972,7 @@ function debtPop(start = 0) {
       <div class="dpop-big"><small>${L('الباقي', 'Left')}</small><b dir="ltr">${fmt(left, 2)} ${cu}</b>
         ${dConv(left, cOf(d)).map(x => `<span class="dpop-fx" dir="ltr">≈ <b>${fmt(x.v, 2)} ${CUR[x.c].s}</b> <small>${x.r}${UI.fxLive ? ' · ' + L('لايف', 'live') : ''}</small></span>`).join('')}</div>
       <div class="dpop-bar"><i style="width:${pct}%"></i></div><small>${L(`اتسدّد ${fmt(paid, 2)} من ${fmt(all, 2)} (${pct}%)`, `Paid ${fmt(paid, 2)} of ${fmt(all, 2)} (${pct}%)`)}</small>
-      ${nx ? `<div class="dpop-next ${nx.days < 0 ? 'bad' : nx.days <= 3 ? 'warn' : ''}"><span>📅 ${nx.n ? L(`القسط ${nx.k} من ${nx.n}`, `Payment ${nx.k} of ${nx.n}`) : L('السداد', 'Pay back')}: <b dir="ltr">${fmt(nx.amt, 2)} ${cu}</b> · ${dDate(nx.date)}</span><b dir="ltr" class="db-count" ${nx.days < 0 ? '' : `data-due="${nx.date}"`}>${nx.days < 0 ? L(`متأخر ${-nx.days} يوم`, `${-nx.days} days late`) : dCards(new Date(nx.date + 'T00:00:00') - Date.now())}</b></div>` : `<p class="note">${L('مفيش ميعاد سداد. حطه من كارت الديون.', 'No pay-back date. Set it on the Debts card.')}</p>`}
+      ${nx ? `<div class="dpop-next ${nx.days < 0 ? 'bad' : nx.days <= 3 ? 'warn' : ''}"><span>📅 ${nx.n ? dInst(nx) : L('السداد', 'Pay back')}: ${dPart(nx) ? `<b>${dPart(nx)}</b> ${cu}` : `<b dir="ltr">${fmt(nx.amt, 2)} ${cu}</b>`} · ${dDate(nx.date)}</span><b dir="ltr" class="db-count" ${nx.days < 0 ? '' : `data-due="${nx.date}"`}>${nx.days < 0 ? L(`متأخر ${-nx.days} يوم`, `${-nx.days} days late`) : dCards(new Date(nx.date + 'T00:00:00') - Date.now())}</b></div>` : `<p class="note">${L('مفيش ميعاد سداد. حطه من كارت الديون.', 'No pay-back date. Set it on the Debts card.')}</p>`}
       ${dBrand(d) ? `<div class="dpop-photo"><span>🏷 ${d.item ? L(`اشتريت: <b>${esc(d.item)}</b>`, `Bought: <b>${esc(d.item)}</b>`) : L('اشتريت إيه؟', 'What was it for?')}</span><button type="button" class="pill" data-ditem>✏️ ${d.item ? L('غيّر', 'Change') : L('اكتب', 'Add')}</button></div>` : ''}
       ${d.kind === 'person' ? `<div class="dpop-photo"><span>${L('الصورة:', 'Picture:')}</span>
         <label class="pill">📷 ${L('ارفع صورة', 'Upload a photo')}<input type="file" accept="image/*" data-dphoto hidden></label>

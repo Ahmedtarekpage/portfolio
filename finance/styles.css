@@ -1571,3 +1571,8 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .cp-keys .np-fn { color: var(--acc); background: rgba(255, 107, 91, .1); }
 .cp-keys .np-go { background: linear-gradient(135deg, #FF8172, #FF6B5B); color: #fff; border: 0; display: grid; place-items: center; align-content: center; font-size: 1.35rem; line-height: 1; }
 .cp-keys .np-go small { font-size: .68rem; font-weight: 700; }
+
+/* owner, 2026-12-01: instalment number + what is left, on the debt cards in the income split */
+.sw-inst { font-size: .7rem; font-weight: 800; padding: 3px 7px; border-radius: 8px; background: rgba(255, 255, 255, .16); align-self: flex-start; }
+.sw-leftl { font-size: .62rem; opacity: .75; font-weight: 700; }
+.sw-after { font-size: .68rem; font-weight: 800; padding: 3px 7px; border-radius: 8px; background: rgba(0, 0, 0, .32); line-height: 1.4; }
