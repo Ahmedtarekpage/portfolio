@@ -3312,7 +3312,8 @@ async function flowIncome(kind, preset, opt = {}) {
       f0 = cycleInfo(S, ym).f; CB = cycleBounds(S, ym); NB = cycleBounds(S, nx);
       // 🇦🇪/🇪🇬 كل بند بعملته وبلده، وليه بالمبلغ ده (طلب صاحب الحساب، 2026-12-02: "أشوف كل حاجة في البوب أب")
       const sit = sitOn(S, tx.date), FLAG = { AED: '🇦🇪', EGP: '🇪🇬', SAR: '🇸🇦', USD: '🇺🇸', EUR: '🇪🇺' }, PL = { AED: L('الإمارات', 'UAE'), EGP: L('مصر', 'Egypt') };
-      const whyOf = (e, p) => prepaid(e, p) ? L(`مدفوع مقدّم لحد ${periodLabel(e.paidTo)}`, `prepaid until ${periodLabel(e.paidTo)}`)
+      const paidEnd = e => { const b = cycleBounds(S, e.paidTo), d = new Date(b.end.getTime() - 864e5); return d.toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'long' }); };
+      const whyOf = (e, p) => prepaid(e, p) ? L(`مدفوع مقدّم لحد ${paidEnd(e)}`, `prepaid until ${paidEnd(e)}`)
         : e.where ? (e.whereMode === 'both' ? L(`حسب مكانكم: إنت في ${PL[sit.me] || sit.me} ومراتك في ${PL[sit.wife] || sit.wife}`, `by where you are: you in ${PL[sit.me] || sit.me}, your wife in ${PL[sit.wife] || sit.wife}`) : L(`حسب مكانك: ${PL[sit.me] || sit.me}`, `by where you are: ${PL[sit.me] || sit.me}`)) : L('ثابت كل شهر', 'fixed every month');
       items = S.essentials.map(e => { const c = cOf(e), nowNat = itemFor(S, e, ym), nextNat = itemFor(S, e, nx);
         return { icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * (e.full1 ? 1 : f0) * CB.k, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
@@ -3333,7 +3334,7 @@ async function flowIncome(kind, preset, opt = {}) {
     const debtsPick = debts().filter(d => dLeft(R0, d) > 0.5).map(d => ({ d, nx: dNext(R0, d) })).sort((a, b) => (a.nx ? a.nx.date : '9999') < (b.nx ? b.nx.date : '9999') ? -1 : 1)
       .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), insts: dInsts(R0, d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
     const dd = d => `${d.getDate()}/${d.getMonth() + 1}`, lastOf = b => new Date(b.end.getTime() - 864e5);
-    const cyc = { from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + NEXT_DAYS - 1)), nMonthDays: NB.normal };
+    const cyc = { startMs: CB.start.getTime(), nStartMs: NB.start.getTime(), from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + NEXT_DAYS - 1)), nMonthDays: NB.normal };
     const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, cyc, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
     if (!res) return bot(L('تمام، ما سجّلتش الدخل ده 👍 لما تحب ابدأ تاني.', "Okay, I didn't save that income 👍 Start again whenever you like."));
     if (Object.keys(res.ov).length) tx.ov = res.ov;

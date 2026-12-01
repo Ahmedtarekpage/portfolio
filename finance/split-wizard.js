@@ -174,6 +174,27 @@ export function splitWizard(deps) {
     [L('الناقص', 'Missing'), n(Math.max(0, r.target - r.held)), 1, `${d0(r.target)} − ${d0(r.held)} = ${d0(Math.max(0, r.target - r.held))}`, ''],
     [L('الأساسيات بتاخد', 'Essentials take'), n(val.essentials), 1, `min(${d0(Math.max(0, r.target - r.held))}, ${d0(r.net)}) = ${d0(val.essentials)}`, `<p>${L('بتاخد الناقص بس. ولو الدخل أقل من الناقص، بتاخده كله والباقي يتكمّل من الدخل الجاي.', 'It takes only what is missing. If the income is smaller than that, it takes all of it and the next income tops up the rest.')}</p>`],
   ];
+  /* 📋 the bottom line (owner, 2026-12-02): after this income, how full each part is, what's still missing, and until when it lasts.
+     The money fills this cycle first, then the 10-day reserve. */
+  const essSummary = () => {
+    const have = Math.max(0, r.held + val.essentials), E = r.E || 0, En = debtOn ? r.Enext || 0 : 0;
+    const fNow = Math.min(have, E), fRes = Math.min(Math.max(0, have - E), En), miss = Math.max(0, E + En - have), extra = Math.max(0, have - E - En);
+    const pct = (a, b) => b > 0.005 ? Math.round(a / b * 100) : 100, day = ms => { const d = new Date(ms); return `${d.getDate()}/${d.getMonth() + 1}`; };
+    const dNow = r.f < 1 ? (r.cycLeft || cyc.days) : cyc.days, perNow = E / (dNow || 1), perRes = En / 10;
+    let until;
+    if (fNow + 0.005 < E) until = cyc.startMs ? day(cyc.startMs + Math.floor(fNow / (perNow || 1)) * 864e5 - 864e5) : '';
+    else if (En > 0.005 && fRes + 0.005 < En) until = cyc.nStartMs ? day(cyc.nStartMs + Math.floor(fRes / (perRes || 1)) * 864e5 - 864e5) : '';
+    const bar = (a, b) => `<span class="sw-bar"><i style="width:${Math.min(100, pct(a, b))}%"></i></span>`;
+    return `<div class="sw-sum">
+      <b class="sw-sum-h">📋 ${L('الخلاصة بعد الدخل ده', 'After this income')}</b>
+      <div class="sw-sum-r"><span>📆 ${L(`الدورة دي ${cyc.from} → ${cyc.to} (${dNow} يوم)`, `This cycle ${cyc.from} → ${cyc.to} (${dNow} days)`)}</span><b dir="ltr">${n(fNow)} / ${n(E)}</b>${bar(fNow, E)}<small>${pct(fNow, E)}% ${fNow + 0.005 >= E ? '✅' : ''}</small></div>
+      ${debtOn ? `<div class="sw-sum-r"><span>🛟 ${L(`احتياطي ${cyc.nFrom} → ${cyc.n10} (10 أيام)`, `Reserve ${cyc.nFrom} → ${cyc.n10} (10 days)`)}</span><b dir="ltr">${n(fRes)} / ${n(En)}</b>${bar(fRes, En)}<small>${pct(fRes, En)}% ${fRes + 0.005 >= En ? '✅' : ''}</small></div>` : ''}
+      <div class="sw-sum-r tot"><span>${L('المحتاج كله', 'All needed')}</span><b dir="ltr">${n(Math.min(have, E + En))} / ${n(E + En)}</b>${bar(Math.min(have, E + En), E + En)}<small>${pct(Math.min(have, E + En), E + En)}%</small></div>
+      <p class="sw-sum-f ${miss > 0.5 ? 'bad' : 'ok'}">${miss > 0.5
+        ? L(`⚠️ لسه ناقص <b dir="ltr">${n(miss)}</b>. الفلوس مكفّية لحد <b>${until || cyc.to}</b>، وأول دخل جاي بيكمّل الناقص الأول.`, `⚠️ Still <b dir="ltr">${n(miss)}</b> short. The money lasts until <b>${until || cyc.to}</b>; the next income tops it up first.`)
+        : L(`✅ الدورة دي والاحتياطي متغطيين لحد ${debtOn ? cyc.n10 : cyc.to}${extra > 0.5 ? `، وفيه ${n(extra)} زيادة` : ''}.`, `✅ This cycle and the reserve are covered until ${debtOn ? cyc.n10 : cyc.to}${extra > 0.5 ? `, with ${n(extra)} extra` : ''}.`)}</p>
+    </div>`;
+  };
   const restAfterEss = () => Math.max(0, r.net - val.essentials);
   const steps = [];
   steps.push({ key: 'intro', icon: '💰', title: L('جالك فلوس!', 'Money came in!'), amt: () => r.aed,
@@ -187,7 +208,7 @@ export function splitWizard(deps) {
       : [[L('النسبة', 'Rate'), pc(deps.tx.sad || 0)], [L('الصدقة', 'Sadaqa'), n(r.sadaqa), 1, `${d0(r.aed)} × ${fmt(deps.tx.sad || 0, 2)}% = ${d0(r.sadaqa)}`, '']],
     why: () => r.sadPaused ? L('واقفة لأن عليك دين أكبر من 100 درهم.', 'Paused because you owe more than 100 AED.')
       : r.sadaqa > 0.005 ? L(`بتطلع الأول من أي دخل.`, `Comes off the top of any income.`) : L('مفيش نسبة صدقة متحددة.', 'No sadaqa percentage is set.') });
-  steps.push({ key: 'essentials', edit: true, icon: '🍞', title: L('الأساسيات', 'Essentials'), amt: () => val.essentials, calc: essCalc,
+  steps.push({ key: 'essentials', edit: true, icon: '🍞', title: L('الأساسيات', 'Essentials'), amt: () => val.essentials, calc: essCalc, after: essSummary,
     why: () => debtOn ? L('عليك دين، فالأساسيات بتغطي الدورة دي + أول 10 أيام من الجاية، وبتاخد الناقص بس.', 'You have debt, so Essentials cover this cycle + the first 10 days of the next, taking only what is missing.')
       : L('الأساسيات بتغطي الدورة دي، وبتاخد الناقص بس.', 'Essentials cover this cycle, taking only what is missing.') });
   if (r.moved > 0.5) steps.push({ key: 'moved', icon: '🛟', title: L('زيادة الأساسيات ← الأمان', 'Extra essentials → Safety'), amt: () => r.moved,
@@ -318,7 +339,7 @@ export function splitWizard(deps) {
             ${s.key === 'debt' && picks.length ? `<div class="sw-amt"><b dir="ltr"><span data-cnt>0</span> ${sym}</b></div><small class="sw-amtl">${sel.length ? L(`فاضل من ${fmt(v(a), 2)} بعد اللي اخترته`, `left of ${fmt(v(a), 2)} after what you picked`) : L('للدين · اختار هتدفع إيه', 'for debts · pick what to pay')}</small>` : `<div class="sw-amt"><b dir="ltr"><span data-cnt>0</span> ${sym}</b></div>`}</div>
             <p class="wiz-help">${s.why()}</p>
             ${s.key === 'debt' && picks.length ? pickHTML() : ''}
-            ${s.calc ? calcHTML(s.calc()) : ''}${det && s.calc?.().some(x => x[4]) ? `<small class="sw-tip">👆 ${L('دوس على أي سطر فيه ‹ عشان تشوف التفاصيل', 'Tap any row with ‹ to see the details')}</small>` : ''}
+            ${s.calc ? calcHTML(s.calc()) : ''}${s.after ? s.after() : ''}${det && s.calc?.().some(x => x[4]) ? `<small class="sw-tip">👆 ${L('دوس على أي سطر فيه ‹ عشان تشوف التفاصيل', 'Tap any row with ‹ to see the details')}</small>` : ''}
             ${editing && s.edit ? `<label class="te-f"><small>${L('المبلغ الجديد', 'New amount')} (${sym})</small><input data-sw type="text" inputmode="decimal" dir="ltr" value="${(+v(a).toFixed(2))}"></label>` : ''}`}
           <p class="sw-joke">🎭 ${joke()}</p>
         </div>
