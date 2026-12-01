@@ -389,6 +389,18 @@ function dNext(R, d) {
 // owner, 2026-12-01: which instalment, and how much of it is still due when part of it was paid
 const dInst = nx => nx?.n ? L(`قسط ${nx.k} من ${nx.n}`, `Instalment ${nx.k} of ${nx.n}`) : '';
 const dPart = nx => nx?.n && nx.full && nx.amt < nx.full - 0.005 ? L(`فاضل منه ${fmt(nx.amt, 2)} من ${fmt(nx.full, 2)}`, `${fmt(nx.amt, 2)} of ${fmt(nx.full, 2)} still due`) : '';
+/* every instalment of a planned debt (owner, 2026-12-01: tap Tabby in the income split, pick 1, 2 or all of them):
+   { k, date, amt, due } in the debt's currency; due = what is still owed on it (0 = paid) */
+function dInsts(R, d) {
+  const pl = d.plan && +d.plan.amt > 0 && +d.plan.n > 0 && d.plan.first ? d.plan : null; if (!pl) return null;
+  let got = dPaid(R, d) + (+pl.pre || 0), left = dLeft(R, d); const out = [];
+  for (let k = 1; k <= +pl.n; k++) {
+    const paid = Math.min(pl.amt, Math.max(0, got)); got -= paid;
+    const due = Math.max(0, Math.min(pl.amt - paid, left)); left -= due;
+    out.push({ k, date: dAddMonths(pl.first, k - 1), dateTxt: dDate(dAddMonths(pl.first, k - 1)), amt: +pl.amt, due });
+  }
+  return out;
+}
 const dWhen = n => n.days < 0 ? L(`متأخر ${-n.days} يوم`, `${-n.days} days late`) : n.days === 0 ? L('النهارده', 'today') : n.days === 1 ? L('بكرة', 'tomorrow') : L(`بعد ${n.days} يوم`, `in ${n.days} days`);
 /** الدين اللي بيتسد دلوقتي (أول واحد لسه عليه فلوس) — للرسايل زي "حوّل 500 لـ…" */
 function dName() {
@@ -3247,7 +3259,7 @@ async function flowIncome(kind, preset, opt = {}) {
     const dl = debts().map(d => ({ name: d.name, left: dLeft(R0, d) * rate(cOf(d)) })).filter(d => d.left > 0.5);
     // the open debts by due date (soonest first; no date last) so the income can be sent to the one that is due
     const debtsPick = debts().filter(d => dLeft(R0, d) > 0.5).map(d => ({ d, nx: dNext(R0, d) })).sort((a, b) => (a.nx ? a.nx.date : '9999') < (b.nx ? b.nx.date : '9999') ? -1 : 1)
-      .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
+      .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), insts: dInsts(R0, d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
     const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
     if (!res) return bot(L('تمام، ما سجّلتش الدخل ده 👍 لما تحب ابدأ تاني.', "Okay, I didn't save that income 👍 Start again whenever you like."));
     if (Object.keys(res.ov).length) tx.ov = res.ov;

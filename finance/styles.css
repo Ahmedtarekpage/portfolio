@@ -1576,3 +1576,18 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .sw-inst { font-size: .7rem; font-weight: 800; padding: 3px 7px; border-radius: 8px; background: rgba(255, 255, 255, .16); align-self: flex-start; }
 .sw-leftl { font-size: .62rem; opacity: .75; font-weight: 700; }
 .sw-after { font-size: .68rem; font-weight: 800; padding: 3px 7px; border-radius: 8px; background: rgba(0, 0, 0, .32); line-height: 1.4; }
+/* owner, 2026-12-01: instalments popup in the income split */
+.sw-selbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.sw-recbtn.on { background: linear-gradient(90deg, #fbbf24, #FF6B5B); color: #1a1a1a; border-color: transparent; }
+.sw-tapi { font-size: .64rem; font-weight: 800; opacity: .9; }
+.sw-amtl { display: block; font-size: .74rem; color: var(--mute, #b3bccd); margin-top: -4px; }
+.sw-ipop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(5, 8, 18, .6); backdrop-filter: blur(4px); }
+.sw-ipop-c { width: min(420px, 100%); max-height: 85vh; overflow: auto; display: grid; gap: 8px; padding: 14px; border-radius: 18px; background: var(--card, #1b2033); border: 1px solid var(--line); text-align: start; }
+.sw-ipop-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sw-ilist { display: grid; gap: 6px; }
+.sw-irow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--ink); font: inherit; cursor: pointer; text-align: start; }
+.sw-irow span { display: grid; font-weight: 800; font-size: .85rem; }
+.sw-irow small { font-weight: 600; opacity: .7; font-size: .7rem; }
+.sw-irow.on { border-color: #fbbf24; background: rgba(251, 191, 36, .12); }
+.sw-irow.done { opacity: .5; cursor: default; }
+.sw-isum { margin: 0; font-size: .78rem; }

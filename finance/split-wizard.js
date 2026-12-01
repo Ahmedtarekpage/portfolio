@@ -176,7 +176,11 @@ export function splitWizard(deps) {
   // tap debts to pay them in that order; a must-pay-in-full debt (Tabby) is only paid when the whole instalment fits (owner, 2026-11-28)
   const picks = deps.debtsPick || [];
   const isFull = x => (deps.isFull ? deps.isFull(x.id) : x.full);
-  const needOf = x => Math.min(x.needAED, x.leftAED);
+  // owner, 2026-12-01: tap a debt with instalments (Tabby) → a popup lists them all; pick 1, 2 or all (in order).
+  // cnt[id] = how many of its unpaid instalments this income pays (none set = the next one)
+  const cnt = {}; let ipop = null, shown = 0;
+  const unpaid = x => (x.insts || []).filter(q => q.due > 0.005);
+  const needOf = x => cnt[x.id] != null && x.insts ? Math.min(x.leftAED, unpaid(x).slice(0, cnt[x.id]).reduce((a, q) => a + q.due, 0) * (x.drate || 1)) : Math.min(x.needAED, x.leftAED);
   const alloc = () => {
     let avail = split().debt; const res = {};
     for (const id of sel) { const x = picks.find(q => q.id === id); if (!x) continue; const need = needOf(x);
@@ -202,17 +206,32 @@ export function splitWizard(deps) {
     const { res, rest } = alloc(), m = x => `${fmt(v(x), 2)} ${sym}`;
     const same = rec.length === sel.length && rec.every((id, j) => sel[j] === id);
     return `<div class="sw-picks"><b>${L('دوس على الديون اللي عايز تدفعها (بالترتيب). مترتبين بالميعاد، الأقرب الأول', 'Tap the debts to pay (in order). Sorted by due date, soonest first')}</b>
-      <p class="sw-recnote">⭐ ${L('المقترح: المتأخر الأول، بعده اللي عليه ربا، بعده الأقرب ميعادًا، بعده الأصغر. والقسط اللي لازم يتدفع كامل بيتقترح لو يكفّي كله.', 'Suggested: overdue first, then riba, then the soonest date, then the smallest. A must-pay-in-full instalment is suggested only when all of it fits.')}${same ? '' : ` <button type="button" class="sw-recbtn" data-dprec>${L('↺ رجّع المقترح', '↺ Back to the suggestion')}</button>`}</p>
+      <p class="sw-recnote">⭐ ${L('المقترح: المتأخر الأول، بعده اللي عليه ربا، بعده الأقرب ميعادًا، بعده الأصغر. والقسط اللي لازم يتدفع كامل بيتقترح لو يكفّي كله.', 'Suggested: overdue first, then riba, then the soonest date, then the smallest. A must-pay-in-full instalment is suggested only when all of it fits.')}</p><div class="sw-selbtns"><button type="button" class="sw-recbtn${same ? ' on' : ''}" data-dprec>⭐ ${L('المقترح', 'Suggested')}</button><button type="button" class="sw-recbtn${sel.length ? '' : ' on'}" data-dnone>✖ ${L('إلغاء الكل', 'Unselect all')}</button></div>
       <div class="sw-pcards">${picks.map((x, n) => {
         const on = sel.includes(x.id), got = res[x.id] || 0, need = needOf(x), full = isFull(x);
         const blocked = false, failed = false, short = on && full && got + 0.005 < need;
         const state = on ? `<span class="sw-got">${got + 0.005 >= need ? L(`✅ هيتدفع ${m(got)} كامل`, `✅ Pays ${m(got)} in full`) : L(`🧩 هيتدفع ${m(got)} من ${m(need)}`, `🧩 Pays ${m(got)} of ${m(need)}`)}</span>` +
               (short ? `<span class="sw-why">⚠️ ${L(`القسط لازم يكمل ${m(need)} قبل ${x.dueTxt || 'ميعاده'}، فاضل ${m(need - got)}`, `The instalment must reach ${m(need)} by ${x.dueTxt || 'its date'}, ${m(need - got)} to go`)}</span>` : '')
           : `<span class="sw-need">${full ? L(`💯 القسط ${m(need)}`, `💯 Instalment ${m(need)}`) : L(`🧩 عليه ${m(need)}`, `🧩 Due ${m(need)}`)}</span>`;
-        return `<button type="button" class="sw-pick dc ${x.cls || ''}${on ? ' on' : ''}${blocked || failed ? ' off' : ''}" data-dpick="${x.id}" ${blocked ? 'aria-disabled="true"' : ''} title="${L('دبل كليك تعدّل الدين', 'Double-click to edit the debt')}">${rec.includes(x.id) ? `<i class="sw-soon sw-rec">⭐ ${L('مقترح', 'Suggested')} · ${recWhy[x.id]}</i>` : n === 0 ? `<i class="sw-soon">${L('الأقرب', 'Soonest')}</i>` : ''}${!rec.includes(x.id) && noWhy[x.id] ? `<span class="sw-norec">💭 ${L('مش مقترح', 'Not suggested')}: ${noWhy[x.id]}</span>` : ''}${on ? `<i class="sw-ord">${sel.indexOf(x.id) + 1}</i>` : ''}<span class="sw-pt">${x.ico || ''}<span>${esc(x.name)}</span></span>${x.inst ? `<span class="sw-inst">🧾 ${x.inst}${x.part ? ` · ${x.part}` : ''}</span>` : ''}<span class="sw-leftl">${L('الباقي على الدين', 'Left on the debt')}</span><b dir="ltr">${x.left}</b><small>${x.when}</small>${state}${on && got > 0.005 ? (() => { const r = x.drate || 1, ds = x.dsym || '', after = Math.max(0, x.leftAED - got) / r, iLeft = Math.max(0, need - got) / r; return `<span class="sw-after">➡️ ${L('بعد الدفع', 'After paying')}: ${L('الباقي', 'left')} <b dir="ltr">${fmt(after, 2)} ${ds}</b>${x.n ? (iLeft > 0.005 ? ` · ${L(`قسط ${x.k} فاضل منه`, `instalment ${x.k} still needs`)} <b dir="ltr">${fmt(iLeft, 2)}</b>` : ` · ✅ ${L(`قسط ${x.k} خلص`, `instalment ${x.k} done`)}`) : ''}</span>`; })() : ''}</button>`;
+        return `<button type="button" class="sw-pick dc ${x.cls || ''}${on ? ' on' : ''}${blocked || failed ? ' off' : ''}" data-dpick="${x.id}" ${blocked ? 'aria-disabled="true"' : ''} title="${L('دبل كليك تعدّل الدين', 'Double-click to edit the debt')}">${rec.includes(x.id) ? `<i class="sw-soon sw-rec">⭐ ${L('مقترح', 'Suggested')} · ${recWhy[x.id]}</i>` : n === 0 ? `<i class="sw-soon">${L('الأقرب', 'Soonest')}</i>` : ''}${!rec.includes(x.id) && noWhy[x.id] ? `<span class="sw-norec">💭 ${L('مش مقترح', 'Not suggested')}: ${noWhy[x.id]}</span>` : ''}${on ? `<i class="sw-ord">${sel.indexOf(x.id) + 1}</i>` : ''}<span class="sw-pt">${x.ico || ''}<span>${esc(x.name)}</span></span>${x.inst ? `<span class="sw-inst">🧾 ${x.inst}${x.part ? ` · ${x.part}` : ''}</span>` : ''}<span class="sw-leftl">${on && got > 0.005 ? L(`الباقي بعد الدفع · كان ${x.left}`, `Left after paying · was ${x.left}`) : L('الباقي على الدين', 'Left on the debt')}</span><b dir="ltr">${on && got > 0.005 ? `${fmt(Math.max(0, x.leftAED - got) / (x.drate || 1), 2)} ${x.dsym || ''}` : x.left}</b>${x.insts && unpaid(x).length > 1 ? `<span class="sw-tapi">👆 ${on && cnt[x.id] ? L(`${cnt[x.id]} قسط · دوس تغيّر`, `${cnt[x.id]} instalment(s) · tap to change`) : L('دوس تختار الأقساط', 'Tap to pick instalments')}</span>` : ''}<small>${x.when}</small>${state}${on && got > 0.005 ? (() => { const r = x.drate || 1, ds = x.dsym || '', after = Math.max(0, x.leftAED - got) / r, iLeft = Math.max(0, need - got) / r; const many = (cnt[x.id] || 1) > 1; void after; return x.n ? `<span class="sw-after">${iLeft > 0.005 ? `⚠️ ${many ? L('الأقساط اللي اخترتها فاضل منها', 'The picked instalments still need') : L(`قسط ${x.k} فاضل منه`, `Instalment ${x.k} still needs`)} <b dir="ltr">${fmt(iLeft, 2)} ${ds}</b>` : `✅ ${many ? L(`${cnt[x.id]} أقساط هيخلصوا`, `${cnt[x.id]} instalments will be done`) : L(`قسط ${x.k} هيخلص`, `Instalment ${x.k} will be done`)}`}</span>` : ''; })() : ''}</button>`;
       }).join('')}</div>
+      ${ipop ? ipopHTML() : ''}
       ${rest > 0.5 ? `<p class="sw-rest">💡 ${L(`فاضل ${m(rest)}: دوس على دين تاني يروحله، أو هيروح للي عليه الدور بالترتيب`, `${m(rest)} left: tap another debt to send it there, or it goes to the next one in order`)}</p>` : ''}</div>`;
   };
+  const ipopHTML = () => {
+    const x = picks.find(q => q.id === ipop); if (!x) return '';
+    const up = unpaid(x), c = cnt[x.id] ?? (sel.includes(x.id) ? 1 : 0), ds = x.dsym || '', r = x.drate || 1;
+    const sum = up.slice(0, c).reduce((a, q) => a + q.due, 0), have = (alloc().res[x.id] || 0) / r;
+    return `<div class="sw-ipop" role="dialog" aria-label="${L('الأقساط', 'Instalments')}"><div class="sw-ipop-c">
+      <div class="sw-ipop-h"><b>${x.ico || ''} ${esc(x.name)}</b><button type="button" class="wiz-x" data-iclose aria-label="${L('اقفل', 'Close')}">✕</button></div>
+      <p class="sw-recnote">${L('اختار تدفع كام قسط من الدخل ده. الأقساط بتتدفع بالترتيب، فلو اخترت التالت التاني بيتختار معاه.', 'Choose how many instalments this income pays. They are paid in order, so picking the 3rd also picks the 2nd.')}</p>
+      <div class="sw-ilist">${(x.insts || []).map(q => { const j = up.indexOf(q), done = q.due <= 0.005, onI = j >= 0 && j < c;
+        return `<button type="button" class="sw-irow${done ? ' done' : ''}${onI ? ' on' : ''}" ${done ? 'disabled' : `data-dinst="${j}"`}><span>${done ? '✅' : onI ? '☑️' : '⬜'} ${L(`قسط ${q.k} من ${x.n}`, `Instalment ${q.k} of ${x.n}`)}<small>${q.dateTxt}</small></span><b dir="ltr">${done ? L('اتدفع', 'paid') : `${fmt(q.due, 2)} ${ds}`}</b></button>`; }).join('')}</div>
+      <div class="sw-selbtns"><button type="button" class="sw-recbtn" data-iall>${L('كلهم', 'All of them')}</button><button type="button" class="sw-recbtn" data-inone>${L('ولا قسط', 'None')}</button></div>
+      <p class="sw-isum">${L('اخترت', 'Picked')} <b dir="ltr">${fmt(sum, 2)} ${ds}</b>${c && have + 0.005 < sum ? ` · ⚠️ ${L(`الفلوس تكفّي ${fmt(have, 2)} بس`, `the money covers only ${fmt(have, 2)}`)}` : ''} · ${L('الباقي على الدين بعدها', 'debt left after')} <b dir="ltr">${fmt(Math.max(0, x.leftAED / r - Math.min(sum, have)), 2)} ${ds}</b></p>
+      <button type="button" class="btn primary" data-iclose style="width:100%">👍 ${L('تمام', 'Done')}</button></div></div>`;
+  };
+  const setCnt = (id, c) => { cnt[id] = c; if (c > 0 && !sel.includes(id)) sel = [...sel, id]; if (c === 0) { sel = sel.filter(q => q !== id); delete cnt[id]; } };
   steps.push({ key: 'debt', icon: '💳', get title() { return esc(pickName()); }, amt: () => split().debt, skip: () => split().debt < 0.005 && !debtOn,
     calc: () => [[L('الباقي للدين', 'Left for the debt'), n(sink()), 0, `${d0(r.net)} − ${d0(val.essentials)} − ${d0(val.reward)} − ${d0(val.stability)} = ${d0(sink())}`, ''], [L('الدين قبل الدخل ده', 'Debt before this income'), `${fmt(r.debtBefore, 2)} Đ`, 0, '', debtsL.length ? `<p>${L('بيتسدّ بالترتيب، الأول في القايمة الأول:', 'Paid in order, first in the list first:')}</p>${tbl(debtsL.map((x, j) => [`${j + 1}. ${esc(x.name)}`, `${fmt(x.left, 2)} Đ`]))}` : ''], [L('للدين', 'To the debt'), n(split().debt), 1], [L('الدين بعده', 'Debt after'), `${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, 1, `${fmt(r.debtBefore, 2)} − ${fmt(split().debt, 2)}`, '']],
     why: () => L('كل اللي فاضل بيسدّ الدين.', 'Everything left pays off the debt.') });
@@ -248,9 +267,9 @@ export function splitWizard(deps) {
     const close = res => { o.classList.add('out'); setTimeout(() => o.remove(), 220); document.removeEventListener('keydown', onKey); resolve(res); };
     const onKey = e => { if (e.key === 'Escape') close(null); else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); saveEdit(); } };
     document.addEventListener('keydown', onKey);
-    const countUp = (el, to) => {
+    const countUp = (el, to, from = 0) => {
       const t0 = performance.now(), dur = 650, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const tick = t => { const p = reduce ? 1 : Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(to * e, 2); if (p < 1) requestAnimationFrame(tick); };
+      const tick = t => { const p = reduce ? 1 : Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(from + (to - from) * e, 2); if (p < 1) requestAnimationFrame(tick); };
       requestAnimationFrame(tick);
     };
     const rows = () => [['🤲', L('الصدقة', 'Sadaqa'), r.sadaqa], ['🍞', L('الأساسيات', 'Essentials'), val.essentials + 0], ...(r.moved > 0.5 ? [['🛟', L('زيادة ← الأمان', 'Extra → Safety'), r.moved]] : []), ['🎉', L('الفلوس الحرّة', 'Fun free money'), val.reward], ['🛟', L('الأمان', 'Safety'), val.stability], ['💳', esc(debtName), split().debt], ['📈', L('الاستثمار', 'Investing'), split().invest]].filter(x => x[2] > 0.005);
@@ -265,7 +284,7 @@ export function splitWizard(deps) {
           ${s.key === 'review' ? `<h3>🧾 ${L('الشيت النهائي', 'Final sheet')}</h3>${sheet()}
             <p class="wiz-help">${Object.keys(ov()).length ? L('✏️ فيه أرقام إنت عدّلتها، وهتتسجّل زي ما هي.', '✏️ Some amounts were edited by you and will be saved as they are.') : L('كله ماشي بالقواعد.', 'Everything follows the rules.')}</p>`
           : `<div class="sw-hero"><span class="sw-ic">${s.icon}</span><h3>${s.title}</h3>
-            <div class="sw-amt"><b dir="ltr"><span data-cnt>0</span> ${sym}</b></div></div>
+            ${s.key === 'debt' && picks.length ? `<div class="sw-amt"><b dir="ltr"><span data-cnt>0</span> ${sym}</b></div><small class="sw-amtl">${sel.length ? L(`فاضل من ${fmt(v(a), 2)} بعد اللي اخترته`, `left of ${fmt(v(a), 2)} after what you picked`) : L('للدين · اختار هتدفع إيه', 'for debts · pick what to pay')}</small>` : `<div class="sw-amt"><b dir="ltr"><span data-cnt>0</span> ${sym}</b></div>`}</div>
             <p class="wiz-help">${s.why()}</p>
             ${s.key === 'debt' && picks.length ? pickHTML() : ''}
             ${s.calc ? calcHTML(s.calc()) : ''}${det && s.calc?.().some(x => x[4]) ? `<small class="sw-tip">👆 ${L('دوس على أي سطر فيه ‹ عشان تشوف التفاصيل', 'Tap any row with ‹ to see the details')}</small>` : ''}
@@ -277,7 +296,7 @@ export function splitWizard(deps) {
           <span class="sw-btns">${s.edit && !editing ? `<button type="button" class="btn ghost" data-edit>✏️ ${L('عدّل', 'Edit')}</button>` : ''}
           ${editing ? `<button type="button" class="btn ghost" data-cancel-ed>${L('إلغاء', 'Cancel')}</button><button type="button" class="btn primary" data-ok>💾 ${L('ظبّط', 'Apply')}</button>` : `<button type="button" class="btn primary" data-next>${last ? L('✅ أيوه، سجّل', '✅ Yes, save it') : L('👍 تمام', '👍 OK')}</button>`}</span></div></div>`;
       flash = '';
-      const cnt = o.querySelector('[data-cnt]'); if (cnt) countUp(cnt, v(a));
+      const cntEl = o.querySelector('[data-cnt]'); if (cntEl) { const to = s.key === 'debt' && picks.length && sel.length ? v(alloc().rest) : v(a); countUp(cntEl, to, dir === 0 && s.key === 'debt' ? shown : 0); shown = to; }
       if (s.key !== 'intro' && s.key !== 'review' && a > 0.005) sfx?.coin?.();
       o.querySelector('input')?.focus();
       o.querySelector('.sw-pick.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -300,8 +319,13 @@ export function splitWizard(deps) {
       const b = e.target.closest('button'); if (!b) { if (e.target === o) close(null); return; }
       const d = b.dataset;
       if ('close' in d) return close(null);
-      if ('dprec' in d) { sel = rec.slice(); sfx?.select?.(); return draw(0); }
-      if (d.dpick) { if (b.getAttribute('aria-disabled') === 'true') { sfx?.err?.(); return; } sel = sel.includes(d.dpick) ? sel.filter(x => x !== d.dpick) : [...sel, d.dpick]; sfx?.select?.(); return draw(0); }
+      if ('dprec' in d) { sel = rec.slice(); for (const q in cnt) delete cnt[q]; sfx?.select?.(); return draw(0); }
+      if ('dnone' in d) { sel = []; for (const q in cnt) delete cnt[q]; sfx?.select?.(); return draw(0); }
+      if ('iclose' in d) { ipop = null; sfx?.select?.(); return draw(0); }
+      if (d.dinst != null && ipop) { const j = +d.dinst, c = cnt[ipop] ?? (sel.includes(ipop) ? 1 : 0); setCnt(ipop, j < c ? j : j + 1); sfx?.select?.(); return draw(0); }
+      if ('iall' in d && ipop) { setCnt(ipop, unpaid(picks.find(q => q.id === ipop)).length); sfx?.select?.(); return draw(0); }
+      if ('inone' in d && ipop) { setCnt(ipop, 0); sfx?.select?.(); return draw(0); }
+      if (d.dpick) { if (b.getAttribute('aria-disabled') === 'true') { sfx?.err?.(); return; } const px = picks.find(q => q.id === d.dpick); if (px?.insts && unpaid(px).length > 1) { ipop = px.id; sfx?.open?.(); return draw(0); } sel = sel.includes(d.dpick) ? sel.filter(x => x !== d.dpick) : [...sel, d.dpick]; sfx?.select?.(); return draw(0); }
       if (d.mode) { det = d.mode === 'det'; try { localStorage.setItem('floosy.swmode', det ? 'det' : 'q'); } catch {} sfx?.select?.(); return draw(0); }
       if (d.more != null) { const li = b.closest('li'); li.classList.toggle('open'); (li.classList.contains('open') ? sfx?.step : sfx?.back)?.(); return; }
       if ('back' in d) { editing = false; i--; return draw(-1); }
