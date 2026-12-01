@@ -235,6 +235,7 @@ async function openEss(id) {
     places, placeName: x => PLACE_N[x] || CUR[x].n,
     preview: it => { const month = itemFor(S, it, ym); return { month, perDay: month / days }; },
     // paid up to an exact day → the last month it covers in full; the days after that come from paidDays (2026-12-02)
+    payday: paydayOf(S),
     paidToOf: d => { const pd = paydayOf(S), n = new Date(new Date(d + 'T12:00:00').getTime() + 864e5); let y = n.getFullYear(), m = n.getMonth() + 1; if (n.getDate() < pd) m--; m--; while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; },
     countryTotal: (cur, ex) => others(cur, ex).reduce((a, e) => a + itemFor(S, e, ym), 0),
     toAED: (v, cur) => v * rate(cur),

@@ -28,6 +28,41 @@ export function essWizard(item, deps) {
     mode: item?.where ? (item.whereMode === 'both' ? 'both' : 'me') : 'fixed',
     amount: item ? +item.amount || 0 : null, where: { ...(item?.where || {}) }, tag: item?.tag || '', paidTo: item?.paidTo || '', paidUntil: item?.paidUntil || '',
   };
+  /* 📅 تقويم "مدفوع لحد يوم بالظبط" (طلب صاحب الحساب، 2026-12-02: "خلّي اختيار التاريخ أحسن"):
+     اختيارات سريعة + شهر كامل (السبت أول الأسبوع)، النهارده متعلّم، أيام القبض 💰، والأيام لحد اليوم المختار متلوّنة. */
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today0 = new Date(); today0.setHours(12, 0, 0, 0);
+  const pd = deps.payday || 1;
+  let calView = (() => { const d = st.paidUntil ? new Date(st.paidUntil + 'T12:00:00') : today0; return new Date(d.getFullYear(), d.getMonth(), 1, 12); })();
+  const longDay = s => new Date(s + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { weekday: 'short', day: 'numeric', month: 'long' });
+  const quick = () => {
+    const y = today0.getFullYear(), m = today0.getMonth(), beforePay = k => { const d = new Date(y, m + k, pd - 1, 12); return d; };
+    const nextPay = today0.getDate() < pd ? 0 : 1; // the next payday is this month or next
+    return [
+      { d: new Date(y, m, 0, 12), l: L('آخر الشهر اللي فات', 'End of last month') },
+      { d: beforePay(nextPay), l: L('يوم قبل القبض', 'Day before payday') },
+      { d: new Date(y, m + 1, 0, 12), l: L('آخر الشهر ده', 'End of this month') },
+      { d: beforePay(nextPay + 1), l: L('قبل القبض اللي بعده', 'Before the payday after') },
+    ].map(q => ({ ...q, v: iso(q.d) })).filter((q, i, a) => a.findIndex(z => z.v === q.v) === i);
+  };
+  const calHTML = () => {
+    const y = calView.getFullYear(), m = calView.getMonth(), first = new Date(y, m, 1, 12), n = new Date(y, m + 1, 0).getDate();
+    const lead = (first.getDay() + 1) % 7; // Saturday first
+    const wd = L(['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'], ['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr']);
+    const sel = st.paidUntil, tIso = iso(today0);
+    const cells = Array.from({ length: lead }, () => '<span class="cal-e"></span>').concat(Array.from({ length: n }, (_, i) => {
+      const v = iso(new Date(y, m, i + 1, 12)), on = v === sel, inR = sel && ((v >= tIso && v < sel) || (v <= tIso && v > sel)), pay = i + 1 === pd;
+      return `<button type="button" class="cal-d${on ? ' on' : ''}${inR ? ' rng' : ''}${v === tIso ? ' today' : ''}${pay ? ' pay' : ''}" data-calday="${v}" aria-label="${longDay(v)}" aria-pressed="${on}">${i + 1}${pay ? '<i>💰</i>' : ''}</button>`;
+    })).join('');
+    const title = first.toLocaleDateString(L('ar-EG', 'en-GB'), { month: 'long', year: 'numeric' });
+    return `<div class="cal">
+      <div class="cal-q">${quick().map(q => `<button type="button" class="wiz-chip ${sel === q.v ? 'on' : ''}" data-calday="${q.v}"><b>${q.l}</b><small>${longDay(q.v)}</small></button>`).join('')}</div>
+      <div class="cal-h"><button type="button" class="cal-nav" data-calnav="-1" aria-label="${L('الشهر اللي فات', 'Previous month')}">‹</button><b>${title}</b><button type="button" class="cal-nav" data-calnav="1" aria-label="${L('الشهر الجاي', 'Next month')}">›</button></div>
+      <div class="cal-w">${wd.map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="cal-g">${cells}</div>
+      <div class="cal-f">${sel ? `<span>✅ ${L('مدفوع لحد', 'Paid up to')} <b>${longDay(sel)}</b> → ${L('يرجع يتحسب من', 'counts again from')} <b>${longDay(iso(new Date(new Date(sel + 'T12:00:00').getTime() + 864e5)))}</b></span><button type="button" class="cal-clr" data-calday="">✕ ${L('شيل التاريخ', 'Clear')}</button>` : `<span class="mu">💰 = ${L(`يوم القبض (${pd})`, `payday (${pd})`)} · ${L('دوس على يوم', 'Tap a day')}</span>`}</div>
+    </div>`;
+  };
   // مواقف مستحيلة (زي "إنت في مصر ومراتك في الإمارات"): متشالة لكل البنود، وتقدر ترجّعها
   let noSit = [...(deps.noSit?.() || [])];
   const allCombos = () => P.flatMap(me => P.map(w => `${me}+${w}`));
@@ -114,7 +149,7 @@ export function essWizard(item, deps) {
       q: () => L('دفعته مقدّم لحد شهر معيّن؟', 'Did you prepay it up to a certain month?'),
       help: () => L('زي إيجار دافعه لحد ديسمبر: الشهور دي بيتحسب فيها 0، وبعدها يرجع لمبلغه.', 'Like rent paid up to December: those months count 0, then it goes back to its amount.'),
       body: () => `<div class="wiz-chips">${[{ ym: '', label: L('❌ لأ، بدفعه كل شهر', '❌ No, I pay it monthly') }, ...deps.cycles].map(c => `<button type="button" class="wiz-chip ${!st.paidUntil && st.paidTo === c.ym ? 'on' : ''}" data-paid="${c.ym}">${c.ym ? `✅ ${L('لحد', 'Up to')} ${c.label}` : c.label}</button>`).join('')}</div>
-        <label class="wiz-paiddate ${st.paidUntil ? 'on' : ''}"><span>📅 ${L('أو مدفوع لحد يوم بالظبط', 'Or paid up to an exact day')}</span><input type="date" data-paiduntil value="${st.paidUntil || ''}"></label>`,
+        <p class="wiz-or">📅 ${L('أو مدفوع لحد يوم بالظبط:', 'Or paid up to an exact day:')}</p>${calHTML()}`,
       ok: () => true,
       fb: () => {
         if (st.paidUntil) { const d = new Date(st.paidUntil + 'T12:00:00'), nd = new Date(d.getTime() + 864e5), t = x => x.toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'long' });
@@ -192,7 +227,15 @@ export function essWizard(item, deps) {
       if (d.name) { st.name = d.name; st.icon = ''; return draw(0); }
       if (d.nosit) { noSit = [...new Set([...noSit, d.nosit])]; delete st.where[d.nosit]; deps.setNoSit?.(noSit); return draw(0); }
       if (d.sitback) { noSit = noSit.filter(k => k !== d.sitback); deps.setNoSit?.(noSit); return draw(0); }
-      if ('paid' in d) { st.paidTo = d.paid; st.paidUntil = ''; const pi = o.querySelector('[data-paiduntil]'); if (pi) pi.value = ''; o.querySelectorAll('[data-paid]').forEach(x => x.classList.toggle('on', x === b)); return refreshFb(); }
+      if ('calnav' in d) { calView = new Date(calView.getFullYear(), calView.getMonth() + +d.calnav, 1, 12); const c = o.querySelector('.cal'); if (c) c.outerHTML = calHTML(); return; }
+      if ('calday' in d) {
+        st.paidUntil = d.calday; st.paidTo = d.calday ? (deps.paidToOf?.(d.calday) || '') : '';
+        if (d.calday) { const x = new Date(d.calday + 'T12:00:00'); calView = new Date(x.getFullYear(), x.getMonth(), 1, 12); }
+        const c = o.querySelector('.cal'); if (c) c.outerHTML = calHTML();
+        o.querySelectorAll('[data-paid]').forEach(x => x.classList.toggle('on', !st.paidUntil && x.dataset.paid === st.paidTo));
+        sfx?.select?.(); return refreshFb();
+      }
+      if ('paid' in d) { st.paidTo = d.paid; st.paidUntil = ''; { const c = o.querySelector('.cal'); if (c) c.outerHTML = calHTML(); } const pi = o.querySelector('[data-paiduntil]'); if (pi) pi.value = ''; o.querySelectorAll('[data-paid]').forEach(x => x.classList.toggle('on', x === b)); return refreshFb(); }
       if (d.ico) { st.icon = d.ico; o.querySelectorAll('.wiz-ico').forEach(x => x.classList.toggle('on', x === b)); return; }
       if (d.cur) st.cur = d.cur;
       else if (d.mode) st.mode = d.mode;

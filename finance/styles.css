@@ -1626,3 +1626,26 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .wiz-paiddate { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px dashed rgba(255,255,255,.25); font-size: .86rem; }
 .wiz-paiddate.on { border-style: solid; border-color: #4ade80; background: rgba(74,222,128,.1); }
 .wiz-paiddate input { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.2); color: inherit; }
+
+/* owner, 2026-12-02: the "paid up to" calendar */
+.wiz-or { margin: 14px 0 6px; font-weight: 700; font-size: .9rem; }
+.cal { display: grid; gap: 8px; padding: 12px; border-radius: 16px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); }
+.cal-q { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.cal-q .wiz-chip { display: grid; gap: 2px; text-align: start; padding: 8px 10px; }
+.cal-q .wiz-chip small { opacity: .7; font-size: .72rem; }
+.cal-h { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; }
+.cal-h b { font-size: 1rem; }
+.cal-nav { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255,255,255,.15); background: transparent; color: inherit; font-size: 1.2rem; cursor: pointer; }
+.cal-nav:hover { background: rgba(255,255,255,.08); }
+.cal-w, .cal-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.cal-w span { font-size: .72rem; opacity: .6; font-weight: 700; }
+.cal-d { position: relative; aspect-ratio: 1; min-height: 34px; border-radius: 10px; border: 0; background: transparent; color: inherit; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s; }
+.cal-d:hover { background: rgba(255,255,255,.1); }
+.cal-d:active { transform: scale(.92); }
+.cal-d.rng { background: rgba(74,222,128,.13); border-radius: 6px; }
+.cal-d.today { box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55); }
+.cal-d.on { background: #4ade80; color: #06210f; font-weight: 900; box-shadow: 0 4px 14px rgba(74,222,128,.4); }
+.cal-d i { position: absolute; top: 1px; inset-inline-end: 2px; font-size: .55rem; font-style: normal; }
+.cal-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .82rem; padding-top: 4px; border-top: 1px dashed rgba(255,255,255,.12); }
+.cal-clr { font: inherit; font-size: .76rem; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.2); background: transparent; color: inherit; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .cal-d { transition: none; } }
