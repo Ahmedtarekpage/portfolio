@@ -71,8 +71,9 @@ export function paidDays(s, e, ym) {
   const pd = paydayOf(s);
   // e.paidUntil = يوم بالظبط اختاره صاحب الحساب للبند ده (2026-12-02: "تاريخ لكل بند")؛ غير كده آخر يوم في شهر paidTo
   const free = e.paidUntil ? new Date(new Date(e.paidUntil + 'T00:00:00').getTime() + 864e5) : (([y, m]) => new Date(y, m, pd))(e.paidTo.split('-').map(Number)); // أول يوم مش مدفوع
-  const b = cycleBounds(s, ym);
-  return Math.max(0, Math.min(b.days, Math.round((free - b.start) / 864e5)));
+  // بس الأيام اللي بتتحسب فعلًا: أول دورة بتبدأ من يوم ما بدأت تسجّل (since)
+  const b = cycleBounds(s, ym), ci = cycleInfo(s, ym), from = ci.since ? new Date(ci.since + 'T00:00:00') : b.start;
+  return Math.max(0, Math.min(ci.since ? ci.left : b.days, Math.round((free - from) / 864e5)));
 }
 /** مبلغ بند واحد في دورة ym (بعملته)، بعد حساب أيام كل مكان */
 export function itemFor(s, e, ym) {

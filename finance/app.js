@@ -2433,7 +2433,7 @@ function dailyPlan(c, raw = false) {
   if (!S.dailyInit) { S.dailyInit = true; for (const e of S.essentials) if (/أكل|اكل|food|grocer|مواصلات|transport|معيشة|living|خروج|entertain|بقالة|سوبر/i.test(e.name)) e.daily = true; }
   const kc = cycleBounds(S, c.ym).k; // دورة أطول/أقصر من شهر عادي (المرتب جه بدري): كل بند بعدد أيامها
   const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => { // 🙈 متشال لحد آخر الدورة من "رتّب فلوسي"
-    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * (part && !e.full1 ? cyc.f : 1) * Math.max(0, kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
+    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
     return { id: e.id, icon: e.icon || '🧾', name: e.name, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily };
   }).filter(r => r.amt > 0.005);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
@@ -3318,7 +3318,7 @@ async function flowIncome(kind, preset, opt = {}) {
       const whyOf = (e, p) => prepaid(e, p) ? L(`مدفوع مقدّم لحد ${paidEnd(e)}`, `prepaid until ${paidEnd(e)}`)
         : e.where ? (e.whereMode === 'both' ? L(`حسب مكانكم: إنت في ${PL[sit.me] || sit.me} ومراتك في ${PL[sit.wife] || sit.wife}`, `by where you are: you in ${PL[sit.me] || sit.me}, your wife in ${PL[sit.wife] || sit.wife}`) : L(`حسب مكانك: ${PL[sit.me] || sit.me}`, `by where you are: ${PL[sit.me] || sit.me}`)) : L('ثابت كل شهر', 'fixed every month');
       items = S.essentials.map(e => { const c = cOf(e), nowNat = itemFor(S, e, ym), nextNat = itemFor(S, e, nx), pdy = paidDays(S, e, ym), why0 = whyOf(e, ym);
-        return { icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * (e.full1 ? 1 : f0) * Math.max(0, CB.k - pdy / CB.normal), days: CB.days - pdy, paidDays: pdy, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
+        return { icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * Math.max(0, (e.full1 ? 1 : f0) * CB.k - pdy / CB.normal), days: (f0 < 1 ? cycleInfo(S, ym).left : CB.days) - pdy, paidDays: pdy, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
           cur: c, sym: CUR[c]?.s || c, flag: FLAG[c] || '🌍', nowNat, nextNat, whyNext: whyOf(e, nx),
         why: pdy > 0 ? `${why0} · ${L(`مدفوع لحد ${paidEnd(e)}، فبيتحسب من بعدها: ${CB.days - pdy} يوم بس`, `paid until ${paidEnd(e)}, so it counts from the day after: only ${CB.days - pdy} days`)}` : why0 }; });
       held = [];
@@ -4887,6 +4887,14 @@ if (Array.isArray(S.tx) && S.tx.length && !S.solfaZero && !(HOSTED && FILE.missi
     if (neg > 0.5) S.tx.push({ id: uid(), date: today(), type: 'transfer', bucket: 'essentials', amount: +neg.toFixed(2), cur: 'AED', rate: 1, to: 'AED', toBucket: 'reward', toAmount: +neg.toFixed(2), toRate: 1, note: L('🎉 تصفير سلفة الفلوس الحرّة (البداية من 0)', '🎉 Free money loan reset (starting from 0)') });
     S.solfaZero = today(); save();
   } catch (e) { console.warn('solfa reset', e); }
+}
+/* 📅 البنود المدفوعة لحد نوفمبر مدفوعة لحد 30 نوفمبر بالظبط (طلب صاحب الحساب، 2026-12-02) — مرة واحدة.
+   paidTo بيتحسب من التاريخ زي شاشة البند: 30/11 → أكتوبر كامل + أيام نوفمبر لحد 30 (من paidDays). */
+if (Array.isArray(S.essentials) && S.essentials.length && !S.paid1130 && !(HOSTED && FILE.missing)) {
+  const hit = S.essentials.filter(e => e.paidTo === '2026-11' && !e.paidUntil);
+  for (const e of hit) { e.paidUntil = '2026-11-30'; e.paidTo = '2026-10'; }
+  S.paid1130 = today(); save();
+  if (hit.length) setTimeout(() => toast(L(`📅 ${hit.length} بنود بقت مدفوعة لحد 30 نوفمبر: ${hit.map(e => esc(e.name)).join('، ')}`, `📅 ${hit.length} items are now paid up to 30 November: ${hit.map(e => esc(e.name)).join(', ')}`)), 800);
 }
 render();
 if (HOSTED && FILE.missing) $('#saveInfo').textContent = L('☁️ لسه مفيش بيانات على الموقع', '☁️ No data on the site yet'); // أول مرة على الموقع: ما نحفظش بيانات فاضية، استنى الاستيراد أو أول معاملة
