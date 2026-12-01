@@ -434,7 +434,7 @@
   // Calendar or into the Today tab for an earlier day
   // owner, 2026-11-27: the plan starts on Monday 30 Nov. Before it a day has no plan; as the one exception the
   // "Tomorrow" button opens that first day, so it can be planned ahead as if it were tomorrow.
-  var PLAN_START = "2026-11-30";
+  var PLAN_START = "2026-12-04";   // the plan starts Friday 4 Dec
   function planOff() { var n = Math.round((new Date(PLAN_START + "T12:00:00") - new Date(iso(new Date()) + "T12:00:00")) / 864e5); return n > 1 ? n : 1; }
   function gcSync() {
     if (LOCAL || !GC.connected || !W) return;
@@ -1228,7 +1228,7 @@
         : (ov ? T("✎ Changed for today only, the week is as it was", "✎ متعدّل للنهارده بس، والأسبوع زي ما هو") : T("From My week. Change anything: it changes today only", "من أسبوعي. عدّل أي حاجة: بتتغير النهارده بس"))) + (doneN && viewOff === 0 ? " · ✓ " + doneN : "") + "</span>" +
       (ov ? '<button type="button" class="btn btn--ghost btn--sm" data-reset-today>↺ ' + esc(T("Back to the week", "رجّعه زي الأسبوع")) + "</button>" : "") +
       '<button type="button" class="btn btn--ghost btn--sm" data-to-week>🗓️ ' + esc(T("Edit the week", "عدّل الأسبوع")) + "</button></div>";
-    // before the plan's first day (Thu 26 Nov): Today says so; Tomorrow on Wednesday shows Thursday
+    // before the plan's first day (Fri 4 Dec): Today says so; Tomorrow on Wednesday shows Thursday
     if (tday && todayKey() < PLAN_START) {
       var startD = new Date(PLAN_START + "T12:00:00");
       // a day with no plan: a small sleeping moon, and the way to the first day

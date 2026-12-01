@@ -54,6 +54,8 @@ async function migrate(sql) {
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS photo TEXT`;
   // the zone a client was last scheduled in, offered first the next time
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS timezone TEXT`;
+  // owner, 2026-12-02: an exam plan — exam day, the days and hours they can study, the slot size
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS exam JSONB`;
   // Scheduled meetings — what is coming, as opposed to client_sessions, which
   // records what happened. starts_at is the instant; timezone is the zone it
   // was arranged in (the client's), which their reminder emails are written in.

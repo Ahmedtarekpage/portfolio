@@ -511,6 +511,84 @@ async function planSeries(sql, clientId, b, m, rule) {
   return { occurrences: dates.map((d, i) => ({ ...d, covered: credit.covered[i] })), note, stopped };
 }
 
+/* ---------------- 📝 exam plan ----------------
+   owner, 2026-12-02: "the client has an exam on day X, is free on these days, at this time
+   (their time), has this many hours — spread it out in half hours, 1 h …". The hours are cut
+   into slots of one size, spread as evenly as the days allow up to the day before the exam,
+   and each slot is put at the first time in their window that is free in the admin's diary. */
+const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const toHM = (n) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+
+function readExam(b, tz) {
+  const e = b.exam || {};
+  const date = String(e.date || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Pick the exam day." };
+  const days = [...new Set((Array.isArray(e.days) ? e.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
+  if (!days.length) return { error: "Pick the days they can study." };
+  const from = toMin(e.from), to = toMin(e.to);
+  if (from == null || to == null) return { error: "Pick the hours they are free." };
+  if (to <= from) return { error: "The free time has to end after it starts." };
+  const chunk = [30, 45, 60, 90, 120].includes(Number(e.chunk)) ? Number(e.chunk) : 60;
+  if (to - from < chunk) return { error: `Their free time is shorter than one ${chunk}-minute session.` };
+  const hours = Math.round(Number(e.hours) * 4) / 4;
+  if (!(hours > 0 && hours <= 200)) return { error: "How many hours should the plan cover?" };
+  const today = todayIn(tz);
+  let start = String(e.start || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start < today) start = today;
+  if (start >= date) return { error: "The exam is too close: there is no day left before it." };
+  return { date, days, from, to, chunk, hours, start };
+}
+
+async function planExam(sql, clientId, tz, x) {
+  const dates = [];
+  for (let d = x.start; d < x.date && dates.length < 400; d = addDays(d, 1)) {
+    if (x.days.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) dates.push(d);
+  }
+  if (!dates.length) return { error: "None of those days comes before the exam." };
+  const n = Math.ceil((x.hours * 60) / x.chunk);
+  const cap = Math.floor((x.to - x.from) / x.chunk);
+  if (n > dates.length * cap) {
+    return { error: `Not enough time: ${dates.length} day${dates.length === 1 ? "" : "s"} × ${hoursWord((cap * x.chunk) / 60)} fits ${hoursWord((dates.length * cap * x.chunk) / 60)} at most before the exam.` };
+  }
+  if (n > MAX_SERIES) return { error: `That is ${n} sessions — a plan stops at ${MAX_SERIES}. Pick longer sessions.` };
+
+  // how many slots each day gets: as even as it goes, the extra ones spread out, not bunched
+  const per = dates.map((_, i) => Math.floor(((i + 1) * n) / dates.length) - Math.floor((i * n) / dates.length));
+  const now = Date.now();
+  // every start time in the window, every half hour, read on the client's clock
+  const cands = [];
+  dates.forEach((d, i) => {
+    if (!per[i]) return;
+    for (let t = x.from; t + x.chunk <= x.to; t += 30) {
+      const s = zonedToUtc(`${d}T${toHM(t)}`, tz);
+      if (s && s.getTime() > now) cands.push({ day: i, date: d, t, starts_at: s.toISOString() });
+    }
+  });
+  const clashes = await clashesFor(sql, cands, x.chunk);
+  cands.forEach((c, i) => { c.clashes = clashes[i]; });
+
+  const out = [];
+  let lost = 0;
+  dates.forEach((d, i) => {
+    const mine = cands.filter((c) => c.day === i), took = [];
+    const fits = (c) => took.every((o) => c.t + x.chunk <= o.t || o.t + x.chunk <= c.t);
+    for (const c of mine) if (took.length < per[i] && !c.clashes.length && fits(c)) took.push(c);
+    for (const c of mine) if (took.length < per[i] && fits(c)) took.push(c); // no free time left: flagged
+    lost += per[i] - took.length; // today's window already gone
+    out.push(...took.sort((a, b) => a.t - b.t));
+  });
+  if (!out.length) return { error: "Every free slot before the exam has already passed." };
+  const credit = await creditFor(sql, clientId, out, x.chunk / 60);
+  const occurrences = out.map((o, i) => ({ date: o.date, starts_at: o.starts_at, clashes: o.clashes, covered: credit.covered[i] }));
+  const short = credit.covered.filter((ok) => !ok).length;
+  const nClash = occurrences.filter((o) => o.clashes.length).length;
+  const used = new Set(out.map((o) => o.date)).size;
+  let note = `${occurrences.length} × ${hoursWord(x.chunk / 60)} = ${hoursWord((occurrences.length * x.chunk) / 60)} over ${used} day${used === 1 ? "" : "s"}, the last on ${shortDay(out[out.length - 1].date)} — the exam is ${shortDay(x.date)}.`;
+  if (lost) note += ` ${lost} slot${lost === 1 ? "" : "s"} did not fit (today's time has passed).`;
+  if (short) note += ` ${short} ${short === 1 ? "is" : "are"} beyond the current credit.`;
+  return { occurrences, series: { count: occurrences.length, note, clashes: nClash, short, days: dates.length, used } };
+}
+
 export async function handleMeetings(req, res, sql) {
   if (req.method === "GET") {
     const clientId = Number(req.query.client_id);
@@ -526,6 +604,26 @@ export async function handleMeetings(req, res, sql) {
     if (m.error) return json(res, 400, { error: m.error });
     const [client] = await sql`SELECT id FROM clients WHERE id = ${clientId}`;
     if (!client) return json(res, 404, { error: "Client not found" });
+
+    if (b.exam) {
+      const fail = (error) => (b.preview ? json(res, 200, { preview: true, error }) : json(res, 400, { error }));
+      const x = readExam(b, m.tz);
+      if (x.error) return fail(x.error);
+      const plan = await planExam(sql, clientId, m.tz, x);
+      if (plan.error) return fail(plan.error);
+      const saved = { date: x.date, days: x.days, from: toHM(x.from), to: toHM(x.to), chunk: x.chunk, hours: x.hours, tz: m.tz };
+      if (b.preview) return json(res, 200, { preview: true, ...plan });
+      if (plan.series.clashes && !b.allow_overlap) return json(res, 409, { error: `${plan.series.clashes} of these sessions overlap your schedule. Confirm to book anyway.`, overlap: true, occurrences: plan.occurrences });
+      const seriesId = crypto.randomBytes(9).toString("base64url");
+      const n = plan.occurrences.length;
+      const topics = plan.occurrences.map((_, i) => `📝 ${m.topic || "Exam prep"} · ${i + 1}/${n}`);
+      await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic, series_id)
+        SELECT ${clientId}, t.s::timestamptz, ${x.chunk}, ${m.tz}, ${m.link}, t.topic, ${seriesId}
+        FROM unnest(${plan.occurrences.map((o) => o.starts_at)}::text[], ${topics}::text[]) AS t(s, topic)`;
+      await sql`UPDATE clients SET timezone = ${m.tz}, exam = ${JSON.stringify({ ...saved, series_id: seriesId })}::jsonb WHERE id = ${clientId}`;
+      const fresh = await sql`SELECT * FROM meetings WHERE series_id = ${seriesId} ORDER BY starts_at`;
+      return json(res, 201, { meetings: fresh.map((r) => shape(r, { admin: true })), series: plan.series, exam: saved });
+    }
 
     const rule = readRepeat(b);
     // A preview that cannot be made is an answer, not a failure: the form asks

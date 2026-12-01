@@ -743,6 +743,7 @@
     $("#addSessionForm").elements.session_date.value = todayISO();
     Go.wizard.restart($("#addPackageForm"));
     Go.wizard.restart($("#addSessionForm"));
+    exam.load(data);
   }
 
   // a session's minutes or slides: an icon for the kind, its name and size
@@ -1786,6 +1787,165 @@
     var url = $("#calUrl").value;
     navigator.clipboard.writeText(url).then(function () { toast(T("Calendar link copied ✓", "لينك التقويم اتنسخ ✓")); }, function () { $("#calUrl").select(); });
   });
+
+  /* ---------------- 📝 exam plan (owner, 2026-12-02) ----------------
+     "Exam on day X, free on these days, at this time (their time), this many hours —
+     spread it in half hours, 1 h …". The server works out the slots, checks every one
+     against your Time page and their credit, and books them as one series. */
+  var exam = (function () {
+    var card = $("#examCard"), st = null, open = false, plan = null, timer = null, ask = 0;
+    var DAYS = [[6, "Sat", "السبت"], [0, "Sun", "الحد"], [1, "Mon", "الاتنين"], [2, "Tue", "التلات"], [3, "Wed", "الأربع"], [4, "Thu", "الخميس"], [5, "Fri", "الجمعة"]];
+    var CHUNKS = [[30, "30 min", "نص ساعة"], [45, "45 min", "45 دقيقة"], [60, "1 h", "ساعة"], [90, "1.5 h", "ساعة ونص"], [120, "2 h", "ساعتين"]];
+    var ymd = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    var dayDate = function (iso) { return new Date(iso + "T12:00:00"); };
+    var nice = function (iso) { return dayDate(iso).toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "short", day: "numeric", month: "short" }); };
+    var ampm = function (v) { var H = Number(v.slice(0, 2)); return ((H % 12) || 12) + ":" + v.slice(3) + " " + (H < 12 ? T("AM", "ص") : T("PM", "م")); };
+    function daysLeft(iso) { var t = new Date(); t.setHours(12, 0, 0, 0); return Math.round((dayDate(iso) - t) / 864e5); }
+
+    function load(data) {
+      var c = data.client, e = c.exam || null, avail = Math.max(0, Number(data.totals && data.totals.available) || 0);
+      st = {
+        date: e && e.date && daysLeft(e.date) > 0 ? e.date : "",
+        days: e ? e.days.slice() : [], from: e ? e.from : "16:00", to: e ? e.to : "20:00",
+        hours: e ? e.hours : (avail || 10), chunk: e ? e.chunk : 60, tz: (e && e.tz) || c.timezone || myZone(),
+        topic: "", saved: e, avail: avail,
+      };
+      open = false; plan = null; render();
+    }
+
+    function head() {
+      var e = st.saved, left = e && e.date ? daysLeft(e.date) : null;
+      var badge = left == null ? "" : left > 0
+        ? '<span class="exam__badge">🎯 ' + esc(nice(e.date)) + " · " + esc(T("in " + left + " day" + (left === 1 ? "" : "s"), "بعد " + left + " يوم")) + "</span>"
+        : left === 0 ? '<span class="exam__badge exam__badge--hot">🔥 ' + esc(T("Exam today — good luck!", "الامتحان النهارده — بالتوفيق!")) + "</span>"
+        : '<span class="exam__badge exam__badge--done">✅ ' + esc(T("Exam was " + nice(e.date), "الامتحان كان " + nice(e.date))) + "</span>";
+      return '<div class="card__head"><h2>📝 ' + esc(T("Exam plan", "خطة الامتحان")) + "</h2>" + badge +
+        '<div class="card__tools"><button type="button" class="btn ' + (open ? "btn--ghost" : "btn--primary") + ' btn--sm" data-ex="toggle">' +
+        esc(open ? T("Close", "اقفل") : e ? T("📝 New exam plan", "📝 خطة امتحان جديدة") : T("📝 Plan for an exam", "📝 خطّط لامتحان")) + "</button></div></div>";
+    }
+
+    function render() {
+      if (!st) return;
+      if (!open) { card.innerHTML = head() + (st.saved ? "" : '<p class="muted exam__lead">' + esc(T("Got an exam coming? Tell me the day, when they're free and how many hours — I'll spread the sessions and check your schedule.", "عنده امتحان؟ قولّي اليوم، وفاضي إمتى، وكام ساعة — وأنا هوزّع الجلسات وأشيّك على جدولك.")) + "</p>"); return; }
+      var name = firstName(state.detail.client.name) || T("the client", "العميل");
+      var quickD = [7, 14, 21, 30].map(function (n) { var d = new Date(); d.setDate(d.getDate() + n); return '<button type="button" class="chip" data-ex-date="' + ymd(d) + '" aria-pressed="' + (st.date === ymd(d)) + '">' + esc(T("in " + n + " days", "بعد " + n + " يوم")) + "</button>"; }).join("");
+      var hq = [st.avail, 5, 10, 20].filter(function (v, i, a) { return v > 0 && a.indexOf(v) === i; });
+      card.innerHTML = head() +
+        '<div class="exam__form">' +
+        '<div class="exam__row"><span class="exam__n">1</span><div class="exam__f"><b>🎯 ' + esc(T("Exam day", "يوم الامتحان")) + '</b><div class="exam__line"><input type="date" data-ex-in="date" value="' + esc(st.date) + '" min="' + ymd(new Date()) + '" />' + quickD + "</div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">2</span><div class="exam__f"><b>📅 ' + esc(T("Days " + name + " can study", "الأيام اللي " + name + " فاضي فيها")) + '</b><div class="daychips">' +
+          DAYS.map(function (d) { return '<button type="button" class="chip" data-ex-day="' + d[0] + '" aria-pressed="' + (st.days.indexOf(d[0]) >= 0) + '">' + esc(T(d[1], d[2])) + "</button>"; }).join("") +
+          '<button type="button" class="chip chip--soft" data-ex-all>' + esc(T("Every day", "كل يوم")) + "</button></div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">3</span><div class="exam__f"><b>🕐 ' + esc(T("Free time — " + name + "'s clock", "الوقت الفاضي — بتوقيت " + name)) + '</b><div class="exam__line">' +
+          '<label class="exam__t"><span>' + esc(T("From", "من")) + '</span><input type="time" step="1800" data-ex-in="from" value="' + esc(st.from) + '" /></label>' +
+          '<label class="exam__t"><span>' + esc(T("To", "لحد")) + '</span><input type="time" step="1800" data-ex-in="to" value="' + esc(st.to) + '" /></label>' +
+          '<label class="exam__t exam__tz"><span>' + esc(T("Their time zone", "منطقته الزمنية")) + '</span><select data-ex-in="tz"></select></label></div>' +
+          '<div class="exam__line">' + [["09:00", "12:00", T("Morning", "الصبح")], ["13:00", "17:00", T("Afternoon", "الضهر")], ["17:00", "21:00", T("Evening", "بالليل")], ["20:00", "23:00", T("Late", "متأخر")]].map(function (q) {
+            return '<button type="button" class="chip" data-ex-win="' + q[0] + "-" + q[1] + '" aria-pressed="' + (st.from === q[0] && st.to === q[1]) + '">' + esc(q[2]) + ' <small dir="ltr">' + esc(ampm(q[0]) + "–" + ampm(q[1])) + "</small></button>"; }).join("") + "</div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">4</span><div class="exam__f"><b>⏳ ' + esc(T("Hours to cover", "عدد الساعات")) + '</b><div class="exam__line"><input type="number" min="0.5" max="200" step="0.5" data-ex-in="hours" value="' + esc(st.hours) + '" class="exam__num" />' +
+          hq.map(function (v) { return '<button type="button" class="chip" data-ex-hours="' + v + '" aria-pressed="' + (Number(st.hours) === v) + '">' + esc(v === st.avail ? T("Their balance: " + fmtH(v), "رصيده: " + fmtH(v)) : fmtH(v)) + "</button>"; }).join("") + "</div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">5</span><div class="exam__f"><b>✂️ ' + esc(T("Split into sessions of", "قسّمها جلسات كل واحدة")) + '</b><div class="daychips">' +
+          CHUNKS.map(function (c) { return '<button type="button" class="chip" data-ex-chunk="' + c[0] + '" aria-pressed="' + (st.chunk === c[0]) + '">' + esc(T(c[1], c[2])) + "</button>"; }).join("") + "</div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">6</span><div class="exam__f"><b>📚 ' + esc(T("Subject (optional)", "المادة (اختياري)")) + '</b><input data-ex-in="topic" maxlength="120" placeholder="' + esc(T("e.g. Math final", "مثلاً: فاينل رياضة")) + '" value="' + esc(st.topic) + '" /></div></div>' +
+        '</div><div class="exam__plan" id="examPlan" aria-live="polite"></div>';
+      Meet.fillZoneSelect(card.querySelector('[data-ex-in="tz"]'), st.tz, [state.detail.client.timezone, myZone(), Meet.deviceZone()]);
+      drawPlan(); later(0);
+    }
+
+    function body(preview) {
+      var s = state.settings || {};
+      return { client_id: state.clientId, timezone: st.tz, local: (st.date || ymd(new Date())) + "T" + st.from, duration_min: st.chunk,
+        link: s.default_link || "", topic: st.topic, preview: !!preview,
+        exam: { date: st.date, days: st.days, from: st.from, to: st.to, hours: Number(st.hours), chunk: st.chunk } };
+    }
+    function missing() {
+      if (!st.date) return T("Pick the exam day.", "اختار يوم الامتحان.");
+      if (!st.days.length) return T("Pick the days they can study.", "اختار الأيام اللي فاضي فيها.");
+      if (!(Number(st.hours) > 0)) return T("How many hours?", "كام ساعة؟");
+      return "";
+    }
+    function later(ms) {
+      clearTimeout(timer); var why = missing();
+      if (why) { plan = { error: why, soft: true }; return drawPlan(); }
+      plan = { loading: true }; drawPlan();
+      timer = setTimeout(function () {
+        var n = ++ask;
+        api("/api/sessions?resource=meetings", { method: "POST", body: body(true) })
+          .then(function (r) { if (n === ask) { plan = r; drawPlan(); } })
+          .catch(function (e) { if (n === ask) { plan = { error: e.message }; drawPlan(); } });
+      }, ms == null ? 350 : ms);
+    }
+
+    function drawPlan() {
+      var box = card.querySelector("#examPlan"); if (!box) return;
+      if (!plan || plan.loading) { box.innerHTML = '<p class="muted">⏳ ' + esc(T("Working out the plan and checking your schedule…", "بحسب الخطة وبشيّك على جدولك…")) + "</p>"; return; }
+      if (plan.error) { box.innerHTML = '<p class="' + (plan.soft ? "muted" : "series series--error") + '">' + (plan.soft ? "👉 " : "⚠️ ") + esc(plan.error) + "</p>"; return; }
+      var occ = plan.occurrences || [], s = plan.series || {}, me = myZone(), name = firstName(state.detail.client.name) || T("Client", "العميل");
+      var byDay = {}, order = [];
+      occ.forEach(function (o, i) { o.i = i; if (!byDay[o.date]) { byDay[o.date] = []; order.push(o.date); } byDay[o.date].push(o); });
+      var tm = function (iso, z) { return Meet.fmtTime(new Date(iso), z); };
+      box.innerHTML =
+        '<div class="exam__sum"><div><b>' + occ.length + "</b><small>" + esc(T("sessions", "جلسة")) + "</small></div>" +
+        "<div><b>" + esc(fmtH(occ.length * st.chunk / 60)) + "</b><small>" + esc(T("total", "إجمالي")) + "</small></div>" +
+        "<div><b>" + order.length + "</b><small>" + esc(T("study days", "يوم مذاكرة")) + "</small></div>" +
+        '<div class="' + (s.clashes ? "bad" : "ok") + '"><b>' + (s.clashes || "✓") + "</b><small>" + esc(s.clashes ? T("overlap you", "متداخلين معاك") : T("no overlaps", "مفيش تداخل")) + "</small></div></div>" +
+        '<p class="exam__note muted">' + esc(s.note || "") + "</p>" +
+        '<ol class="exam__days">' + order.map(function (d) {
+          return '<li><div class="exam__day"><b>' + esc(nice(d)) + "</b><small>" + esc(T(daysLeft(st.date) - daysLeft(d) + " days before", "قبلها بـ" + (daysLeft(st.date) - daysLeft(d)) + " يوم")) + "</small></div><div class=\"exam__slots\">" +
+            byDay[d].map(function (o) {
+              var bad = o.clashes && o.clashes.length;
+              return '<div class="exam__slot' + (bad ? " is-bad" : "") + '"><span dir="ltr">🧑 ' + esc(tm(o.starts_at, st.tz)) + "</span>" +
+                (st.tz !== me ? '<span class="muted" dir="ltr">🏠 ' + esc(tm(o.starts_at, me)) + "</span>" : "") +
+                (o.covered === false ? '<span class="badge badge--warn">' + esc(T("no credit", "مفيش رصيد")) + "</span>" : "") +
+                (bad ? '<small class="exam__clash">⚠️ ' + o.clashes.map(function (c) { return esc((CLASH_ICON[c.kind] || "") + " " + c.title + " " + c.from + "–" + c.to); }).join(" · ") + "</small>" : "") + "</div>";
+            }).join("") + "</div></li>";
+        }).join("") + '<li class="exam__goal"><div class="exam__day"><b>🎯 ' + esc(nice(st.date)) + "</b><small>" + esc(T("Exam day", "يوم الامتحان")) + "</small></div></li></ol>" +
+        '<div class="form__actions"><button type="button" class="btn btn--primary" data-ex="book">' +
+        esc(s.clashes ? T("Book " + occ.length + " anyway (" + s.clashes + " overlap)", "احجز الـ" + occ.length + " برضه (" + s.clashes + " متداخلين)") : T("Book " + occ.length + " sessions ✓", "احجز " + occ.length + " جلسة ✓")) +
+        '</button><small class="muted">' + esc(T("For you: times in " + Meet.zoneLabel(me) + " · for " + name + ": " + Meet.zoneLabel(st.tz), "عندك: " + Meet.zoneLabel(me) + " · عند " + name + ": " + Meet.zoneLabel(st.tz))) + "</small></div>";
+    }
+
+    function book(btn) {
+      var s = plan.series || {};
+      if (s.clashes && !confirm(T(s.clashes + " of these sessions overlap your schedule. Book anyway?", s.clashes + " من الجلسات متداخلين مع جدولك. تحجز برضه؟"))) return;
+      var b = body(false); b.allow_overlap = true;
+      busy(btn, true);
+      api("/api/sessions?resource=meetings", { method: "POST", body: b }).then(function (r) {
+        state.detail.meetings = (state.detail.meetings || []).concat(r.meetings || []);
+        state.detail.client.exam = r.exam; state.detail.client.timezone = st.tz;
+        st.saved = r.exam; open = false; plan = null;
+        toast(T((r.meetings || []).length + " exam sessions booked ✓", "اتحجز " + (r.meetings || []).length + " جلسة للامتحان ✓"));
+        if (window.Go && Go.play) Go.play("coin");
+        render(); renderMeetings(true);
+      }).catch(function (e) { toast(e.message, true); busy(btn, false); });
+    }
+
+    card.addEventListener("click", function (ev) {
+      var b = ev.target.closest("button"); if (!b || !st) return;
+      var v;
+      if (b.getAttribute("data-ex") === "toggle") { open = !open; if (open && st.saved && daysLeft(st.saved.date) <= 0) st.date = ""; return render(); }
+      if (b.getAttribute("data-ex") === "book") return book(b);
+      if ((v = b.getAttribute("data-ex-date"))) st.date = v;
+      else if ((v = b.getAttribute("data-ex-day")) != null) { v = Number(v); var i = st.days.indexOf(v); if (i >= 0) st.days.splice(i, 1); else st.days.push(v); }
+      else if (b.hasAttribute("data-ex-all")) st.days = st.days.length === 7 ? [] : [0, 1, 2, 3, 4, 5, 6];
+      else if ((v = b.getAttribute("data-ex-win"))) { st.from = v.slice(0, 5); st.to = v.slice(6); }
+      else if ((v = b.getAttribute("data-ex-hours"))) st.hours = Number(v);
+      else if ((v = b.getAttribute("data-ex-chunk"))) st.chunk = Number(v);
+      else return;
+      render();
+    });
+    card.addEventListener("change", function (ev) {
+      var k = ev.target.getAttribute && ev.target.getAttribute("data-ex-in"); if (!k) return;
+      st[k] = ev.target.value;
+      if (k === "topic") return later();
+      render();
+    });
+    card.addEventListener("input", function (ev) {
+      var k = ev.target.getAttribute && ev.target.getAttribute("data-ex-in");
+      if (k === "topic" || k === "hours") { st[k] = ev.target.value; later(600); }
+    });
+    return { load: load };
+  })();
 
   /* ---------------- go ---------------- */
   boot();
