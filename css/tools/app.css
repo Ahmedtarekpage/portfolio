@@ -805,3 +805,43 @@ button.meet__who:hover strong { color: var(--blue-2); }
 .meet__lec:hover { background: rgba(255,255,255,.1); }
 #askText { white-space: pre-line; }
 .series__list li { flex-wrap: wrap; white-space: normal; }
+
+/* owner, 2026-12-01: 🕐 clock picker + 🧾 booking review */
+.clockfield { position: relative; }
+.clock-native { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; bottom: 0; left: 50%; }
+.clockbtn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line, rgba(0,0,0,.15)); background: var(--field, rgba(255,255,255,.6)); color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.clockbtn b { font-weight: 600; opacity: .55; }
+.clockbtn.is-set b { opacity: 1; font-size: 1.05rem; }
+.clockbtn__ic { font-size: 1.2rem; }
+.clockbtn:hover { border-color: #ff6b5b; }
+.clockdlg { width: min(340px, 94vw); text-align: center; }
+.clk__top { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.clk__seg { font: inherit; font-size: 2.4rem; font-weight: 800; padding: 2px 10px; border-radius: 12px; border: 0; background: transparent; color: inherit; opacity: .45; cursor: pointer; font-variant-numeric: tabular-nums; }
+.clk__seg.on { opacity: 1; background: rgba(255,107,91,.14); color: #ff6b5b; }
+.clk__colon { font-size: 2.2rem; font-weight: 800; opacity: .5; }
+.clk__ampm { display: inline-grid; gap: 4px; margin-inline-start: 8px; }
+.clk__ampm button { font: inherit; font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line, rgba(0,0,0,.15)); background: transparent; color: inherit; cursor: pointer; }
+.clk__ampm button.on { background: #ff6b5b; border-color: #ff6b5b; color: #fff; }
+.clk__hint { margin: 4px 0 6px; font-size: .82rem; }
+.clk__face { width: 260px; max-width: 100%; touch-action: none; cursor: pointer; user-select: none; }
+.clk__bg { fill: rgba(127,127,127,.12); }
+.clk__hand { stroke: #ff6b5b; stroke-width: 3; stroke-linecap: round; }
+.clk__pin, .clk__knob { fill: #ff6b5b; }
+.clk__knob { opacity: .9; }
+.clk__num { text-anchor: middle; font-size: 15px; font-weight: 600; fill: currentColor; pointer-events: none; }
+.clk__num.on { fill: #fff; font-weight: 800; }
+.clk__quick { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0 4px; }
+.clk__quick .chip { font-size: .78rem; padding: 4px 10px; }
+.lec-files { display: grid; gap: 6px; padding: 12px; border: 1.5px dashed var(--line, rgba(0,0,0,.2)); border-radius: 12px; cursor: pointer; margin-bottom: 8px; }
+.lec-files small { display: block; }
+.lec-files__in { font-size: .8rem; max-width: 100%; }
+.bookdlg { width: min(560px, 94vw); }
+.book__sum { margin: 4px 0 10px; font-weight: 700; padding: 8px 12px; border-radius: 10px; }
+.book__sum.ok { background: rgba(34,197,94,.12); color: #15803d; }
+.book__sum.bad { background: rgba(239,68,68,.12); color: #b91c1c; }
+.book__list { margin: 0; padding: 0 0 0 22px; max-height: 52vh; overflow: auto; display: grid; gap: 8px; }
+.book__list > li { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line, rgba(0,0,0,.1)); }
+.book__list > li.is-bad { border-color: rgba(239,68,68,.55); background: rgba(239,68,68,.06); }
+.book__when { display: grid; }
+.book__lec { font-size: .85rem; margin-top: 2px; overflow-wrap: anywhere; }
+.book__clash { margin: 4px 0 0; padding: 0; list-style: none; font-size: .84rem; color: #b91c1c; }

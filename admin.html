@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=16" />
+  <link rel="stylesheet" href="css/tools/app.css?v=17" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=5" />
@@ -345,7 +345,7 @@
         <form id="meetingForm" class="form" data-wizard data-review-title="Book it?" data-review-title-ar="نحجزه؟" data-review-hint="Check the time for you and for them." data-review-hint-ar="راجع الوقت عندك وعنده." hidden>
           <fieldset class="go-wiz__step" data-title="When is it?" data-title-ar="إمتى؟" data-hint="In the time zone you agreed with them." data-hint-ar="بالمنطقة الزمنية اللي اتفقتوا عليها." data-glyph="📅" data-two>
             <label><span data-ar="التاريخ">Date</span><input name="date" type="date" required /></label>
-            <label><span data-ar="الوقت">Time</span><input name="time" type="time" required /></label>
+            <label class="clockfield"><span data-ar="الوقت">Time</span><input name="time" type="time" required class="clock-native" tabindex="-1" /><button type="button" class="clockbtn" id="clockBtn"><span class="clockbtn__ic">🕐</span><b id="clockBtnText">Pick a time</b></button></label>
             <label class="span2"><span data-ar="المنطقة الزمنية للوقت ده">Time zone the time is in</span>
               <select name="timezone" required></select>
             </label>
@@ -404,6 +404,7 @@
             <label><span data-ar="الموضوع">Topic</span><input name="topic" placeholder="What is the session about?" data-ar-placeholder="الجلسة عن إيه؟" maxlength="300" /></label>
           </fieldset>
           <fieldset class="go-wiz__step" data-title="Lectures" data-title-ar="المحاضرات" data-hint="Lecture 1 goes to session 1, lecture 2 to session 2, and so on. The client sees each lecture on its session." data-hint-ar="محاضرة 1 للجلسة 1، ومحاضرة 2 للجلسة 2، وهكذا. العميل بيشوف كل محاضرة على جلستها." data-glyph="📚" data-optional>
+            <label class="lec-files"><span>📎 <b data-ar="ضيف ملفات المحاضرات">Add lecture files</b> <small class="muted" data-ar="اختار كذا ملف مرة واحدة، بيترتبوا بالاسم">pick several at once, they are ordered by name</small></span><input type="file" id="lectureFiles" multiple class="lec-files__in" /></label>
             <div class="lectures" id="lectureList"></div>
             <button type="button" class="btn btn--ghost btn--sm" id="btnAddLecture" data-ar="+ ضيف محاضرة">+ Add lecture</button>
             <div class="lectures__plan" id="lecturePlan" data-wiz-review hidden aria-live="polite"></div>
@@ -521,6 +522,8 @@
       <div class="dialog__actions"><button type="button" class="btn btn--ghost" id="calClose" data-ar="تمام">Done</button></div>
     </dialog>
 
+    <dialog id="clockDialog" class="dialog clockdlg" aria-label="Pick a time"></dialog>
+    <dialog id="bookDialog" class="dialog bookdlg" aria-labelledby="bookTitle"></dialog>
     <dialog id="askDialog" class="dialog" aria-labelledby="askTitle">
       <h2 id="askTitle"></h2>
       <p id="askText" class="muted"></p>
@@ -539,6 +542,6 @@
   <script src="js/tools/go.js?v=6"></script>
   <script src="js/tools/country.js?v=2"></script>
   <script src="js/tools/files.js?v=3"></script>
-  <script src="js/tools/admin.js?v=21"></script>
+  <script src="js/tools/admin.js?v=22"></script>
 </body>
 </html>

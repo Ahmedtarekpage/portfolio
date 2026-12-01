@@ -888,6 +888,7 @@
     state.lectures = m ? [{ title: "", file: null }] : [];
     renderLectures();
     syncRepeatFields();
+    clock.refresh();
     $("#btnMeetingSubmit").textContent = reschedule ? T("Save the new time ✓", "احفظ الميعاد الجديد ✓") : m ? T("Update meeting", "حدّث الاجتماع") : T("Schedule meeting", "احجز الاجتماع");
     form.hidden = false;
     $("#btnNewMeeting").hidden = true;
@@ -1264,19 +1265,126 @@
     });
   }
 
-  /* Overlaps found by the preview: ask before booking over them. Resolves true to go ahead. */
-  function confirmOverlaps(plan) {
-    var hit = ((plan && plan.occurrences) || []).filter(function (o) { return o.clashes && o.clashes.length; });
-    if (!hit.length) return Promise.resolve(true);
-    var tz = myZone();
-    var lines = hit.slice(0, 6).map(function (o) {
-      return Meet.fmt(new Date(o.starts_at), tz, { weekday: "short", day: "numeric", month: "short" }) + " " + Meet.fmtTime(new Date(o.starts_at), tz) + " ↔ " +
-        o.clashes.map(function (c) { return c.title + " " + c.from + "–" + c.to; }).join(", ");
-    }).join("\n") + (hit.length > 6 ? "\n+" + (hit.length - 6) : "");
-    return ask(T("You have an overlap", "عندك تداخل"), lines, [
-      { value: "go", label: T("Book anyway", "احجز برضه"), cls: "btn--primary" },
-      { value: "cancel", label: T("Change the time", "غيّر الميعاد") },
-    ]).then(function (v) { return v === "go"; });
+  /* ---------------- 🕐 clock-face time picker (owner, 2026-12-01: "time clock design to choose from") ----------------
+     The real <input type=time> stays (the wizard checks it); this dial writes into it. */
+  var clock = (function () {
+    var input = $("#meetingForm").elements.time, btn = $("#clockBtn"), dlg = $("#clockDialog");
+    var h = 9, m = 0, pm = false, mode = "h";
+    var two = function (n) { return (n < 10 ? "0" : "") + n; };
+    var label = function (v) {
+      if (!/^\d{2}:\d{2}$/.test(v || "")) return T("Pick a time", "اختار الوقت");
+      var H = Number(v.slice(0, 2)), M = v.slice(3);
+      return ((H % 12) || 12) + ":" + M + " " + (H < 12 ? T("AM", "ص") : T("PM", "م"));
+    };
+    function refresh() { $("#clockBtnText").textContent = label(input.value); btn.classList.toggle("is-set", !!input.value); }
+    function draw() {
+      var R = 108, C = 130, val = mode === "h" ? h : m;
+      var items = mode === "h" ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+      var ang = mode === "h" ? (h % 12) * 30 : m * 6;
+      var hx = C + 82 * Math.sin(ang * Math.PI / 180), hy = C - 82 * Math.cos(ang * Math.PI / 180);
+      dlg.innerHTML =
+        '<div class="clk__top"><button type="button" class="clk__seg' + (mode === "h" ? " on" : "") + '" data-clk="mode-h">' + two((h % 12) || 12) + '</button><span class="clk__colon">:</span>' +
+        '<button type="button" class="clk__seg' + (mode === "m" ? " on" : "") + '" data-clk="mode-m">' + two(m) + '</button>' +
+        '<span class="clk__ampm"><button type="button" class="' + (!pm ? "on" : "") + '" data-clk="am">' + T("AM", "ص") + '</button><button type="button" class="' + (pm ? "on" : "") + '" data-clk="pm">' + T("PM", "م") + "</button></span></div>" +
+        '<p class="clk__hint muted">' + (mode === "h" ? T("Tap the hour", "دوس على الساعة") : T("Now the minutes", "دلوقتي الدقايق")) + "</p>" +
+        '<svg class="clk__face" viewBox="0 0 260 260" data-clk="face"><circle cx="130" cy="130" r="126" class="clk__bg"/>' +
+        '<line x1="130" y1="130" x2="' + hx.toFixed(1) + '" y2="' + hy.toFixed(1) + '" class="clk__hand"/><circle cx="130" cy="130" r="5" class="clk__pin"/>' +
+        '<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="19" class="clk__knob"/>' +
+        items.map(function (n, i) {
+          var a = i * 30 * Math.PI / 180, x = C + R * Math.sin(a) - 0, y = C - R * Math.cos(a);
+          x = C + 82 * Math.sin(a); y = C - 82 * Math.cos(a);
+          var on = mode === "h" ? ((h % 12) || 12) === n : m === n;
+          return '<text x="' + x.toFixed(1) + '" y="' + (y + 5).toFixed(1) + '" class="clk__num' + (on ? " on" : "") + '">' + (mode === "m" ? two(n) : n) + "</text>";
+        }).join("") + "</svg>" +
+        '<div class="clk__quick">' + ["09:00", "12:00", "15:00", "18:00", "19:00", "20:00", "21:00"].map(function (q) { return '<button type="button" class="chip" data-clk-q="' + q + '">' + label(q) + "</button>"; }).join("") + "</div>" +
+        '<div class="dialog__actions"><button type="button" class="btn btn--ghost" data-clk="cancel">' + T("Cancel", "إلغاء") + '</button><button type="button" class="btn btn--primary" data-clk="ok">' + T("Set time", "تمام") + "</button></div>";
+    }
+    function pick(ev) {
+      var svg = dlg.querySelector(".clk__face"); if (!svg) return;
+      var r = svg.getBoundingClientRect(), x = ev.clientX - (r.left + r.width / 2), y = ev.clientY - (r.top + r.height / 2);
+      var deg = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+      if (mode === "h") h = (Math.round(deg / 30) % 12) || 12; else m = (Math.round(deg / 6) % 60);
+      if (mode === "m") m = Math.round(m / 5) * 5 % 60;
+      draw();
+    }
+    var dragging = false;
+    dlg.addEventListener("pointerdown", function (ev) { if (ev.target.closest(".clk__face")) { dragging = true; pick(ev); ev.preventDefault(); } });
+    dlg.addEventListener("pointermove", function (ev) { if (dragging) pick(ev); });
+    dlg.addEventListener("pointerup", function () { if (dragging) { dragging = false; if (mode === "h") { mode = "m"; draw(); } } });
+    dlg.addEventListener("click", function (ev) {
+      var q = ev.target.closest("[data-clk-q]");
+      if (q) { var v = q.getAttribute("data-clk-q"); h = (Number(v.slice(0, 2)) % 12) || 12; m = Number(v.slice(3)); pm = Number(v.slice(0, 2)) >= 12; return draw(); }
+      var b = ev.target.closest("[data-clk]"); if (!b) { if (ev.target === dlg) dlg.close(); return; }
+      var a = b.getAttribute("data-clk");
+      if (a === "mode-h") mode = "h"; else if (a === "mode-m") mode = "m";
+      else if (a === "am") pm = false; else if (a === "pm") pm = true;
+      else if (a === "cancel") return dlg.close();
+      else if (a === "ok") {
+        input.value = two((h % 12) + (pm ? 12 : 0)) + ":" + two(m);
+        input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true }));
+        refresh(); dlg.close(); return;
+      }
+      draw();
+    });
+    btn.addEventListener("click", function () {
+      var v = input.value;
+      if (/^\d{2}:\d{2}$/.test(v)) { var H = Number(v.slice(0, 2)); h = (H % 12) || 12; m = Number(v.slice(3)); pm = H >= 12; }
+      else { h = 7; m = 0; pm = true; }
+      mode = "h"; draw(); dlg.showModal();
+    });
+    input.addEventListener("change", refresh); input.addEventListener("input", refresh);
+    $("#meetingForm").addEventListener("reset", function () { setTimeout(refresh, 0); });
+    refresh();
+    return { refresh: refresh };
+  })();
+
+  /* several lecture files at once: one lecture each, ordered by name (lecture-1, lecture-2 …) */
+  $("#lectureFiles").setAttribute("accept", Files.accept);
+  $("#lectureFiles").addEventListener("change", function () {
+    var files = Array.prototype.slice.call(this.files || []).sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
+    var bad = files.map(Files.check).filter(Boolean)[0];
+    if (bad) { toast(bad, true); this.value = ""; return; }
+    files.forEach(function (f) {
+      var empty = state.lectures.filter(function (l) { return !l.file; })[0];
+      var t = f.name.replace(/\.[a-z0-9]+$/i, "");
+      if (empty) { empty.file = f; if (!empty.title) empty.title = t; } else state.lectures.push({ title: t, file: f });
+    });
+    this.value = "";
+    renderLectures(); if (state.seriesPlan) renderSeries(state.seriesPlan);
+  });
+
+  /* 🧾 the review before every booking (owner, 2026-12-01: "a pop up every time I schedule, showing
+     what it conflicts with"): each session, for you and for them, its lecture, its credit, and
+     what in your Time page it overlaps. Resolves true to book. */
+  function reviewBooking(plan, body) {
+    return new Promise(function (resolve) {
+      var dlg = $("#bookDialog"), tz = myZone(), theirs = body.timezone, name = firstName(state.detail.client.name) || T("Client", "العميل");
+      var list = (plan && plan.occurrences) || [{ starts_at: (Meet.zonedToUtc(body.local, theirs) || new Date()).toISOString(), covered: true, clashes: null }];
+      var hit = list.filter(function (o) { return o.clashes && o.clashes.length; }).length;
+      var t = function (d, z) { return Meet.fmt(d, z, { weekday: "short", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(d, z); };
+      dlg.innerHTML =
+        '<h2 id="bookTitle">🧾 ' + T("Review before booking", "راجع قبل الحجز") + "</h2>" +
+        '<p class="book__sum ' + (hit ? "bad" : "ok") + '">' + (hit
+          ? "⚠️ " + T(hit + " of " + list.length + " session" + (list.length === 1 ? "" : "s") + " overlap your schedule", hit + " من " + list.length + " متداخلين مع جدولك")
+          : plan ? "✅ " + T("No overlaps with your schedule", "مفيش تداخل مع جدولك") : "ℹ️ " + T("Couldn't check your schedule — the server will check when you book", "مقدرتش أشيّك على جدولك — السيرفر هيشيّك وقت الحجز")) + "</p>" +
+        '<ol class="book__list">' + list.map(function (o, i) {
+          var d = new Date(o.starts_at), lec = body.repeat ? lectureFor(i) : lectureFor(0);
+          return '<li class="' + (o.clashes && o.clashes.length ? "is-bad" : "") + '"><div class="book__when"><b>' + esc(t(d, tz)) + "</b>" +
+            (theirs !== tz ? '<small class="muted">' + esc(name) + ": " + esc(t(d, theirs)) + "</small>" : "") + "</div>" +
+            (lec ? '<div class="book__lec">📚 ' + esc(lec) + "</div>" : "") +
+            (o.covered === false ? '<span class="badge badge--warn">' + T("no credit", "مفيش رصيد") + "</span>" : "") +
+            (o.clashes && o.clashes.length ? '<ul class="book__clash">' + o.clashes.map(function (c) {
+              return "<li>" + (CLASH_ICON[c.kind] || "•") + " " + T("Overlaps ", "متداخل مع ") + "<b>" + esc(c.title) + '</b> <span dir="ltr">' + esc(c.from + "–" + c.to) + "</span></li>";
+            }).join("") + "</ul>" : "") + "</li>";
+        }).join("") + "</ol>" +
+        '<div class="dialog__actions"><button type="button" class="btn btn--ghost" value="back">' + T("← Change", "← غيّر") + "</button>" +
+        '<button type="button" class="btn btn--primary" value="go">' + (hit ? T("Book anyway", "احجز برضه") : T("Book " + (list.length > 1 ? list.length + " sessions" : "it"), list.length > 1 ? "احجز " + list.length + " جلسات" : "احجزه")) + "</button></div>";
+      var done = function (v) { dlg.removeEventListener("click", onClick); dlg.removeEventListener("close", onClose); if (dlg.open) dlg.close(); resolve(v); };
+      var onClick = function (ev) { var b = ev.target.closest("button[value]"); if (b) done(b.value === "go"); else if (ev.target === dlg) done(false); };
+      var onClose = function () { done(false); };
+      dlg.addEventListener("click", onClick); dlg.addEventListener("close", onClose);
+      dlg.showModal();
+    });
   }
 
   /* Each lecture with a file goes up in pieces first; returns the list the API takes. */
@@ -1304,7 +1412,7 @@
     if (rule) body.repeat = rule;
     var label = btn.textContent;
     var seen = rule ? state.seriesPlan : state.singlePlan;
-    confirmOverlaps(seen).then(function (go) {
+    reviewBooking(seen, body).then(function (go) {
     if (!go) return;
     // only what you were shown and confirmed is let through; with no preview the server still checks
     if (seen) body.allow_overlap = true;
