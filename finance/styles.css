@@ -1591,3 +1591,8 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .sw-irow.on { border-color: #fbbf24; background: rgba(251, 191, 36, .12); }
 .sw-irow.done { opacity: .5; cursor: default; }
 .sw-isum { margin: 0; font-size: .78rem; }
+
+/* owner, 2026-12-02: essentials by country in the income split */
+.sw-items tr.hd td { font-weight: 800; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12); }
+.sw-items tr.zero { opacity: .55; }
+.sw-items small.mu { opacity: .7; font-size: .7rem; }

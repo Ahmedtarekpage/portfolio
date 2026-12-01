@@ -41,32 +41,33 @@ export function essFor(s, rate, ym) {
     if (e.where) loc.push(e); else if (e.paidTo) dyn += (+e.amount || 0) * rate(curOf(e)); else fixed += (+e.amount || 0) * rate(curOf(e));
   }
   if (loc.length) {
-    const pd = paydayOf(s), [y, m] = ym.split('-').map(Number);
-    const start = new Date(y, m - 1, pd), days = Math.round((new Date(y, m, pd) - start) / 864e5);
+    const { start, days } = cycleBounds(s, ym);
+    // متوسط البنود اللي حسب المكان بس (طلب صاحب الحساب، 2026-12-02): كانت القسمة على الأيام بتشمل البنود اللي ليها
+    // "مدفوع لحد" من غير مكان (Bills، Internet)، فكانت بتتحسب ~3 درهم بدل مبلغها الكامل
+    let locSum = 0;
     for (let i = 0; i < days; i++) {
-      const sit = sitOn(s, isoDay(new Date(y, m - 1, pd + i)));
-      for (const e of loc) dyn += amtAt(e, sit) * rate(curOf(e));
+      const sit = sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
+      for (const e of loc) locSum += amtAt(e, sit) * rate(curOf(e));
     }
-    dyn /= days;
+    dyn += locSum / days;
   }
   return { fixed, dyn, total: fixed + dyn };
 }
 /** أساسيات دورة ym بعد حساب أول دورة بالأيام: كل بند بالأيام اللي فاضلة، إلا البنود اللي
  *  اتعلّم عليها full1 (بتتدفع كاملة حتى لو بدأت في نص الدورة، زي إيجار مدفوع للشهر كله) — طلب صاحب الحساب، 2026-11-20 */
 export function essCycle(s, rate, ym) {
-  const f = cycleInfo(s, ym).f, all = essFor(s, rate, ym).total;
-  if (f >= 1) return all;
+  const f = cycleInfo(s, ym).f, all = essFor(s, rate, ym).total, k = cycleBounds(s, ym).k;
+  if (f >= 1) return all * k;
   const full = essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total;
-  return full + (all - full) * f;
+  return (full + (all - full) * f) * k;
 }
 /** مبلغ بند واحد في دورة ym (بعملته)، بعد حساب أيام كل مكان */
 export function itemFor(s, e, ym) {
   if (prepaid(e, ym)) return 0;
   if (!e.where) return +e.amount || 0;
-  const pd = paydayOf(s), [y, m] = ym.split('-').map(Number);
-  const start = new Date(y, m - 1, pd), days = Math.round((new Date(y, m, pd) - start) / 864e5);
+  const { start, days } = cycleBounds(s, ym);
   let t = 0;
-  for (let i = 0; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(y, m - 1, pd + i))));
+  for (let i = 0; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))));
   return t / days;
 }
 
@@ -94,7 +95,7 @@ export const FUN_DEBT = 0.025; // نصيب الفلوس الحرّة من الد
 export const SAFE_MONTHS = 5;
 export const NEXT_DAYS = 10;   // وقت الدين: الأساسيات بتغطي كام يوم من الدورة الجاية
 /** أساسيات أول NEXT_DAYS يوم من الدورة اللي بعد ym (بالدرهم) */
-export const essNextDays = (s, rate, ym) => { const n = nextPeriod(ym); return essFor(s, rate, n).total * Math.min(1, NEXT_DAYS / cycleInfo(s, n).days); };  // هدف الأمان من غير دين: كام شهر من أغلى وضع
+export const essNextDays = (s, rate, ym) => { const n = nextPeriod(ym); return essFor(s, rate, n).total * Math.min(1, NEXT_DAYS / cycleBounds(s, n).normal); }; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
 /** الدورة اللي بعد ym */
 export const nextPeriod = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 /** أغلى شهر أساسيات (بالدرهم) من كل أوضاع إنت ومراتك الممكنة، بالقيمة الكاملة (حتى المدفوع مقدّم) */
@@ -133,20 +134,56 @@ export const holdingValue = (h, rate) =>
 export const ymOf = d => d.slice(0, 7);
 
 /** مفتاح دورة القبض: الدورة بتبدأ يوم القبض. تاريخ قبل يوم القبض يتبع دورة الشهر اللي فات. */
-export function periodOf(d, payday = 1) {
+function rawPeriod(d, payday = 1) {
   let y = +d.slice(0, 4), m = +d.slice(5, 7);
   if (+d.slice(8, 10) < payday) { m--; if (m < 1) { m = 12; y--; } }
   return `${y}-${String(m).padStart(2, '0')}`;
 }
-export const paydayOf = s => Math.min(28, Math.max(1, Math.round(+s.payday) || 1));
+/* 📅 المرتب جه بدري (طلب صاحب الحساب، 2026-12-02: "يوم القبض 5 بس قبضت يوم 1"): مرتب اتسجّل في آخر
+   EARLY_DAYS أيام قبل يوم القبض بيفتح الدورة الجديدة من يومها، فالمرتب وكل اللي بعده يتحسبوا على الشهر
+   الجديد، مش سلفة أو دخل زيادة في الشهر اللي خلص. tx.opens = false يلغي ده (مرتب متأخر من الشهر اللي فات). */
+export const EARLY_DAYS = 10;
+let EARLY = {}, earlyTx = null, earlyLen = -1, earlyPd = -1, earlySig = '';
+export function earlyStarts(s, pd) {
+  const out = {};
+  for (const t of (s.full || s).tx || []) {
+    if (t.type !== 'income' || t.kind !== 'salary' || t.opens === false || !t.date) continue;
+    const nx = nextPeriod(rawPeriod(t.date, pd)), [y, m] = nx.split('-').map(Number);
+    const gap = Math.round((new Date(y, m - 1, pd) - new Date(t.date + 'T00:00:00')) / 864e5);
+    if (gap > 0 && (gap <= EARLY_DAYS || t.opens === true) && (!out[nx] || t.date < out[nx])) out[nx] = t.date;
+  }
+  return out;
+}
+function syncEarly(s, pd) {
+  const tx = (s.full || s).tx; if (!Array.isArray(tx)) return;
+  // cheap check first; the salary dates themselves catch an edited date
+  if (tx === earlyTx && tx.length === earlyLen && pd === earlyPd) return;
+  const sig = pd + '|' + tx.filter(t => t.kind === 'salary').map(t => t.date + (t.opens === false ? '!' : t.opens ? '+' : '')).join(',');
+  earlyTx = tx; earlyLen = tx.length; earlyPd = pd;
+  if (sig !== earlySig) { earlySig = sig; EARLY = earlyStarts(s, pd); }
+}
+export function periodOf(d, payday = 1) {
+  const p = rawPeriod(d, payday), nx = nextPeriod(p);
+  return EARLY[nx] && d >= EARLY[nx] && earlyPd === payday ? nx : p;
+}
+export const paydayOf = s => { const pd = Math.min(28, Math.max(1, Math.round(+s.payday) || 1)); if (s && s.tx) syncEarly(s, pd); return pd; };
+/** أول وآخر يوم في دورة ym (end = أول يوم في الدورة اللي بعدها)، بعد حساب المرتب اللي جه بدري */
+export function cycleBounds(s, ym) {
+  const pd = paydayOf(s), [y, m] = ym.split('-').map(Number), nx = nextPeriod(ym);
+  const start = EARLY[ym] ? new Date(EARLY[ym] + 'T00:00:00') : new Date(y, m - 1, pd);
+  const end = EARLY[nx] ? new Date(EARLY[nx] + 'T00:00:00') : new Date(y, m, pd);
+  const days = Math.max(1, Math.round((end - start) / 864e5)), normal = Math.round((new Date(y, m, pd) - new Date(y, m - 1, pd)) / 864e5);
+  // k = أيام الدورة الفعلية ÷ أيام شهر عادي (طلب صاحب الحساب، 2026-12-02: "الحساب بعدد الأيام، الشهر + 3 أيام"):
+  // دورة بدأت بدري بالمرتب بقت أطول، فأساسياتها = نصيب اليوم × أيامها؛ والدورة اللي قبلها قصرت بنفس الأيام
+  return { start, end, days, normal, k: days / normal, early: EARLY[ym] || null };
+}
 
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** يوم ما بدأت تمشي على النظام: s.since لو متحدد، وإلا أول معاملة، وإلا النهارده. */
 export const sinceOf = s => s.since || s.tx.reduce((a, t) => (!a || t.date < a ? t.date : a), '') || isoDay(new Date());
 /** أول دورة بتتحسب بالأيام: لو بدأت في نص الدورة، أساسياتها = نصيب اليوم × الأيام اللي فاضلة فيها. */
 export function cycleInfo(s, period) {
-  const pd = paydayOf(s), [y, m] = period.split('-').map(Number);
-  const start = new Date(y, m - 1, pd), end = new Date(y, m, pd), days = Math.round((end - start) / 864e5);
+  const pd = paydayOf(s), { start, end, days } = cycleBounds(s, period);
   const since = sinceOf(s);
   if (periodOf(since, pd) !== period) return { days, left: days, f: 1, since: null };
   const left = Math.min(days, Math.max(1, Math.round((end - new Date(since + 'T00:00:00')) / 864e5)));
@@ -393,7 +430,7 @@ function replayOne(s, rate, home) {
       // الباقي بيتقسم بنفس نسب الفيديو بالظبط، كأن الأساسيات اتملت.
       // وقت الدين: الأساسيات تغطي الدورة دي + 10 أيام من الجاية عشان ما ترجعش تستلف (طلب صاحب الحساب، 2026-11-20). من غير دين: الدورة دي بس.
       const Enext = debtOn ? essNextDays(s, rate, ym) : 0, target = Etx + Enext, held = mo.essAlloc, stabBefore = stabAED(), debtBefore = debt;
-      const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, nextFull: essFor(s, rate, nY).total, nextDays: cycleInfo(s, nY).days, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
+      const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
       const sp = splitIncome({ net, need: target - mo.essAlloc, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare });
       const toEss = sp.essentials, capped = sp.capped;
       const shown = allocate(mo.income + net, Etx); // الوضع (A/B/C) بالدخل الحقيقي، للشرح

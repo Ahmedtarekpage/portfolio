@@ -1,5 +1,5 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
-import { sinceOf, cycleInfo, NEXT_DAYS,
+import { sinceOf, cycleInfo, cycleBounds, EARLY_DAYS, NEXT_DAYS,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
@@ -226,8 +226,7 @@ async function openEss(id) {
     else return;
   }
   const item = id ? S.essentials.find(x => x.id === id) : null; if (id && !item) return;
-  const pd = paydayOf(S), ym = periodOf(today(), pd), [y, m] = ym.split('-').map(Number);
-  const days = Math.round((new Date(y, m, pd) - new Date(y, m - 1, pd)) / 864e5);
+  const pd = paydayOf(S), ym = periodOf(today(), pd), days = cycleBounds(S, ym).days;
   const raw = v => (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const others = (cur, ex) => S.essentials.filter(e => cOf(e) === cur && e.id !== ex);
   const r = await essWizard(item, {
@@ -839,7 +838,7 @@ function firstCycleHTML(c) {
   const cyc = c.cyc, ym = c.ym, own = S.since && periodOf(S.since, paydayOf(S)) === ym;
   if (!(cyc?.since && cyc.f < 1) && !own) return '';
   const [yy, mm] = ym.split('-').map(Number), pd = paydayOf(S), dd = d => `${d.getDate()}/${d.getMonth() + 1}`;
-  const cs = new Date(yy, mm - 1, pd), ce = new Date(yy, mm, pd - 1), from = new Date((cyc.since || iso(cs)) + 'T00:00:00');
+  const CB = cycleBounds(S, ym), cs = CB.start, ce = new Date(CB.end.getTime() - 864e5), from = new Date((cyc.since || iso(cs)) + 'T00:00:00');
   const rows = S.essentials.map(e => {
     const full = itemFor(S, e, ym) * rate(cOf(e)), pre = prepaid(e, ym), eff = pre ? 0 : full * (e.full1 ? 1 : cyc.f);
     return `<li class="row fc1"><span class="grow"><b>${e.icon || '•'} ${esc(e.name)}</b><small>${pre ? L('مدفوع مقدّم = 0', 'Prepaid = 0') : e.full1 ? L(`كامل: ${fmt(full)}`, `In full: ${fmt(full)}`) : L(`بالأيام: ${fmt(full)} × ${cyc.left}/${cyc.days} = ${fmt(eff)}`, `By days: ${fmt(full)} × ${cyc.left}/${cyc.days} = ${fmt(eff)}`)}</small></span>
@@ -1278,8 +1277,9 @@ const dayName = d => d.toLocaleDateString(LOC(), { day: 'numeric', month: 'long'
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function periodLabel(ym) {
   const [y, m] = ym.split('-').map(Number), pd = paydayOf(S);
-  if (pd === 1) return monthName(new Date(y, m - 1, 1));
-  return `${dayName(new Date(y, m - 1, pd))} – ${dayName(new Date(y, m, pd - 1))}`;
+  const CB = cycleBounds(S, ym);
+  if (pd === 1 && !CB.early) return monthName(new Date(y, m - 1, 1));
+  return `${dayName(CB.start)} – ${dayName(new Date(CB.end.getTime() - 864e5))}`;
 }
 /** المرتب المستحق يوم القبض P: كامل، أو بنسبة أيام الشغل لو الشغلانة بدأت في نص المدة */
 function salaryFor(P) {
@@ -1333,7 +1333,7 @@ function cardPay(c) {
   const { R, mo } = c, gross = v => v / (1 - c.sadPct || 1);
   // المصاريف الباقية بتتحسب بالأيام: نصيب اليوم × الأيام اللي فاضلة في الدورة (ومش أكتر من اللي لسه ما اتدفعش)
   const [cy, cm] = c.ym.split('-').map(Number), pd0 = paydayOf(S), nw = new Date();
-  const cStart = new Date(cy, cm - 1, pd0), cEnd = new Date(cy, cm, pd0), cDays = Math.round((cEnd - cStart) / 864e5);
+  const { start: cStart, end: cEnd, days: cDays } = cycleBounds(S, c.ym);
   const left = Math.min(cDays, Math.max(0, Math.round((cEnd - new Date(nw.getFullYear(), nw.getMonth(), nw.getDate())) / 864e5)));
   // كل بند بالدرهم بقيمته في الدورة دي (المكان، والمدفوع مقدّم = 0)؛ البند "💯 كامل" في أول دورة مش بيتقسم بالأيام
   // (قبل كده كان بيجمع بنود الجنيه كأنها درهم، فطلع 7,100 بدل 1,075 — اتصلّح 2026-11-20)
@@ -1850,7 +1850,8 @@ function render() {
       </span>` +
       `<span class="ess-day">🗓️ <b dir="ltr">${fmt(DP.essDaily, 2)}</b> ${L('في اليوم', 'a day')}</span>` +
       (() => { const np = nextPeriod(hv.ym), nT = essFor(S, rate, np).total, [ny, nm] = np.split('-').map(Number), ne = new Date(ny, nm, pd - 1);
-        return `<span class="ess-need">📆 ${L(`لحد ${sd(endD)} محتاج <b dir="ltr">${fmt(DP.needM)}</b>`, `Until ${sd(endD)} you need <b dir="ltr">${fmt(DP.needM)}</b>`)}<br>📅 ${L(`${sd(n1)} → ${sd(ne)} محتاج <b dir="ltr">${fmt(nT)}</b>`, `${sd(n1)} → ${sd(ne)} you need <b dir="ltr">${fmt(nT)}</b>`)}</span>`; })() +
+        const cs = cycleBounds(S, hv.ym).start; // الدورة بتبدأ من يوم المرتب لو جه بدري (2/12 → 4/1)
+        return `<span class="ess-need">📆 ${L(`${sd(cs)} → ${sd(endD)} محتاج <b dir="ltr">${fmt(DP.needM)}</b>`, `${sd(cs)} → ${sd(endD)} you need <b dir="ltr">${fmt(DP.needM)}</b>`)}<br>📅 ${L(`${sd(n1)} → ${sd(ne)} محتاج <b dir="ltr">${fmt(nT)}</b>`, `${sd(n1)} → ${sd(ne)} you need <b dir="ltr">${fmt(nT)}</b>`)}</span>`; })() +
       (alerts.length ? `<span class="ess-al">${alerts.join(' · ')}</span>` : '') +
       `<span class="ess-foot"><span class="ess-rebal" data-rebal>🧮 ${L('رتّب فلوسي', 'Sort my money')}</span><span class="ess-more">${L('التفاصيل', 'Details')} ›</span></span>`;
     sm.dataset.essview = '1';
@@ -2087,7 +2088,7 @@ function essSplit(c) {
 /* 🧾 الأساسيات بالتفصيل: جدول المطلوب / اتحط / اتدفع / فاضل لكل جزء، وإزاي الـ10 أيام اتحسبوا */
 function essDetails() {
   const c = ctx(), E = essSplit(c), [y, m] = c.ym.split('-').map(Number), pd = paydayOf(S), sd = d => `${d.getDate()}/${d.getMonth() + 1}`;
-  const from = c.cyc?.since ? new Date(c.cyc.since + 'T00:00:00') : new Date(y, m - 1, pd), to = new Date(y, m, pd - 1), n1 = new Date(y, m, pd), n10 = new Date(y, m, pd + NEXT_DAYS - 1);
+  const from = c.cyc?.since ? new Date(c.cyc.since + 'T00:00:00') : cycleBounds(S, c.ym).start, to = new Date(y, m, pd - 1), n1 = new Date(y, m, pd), n10 = new Date(y, m, pd + NEXT_DAYS - 1);
   const np = nextPeriod(c.ym), nTot = essFor(S, rate, np).total, nDays = cycleInfo(S, np).days, DP = dailyPlan(c);
   const row = (ic, name, need, have, paid, left, cls = '') => `<tr class="${cls}"><td>${ic} ${name}</td><td dir="ltr">${need == null ? '—' : fmt(need)}</td><td dir="ltr">${fmt(have)}</td><td dir="ltr">${fmt(paid)}</td><td dir="ltr" class="${left < -0.5 ? 'neg' : ''}">${fmt(left)}</td></tr>`;
   const o = document.createElement('div');
@@ -2381,8 +2382,9 @@ function dailyPlan(c, raw = false) {
   const daysLeft = Math.max(1, Math.round((end - t0) / 864e5)), cyc = c.cyc, part = cyc?.since && cyc.f < 1, span = part ? cyc.left : cyc.days;
   // أول مرة: البنود اللي واضح إنها بتتصرف يوم بيوم (أكل، مواصلات، معيشة، خروجات) بتتعلّم يومي لوحدها
   if (!S.dailyInit) { S.dailyInit = true; for (const e of S.essentials) if (/أكل|اكل|food|grocer|مواصلات|transport|معيشة|living|خروج|entertain|بقالة|سوبر/i.test(e.name)) e.daily = true; }
+  const kc = cycleBounds(S, c.ym).k; // دورة أطول/أقصر من شهر عادي (المرتب جه بدري): كل بند بعدد أيامها
   const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => { // 🙈 متشال لحد آخر الدورة من "رتّب فلوسي"
-    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * (part && !e.full1 ? cyc.f : 1), spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
+    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * (part && !e.full1 ? cyc.f : 1) * kc, spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
     return { id: e.id, icon: e.icon || '🧾', name: e.name, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily };
   }).filter(r => r.amt > 0.005);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
@@ -3238,29 +3240,54 @@ async function flowIncome(kind, preset, opt = {}) {
   const note = kind === 'salary' ? 'المرتب' : (sub ? `${cat} · ${sub}` : cat);
   if (opt.auto) await bot(L(`📅 يوم القبض (${dayName(new Date(opt.date))}) جه، فسجّلت المرتب ووزّعته أوتوماتيك زي ما اتفقنا.`, `📅 Payday (${dayName(new Date(opt.date))}) is here, so I recorded your salary and split it automatically, just like we agreed.`));
   const before = snap(ctx());
-  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {} };
+  // 📅 المرتب جه قبل يوم القبض (طلب صاحب الحساب، 2026-12-02): الشهر الجديد يبدأ من النهارده، مش سلفة في الشهر اللي خلص
+  let opens;
+  if (kind === 'salary') {
+    const d0 = opt.date || today(), pd = paydayOf(S), [py, pm] = nextPeriod(periodOf(d0, pd)).split('-').map(Number);
+    const gap = Math.round((new Date(py, pm - 1, pd) - new Date(d0 + 'T00:00:00')) / 864e5);
+    if (gap > 0 && gap <= EARLY_DAYS && periodOf(d0, pd) !== periodOf(new Date(py, pm - 1, pd).toISOString().slice(0, 10), pd)) {
+      const a = await ask(L(`📅 يوم القبض عندك ${pd}، والنهارده ${dayName(new Date(d0 + 'T12:00:00'))} — قبل بـ ${gap} ${gap === 1 ? 'يوم' : 'أيام'}. ده مرتب الشهر الجديد جه بدري؟`, `📅 Your payday is the ${pd}th and today is ${dayName(new Date(d0 + 'T12:00:00'))}, ${gap} day${gap === 1 ? '' : 's'} early. Is this next month's salary, arriving early?`),
+        [{ l: L('✅ أيوه، ابدأ الشهر الجديد من النهارده', '✅ Yes, start the new month today'), v: 'y' }, { l: L('↩️ لا، ده متأخر من الشهر اللي فات', "↩️ No, it's last month's, paid late"), v: 'n' }]);
+      if (a === null) return;
+      opens = a === 'y';
+    }
+  }
+  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
   // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
   if (!opt.auto) {
-    const R0 = ctx().R, ym = periodOf(tx.date, paydayOf(S)), nx = nextPeriod(ym), m0 = R0.months[ym];
-    S.tx.push(tx); const pv = ctx().R.rows[tx.id]; S.tx.pop();
-    // تفاصيل للشاشة: البنود (الدورة دي والجاية)، فلوس الأساسيات جات منين، والديون بالترتيب — كله بالدرهم
-    const f0 = cycleInfo(S, ym).f;
-    const items = S.essentials.map(e => ({ icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: itemFor(S, e, ym) * rate(cOf(e)) * (e.full1 ? 1 : f0), now: itemFor(S, e, ym) * rate(cOf(e)), next: itemFor(S, e, nx) * rate(cOf(e)), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where }));
-    const held = [];
-    if (m0?.carry > 0.5) held.push({ label: L('↩️ اترحّل من الدورة اللي فاتت', '↩️ Carried over from last cycle'), aed: m0.carry });
-    for (const t of S.tx) {
-      if (periodOf(t.date, paydayOf(S)) !== ym) continue;
-      const rw = R0.rows[t.id]; if (!rw) continue;
-      if (t.type === 'income' && rw.d?.essentials > 0.005) held.push({ label: `💰 ${esc(t.note || L('دخل', 'Income'))}`, aed: rw.d.essentials, date: t.date });
-      if (t.type === 'transfer' && (t.toBucket || t.bucket) === 'essentials') held.push({ label: L('🔁 تحويل للأساسيات', '🔁 Transfer into Essentials'), aed: rw.inAED, date: t.date });
-      if (t.type === 'transfer' && t.bucket === 'essentials') held.push({ label: L('🔁 تحويل من الأساسيات', '🔁 Transfer out of Essentials'), aed: -rw.aed, date: t.date });
-    }
-    if (m0?.toSafety > 0.5) held.push({ label: L('🛟 زيادة راحت للأمان', '🛟 Extra moved to Safety'), aed: -m0.toSafety });
+    const R0 = ctx().R; // الديون قبل الدخل ده
+    // كل حاجة تانية بتتحسب والمرتب متسجّل: لو جه بدري هو اللي بيفتح الدورة الجديدة (2026-12-02)
+    let ym, nx, m0, pv, f0, CB, NB, items, held;
+    S.tx.push(tx);
+    try {
+      const R1 = ctx().R; pv = R1.rows[tx.id]; ym = periodOf(tx.date, paydayOf(S)); nx = nextPeriod(ym); m0 = R1.months[ym];
+      // تفاصيل للشاشة: البنود (الدورة دي والجاية)، فلوس الأساسيات جات منين، والديون بالترتيب — كله بالدرهم
+      f0 = cycleInfo(S, ym).f; CB = cycleBounds(S, ym); NB = cycleBounds(S, nx);
+      // 🇦🇪/🇪🇬 كل بند بعملته وبلده، وليه بالمبلغ ده (طلب صاحب الحساب، 2026-12-02: "أشوف كل حاجة في البوب أب")
+      const sit = sitOn(S, tx.date), FLAG = { AED: '🇦🇪', EGP: '🇪🇬', SAR: '🇸🇦', USD: '🇺🇸', EUR: '🇪🇺' }, PL = { AED: L('الإمارات', 'UAE'), EGP: L('مصر', 'Egypt') };
+      const whyOf = (e, p) => prepaid(e, p) ? L(`مدفوع مقدّم لحد ${periodLabel(e.paidTo)}`, `prepaid until ${periodLabel(e.paidTo)}`)
+        : e.where ? (e.whereMode === 'both' ? L(`حسب مكانكم: إنت في ${PL[sit.me] || sit.me} ومراتك في ${PL[sit.wife] || sit.wife}`, `by where you are: you in ${PL[sit.me] || sit.me}, your wife in ${PL[sit.wife] || sit.wife}`) : L(`حسب مكانك: ${PL[sit.me] || sit.me}`, `by where you are: ${PL[sit.me] || sit.me}`)) : L('ثابت كل شهر', 'fixed every month');
+      items = S.essentials.map(e => { const c = cOf(e), nowNat = itemFor(S, e, ym), nextNat = itemFor(S, e, nx);
+        return { icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * (e.full1 ? 1 : f0) * CB.k, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
+          cur: c, sym: CUR[c]?.s || c, flag: FLAG[c] || '🌍', nowNat, nextNat, why: whyOf(e, ym), whyNext: whyOf(e, nx) }; });
+      held = [];
+      if (m0?.carry > 0.5) held.push({ label: L('↩️ اترحّل من الدورة اللي فاتت', '↩️ Carried over from last cycle'), aed: m0.carry });
+      for (const t of S.tx) {
+        if (periodOf(t.date, paydayOf(S)) !== ym) continue;
+        const rw = R0.rows[t.id]; if (!rw) continue;
+        if (t.type === 'income' && rw.d?.essentials > 0.005) held.push({ label: `💰 ${esc(t.note || L('دخل', 'Income'))}`, aed: rw.d.essentials, date: t.date });
+        if (t.type === 'transfer' && (t.toBucket || t.bucket) === 'essentials') held.push({ label: L('🔁 تحويل للأساسيات', '🔁 Transfer into Essentials'), aed: rw.inAED, date: t.date });
+        if (t.type === 'transfer' && t.bucket === 'essentials') held.push({ label: L('🔁 تحويل من الأساسيات', '🔁 Transfer out of Essentials'), aed: -rw.aed, date: t.date });
+      }
+      if (m0?.toSafety > 0.5) held.push({ label: L('🛟 زيادة راحت للأمان', '🛟 Extra moved to Safety'), aed: -m0.toSafety });
+    } finally { S.tx.pop(); }
     const dl = debts().map(d => ({ name: d.name, left: dLeft(R0, d) * rate(cOf(d)) })).filter(d => d.left > 0.5);
     // the open debts by due date (soonest first; no date last) so the income can be sent to the one that is due
     const debtsPick = debts().filter(d => dLeft(R0, d) > 0.5).map(d => ({ d, nx: dNext(R0, d) })).sort((a, b) => (a.nx ? a.nx.date : '9999') < (b.nx ? b.nx.date : '9999') ? -1 : 1)
       .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), insts: dInsts(R0, d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
-    const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
+    const dd = d => `${d.getDate()}/${d.getMonth() + 1}`, lastOf = b => new Date(b.end.getTime() - 864e5);
+    const cyc = { from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + NEXT_DAYS - 1)), nMonthDays: NB.normal };
+    const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, cyc, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
     if (!res) return bot(L('تمام، ما سجّلتش الدخل ده 👍 لما تحب ابدأ تاني.', "Okay, I didn't save that income 👍 Start again whenever you like."));
     if (Object.keys(res.ov).length) tx.ov = res.ov;
     // which debts this income pays, and how much each (the rest follows the list order)
@@ -4800,6 +4827,16 @@ document.addEventListener('click', e => {
 pinIn.addEventListener('input', () => sfx.key());
 
 document.body.classList.add('locked');
+/* 🎉 سلفة الفلوس الحرّة تبدأ من صفر (طلب صاحب الحساب، 2026-12-02: "شيل السلفة دلوقتي، تبدأ 0") — مرة واحدة.
+   الفلوس دي اتصرفت فعلًا (أكل برّه) من فلوس الأساسيات، فالقفل تحويل من الأساسيات للفلوس الحرّة زي "رتّب فلوسي":
+   الفلوس الحقيقية ما بتتغيرش، والسجل بيوريه، ومسحه بيرجّع السلفة. */
+if (Array.isArray(S.tx) && S.tx.length && !S.solfaZero && !(HOSTED && FILE.missing)) {
+  try {
+    const neg = -Math.min(0, ctx().R.rewardAED || 0);
+    if (neg > 0.5) S.tx.push({ id: uid(), date: today(), type: 'transfer', bucket: 'essentials', amount: +neg.toFixed(2), cur: 'AED', rate: 1, to: 'AED', toBucket: 'reward', toAmount: +neg.toFixed(2), toRate: 1, note: L('🎉 تصفير سلفة الفلوس الحرّة (البداية من 0)', '🎉 Free money loan reset (starting from 0)') });
+    S.solfaZero = today(); save();
+  } catch (e) { console.warn('solfa reset', e); }
+}
 render();
 if (HOSTED && FILE.missing) $('#saveInfo').textContent = L('☁️ لسه مفيش بيانات على الموقع', '☁️ No data on the site yet'); // أول مرة على الموقع: ما نحفظش بيانات فاضية، استنى الاستيراد أو أول معاملة
 else if (FILE.missing || !FILE.ok || FILE.resume) pushFile(); else setSaveInfo(true);
