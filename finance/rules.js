@@ -56,10 +56,23 @@ export function essFor(s, rate, ym) {
 /** أساسيات دورة ym بعد حساب أول دورة بالأيام: كل بند بالأيام اللي فاضلة، إلا البنود اللي
  *  اتعلّم عليها full1 (بتتدفع كاملة حتى لو بدأت في نص الدورة، زي إيجار مدفوع للشهر كله) — طلب صاحب الحساب، 2026-11-20 */
 export function essCycle(s, rate, ym) {
-  const f = cycleInfo(s, ym).f, all = essFor(s, rate, ym).total, k = cycleBounds(s, ym).k;
-  if (f >= 1) return all * k;
+  const f = cycleInfo(s, ym).f, all = essFor(s, rate, ym).total, b = cycleBounds(s, ym), k = b.k;
+  // أيام اتدفعت مقدّم جوه الدورة (الإيجار مدفوع لحد 4/12 والدورة بدأت 2/12): البند ده ما بيتحسبش فيها
+  const paid = s.essentials.reduce((a, e) => a + (prepaid(e, ym) ? 0 : itemFor(s, e, ym) * rate(curOf(e)) * paidDays(s, e, ym) / b.normal), 0);
+  if (f >= 1) return Math.max(0, all * k - paid);
   const full = essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total;
-  return (full + (all - full) * f) * k;
+  return Math.max(0, (full + (all - full) * f) * k - paid);
+}
+/** كام يوم من دورة ym البند ده مدفوع فيه مقدّم (طلب صاحب الحساب، 2026-12-02: "دافع الإيجار لحد 4/12، يبقى محتاجه من 5"):
+ *  paidTo = آخر دورة اتدفعت، يعني لحد اليوم اللي قبل يوم القبض اللي بعدها (4/12). لو الدورة بدأت قبل كده (المرتب جه بدري)،
+ *  الأيام اللي في الأول دي مش عليه. */
+export function paidDays(s, e, ym) {
+  if ((!e.paidTo && !e.paidUntil) || prepaid(e, ym)) return 0;
+  const pd = paydayOf(s);
+  // e.paidUntil = يوم بالظبط اختاره صاحب الحساب للبند ده (2026-12-02: "تاريخ لكل بند")؛ غير كده آخر يوم في شهر paidTo
+  const free = e.paidUntil ? new Date(new Date(e.paidUntil + 'T00:00:00').getTime() + 864e5) : (([y, m]) => new Date(y, m, pd))(e.paidTo.split('-').map(Number)); // أول يوم مش مدفوع
+  const b = cycleBounds(s, ym);
+  return Math.max(0, Math.min(b.days, Math.round((free - b.start) / 864e5)));
 }
 /** مبلغ بند واحد في دورة ym (بعملته)، بعد حساب أيام كل مكان */
 export function itemFor(s, e, ym) {

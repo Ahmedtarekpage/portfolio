@@ -1,5 +1,5 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
-import { sinceOf, cycleInfo, cycleBounds, EARLY_DAYS, NEXT_DAYS,
+import { sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
@@ -234,6 +234,8 @@ async function openEss(id) {
     defaultCur: cardView() !== 'ALL' ? cardView() : here(),
     places, placeName: x => PLACE_N[x] || CUR[x].n,
     preview: it => { const month = itemFor(S, it, ym); return { month, perDay: month / days }; },
+    // paid up to an exact day → the last month it covers in full; the days after that come from paidDays (2026-12-02)
+    paidToOf: d => { const pd = paydayOf(S), n = new Date(new Date(d + 'T12:00:00').getTime() + 864e5); let y = n.getFullYear(), m = n.getMonth() + 1; if (n.getDate() < pd) m--; m--; while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; },
     countryTotal: (cur, ex) => others(cur, ex).reduce((a, e) => a + itemFor(S, e, ym), 0),
     toAED: (v, cur) => v * rate(cur),
     // إنت شخص واحد: الـ50% على كل دخلك وكل أساسياتك (البلدين)، بعملة البند
@@ -256,7 +258,7 @@ async function openEss(id) {
     S.essentials = S.essentials.filter(x => x.id !== id); save(); render(); sfx.del();
     return toast(L(`🧹 اتمسح "${esc(item.name)}"`, `🧹 Deleted "${esc(item.name)}"`), undo);
   }
-  if (item) { for (const k of ['where', 'whereMode', 'tag', 'paidTo']) delete item[k]; Object.assign(item, r.item, { id: item.id }); }
+  if (item) { for (const k of ['where', 'whereMode', 'tag', 'paidTo', 'paidUntil']) delete item[k]; Object.assign(item, r.item, { id: item.id }); }
   else S.essentials.push({ ...r.item, id: uid() });
   save(); render(); sfx.ok(); party(['🍞', '✅', '✨']);
   toast(item ? L('💾 اتحفظ التعديل', '💾 Changes saved') : L(`✅ "${esc(r.item.name)}" اتضاف للأساسيات`, `✅ "${esc(r.item.name)}" added to essentials`), undo);
@@ -867,7 +869,7 @@ function cardEssentials(c) {
       <button type="button" class="ess-open" data-eedit="${e.id}" aria-label="${L('عدّل', 'Edit')} ${esc(e.name)}">
         <span class="eico">${e.icon || '🧾'}</span>
         <span class="grow"><b class="en">${esc(e.name)}</b>
-          <span class="etags"><span class="etag">${CUR[cu].f} ${PLACE_N[cu] || CUR[cu].n}</span><span class="etag">${MODE_T(e)}</span>${e.paidTo && e.paidTo >= ymE ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${monthName(new Date(+e.paidTo.slice(0, 4), +e.paidTo.slice(5, 7) - 1, 1))}</span>` : ''}</span>
+          <span class="etags"><span class="etag">${CUR[cu].f} ${PLACE_N[cu] || CUR[cu].n}</span><span class="etag">${MODE_T(e)}</span>${e.paidUntil ? (e.paidUntil >= today() ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${new Date(e.paidUntil + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'short' })}</span>` : '') : e.paidTo && e.paidTo >= ymE ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${monthName(new Date(+e.paidTo.slice(0, 4), +e.paidTo.slice(5, 7) - 1, 1))}</span>` : ''}</span>
           ${bar(sp / (bud || 1), sp > bud + 0.5 ? '#f87171' : B.essentials.c)}
           <small>${L(`اتصرف ${fmt(sp)} من ${fmt(bud, V.mode === 'day' ? 2 : 0)}`, `Spent ${fmt(sp)} of ${fmt(bud, V.mode === 'day' ? 2 : 0)}`)}${sp > bud + 0.5 ? ` · <b style="color:#f87171">${L(`زيادة ${fmt(sp - bud)}`, `${fmt(sp - bud)} over`)}</b>` : ''}</small></span>
         <span class="eamt"><b dir="ltr">${fmt(month)}</b><small><span dir="ltr">${CUR[cu].s}</span> · ${L('الشهر ده', 'this month')}</small>${e.where && !(e.paidTo && e.paidTo >= ymE) && Math.abs(nowAmt - month) > 0.5 ? `<small>${L('دلوقتي', 'now')} ${fmt(nowAmt)}/${L('شهر', 'mo')}</small>` : ''}</span>
@@ -2431,7 +2433,7 @@ function dailyPlan(c, raw = false) {
   if (!S.dailyInit) { S.dailyInit = true; for (const e of S.essentials) if (/أكل|اكل|food|grocer|مواصلات|transport|معيشة|living|خروج|entertain|بقالة|سوبر/i.test(e.name)) e.daily = true; }
   const kc = cycleBounds(S, c.ym).k; // دورة أطول/أقصر من شهر عادي (المرتب جه بدري): كل بند بعدد أيامها
   const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => { // 🙈 متشال لحد آخر الدورة من "رتّب فلوسي"
-    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * (part && !e.full1 ? cyc.f : 1) * kc, spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
+    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * (part && !e.full1 ? cyc.f : 1) * Math.max(0, kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
     return { id: e.id, icon: e.icon || '🧾', name: e.name, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily };
   }).filter(r => r.amt > 0.005);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
@@ -3312,12 +3314,13 @@ async function flowIncome(kind, preset, opt = {}) {
       f0 = cycleInfo(S, ym).f; CB = cycleBounds(S, ym); NB = cycleBounds(S, nx);
       // 🇦🇪/🇪🇬 كل بند بعملته وبلده، وليه بالمبلغ ده (طلب صاحب الحساب، 2026-12-02: "أشوف كل حاجة في البوب أب")
       const sit = sitOn(S, tx.date), FLAG = { AED: '🇦🇪', EGP: '🇪🇬', SAR: '🇸🇦', USD: '🇺🇸', EUR: '🇪🇺' }, PL = { AED: L('الإمارات', 'UAE'), EGP: L('مصر', 'Egypt') };
-      const paidEnd = e => { const b = cycleBounds(S, e.paidTo), d = new Date(b.end.getTime() - 864e5); return d.toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'long' }); };
+      const paidEnd = e => { const [py, pm] = (e.paidTo || '').split('-').map(Number), d = e.paidUntil ? new Date(e.paidUntil + 'T12:00:00') : new Date(py, pm, paydayOf(S) - 1); return d.toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'long' }); };
       const whyOf = (e, p) => prepaid(e, p) ? L(`مدفوع مقدّم لحد ${paidEnd(e)}`, `prepaid until ${paidEnd(e)}`)
         : e.where ? (e.whereMode === 'both' ? L(`حسب مكانكم: إنت في ${PL[sit.me] || sit.me} ومراتك في ${PL[sit.wife] || sit.wife}`, `by where you are: you in ${PL[sit.me] || sit.me}, your wife in ${PL[sit.wife] || sit.wife}`) : L(`حسب مكانك: ${PL[sit.me] || sit.me}`, `by where you are: ${PL[sit.me] || sit.me}`)) : L('ثابت كل شهر', 'fixed every month');
-      items = S.essentials.map(e => { const c = cOf(e), nowNat = itemFor(S, e, ym), nextNat = itemFor(S, e, nx);
-        return { icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * (e.full1 ? 1 : f0) * CB.k, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
-          cur: c, sym: CUR[c]?.s || c, flag: FLAG[c] || '🌍', nowNat, nextNat, why: whyOf(e, ym), whyNext: whyOf(e, nx) }; });
+      items = S.essentials.map(e => { const c = cOf(e), nowNat = itemFor(S, e, ym), nextNat = itemFor(S, e, nx), pdy = paidDays(S, e, ym), why0 = whyOf(e, ym);
+        return { icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * (e.full1 ? 1 : f0) * Math.max(0, CB.k - pdy / CB.normal), days: CB.days - pdy, paidDays: pdy, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
+          cur: c, sym: CUR[c]?.s || c, flag: FLAG[c] || '🌍', nowNat, nextNat, whyNext: whyOf(e, nx),
+        why: pdy > 0 ? `${why0} · ${L(`مدفوع لحد ${paidEnd(e)}، فبيتحسب من بعدها: ${CB.days - pdy} يوم بس`, `paid until ${paidEnd(e)}, so it counts from the day after: only ${CB.days - pdy} days`)}` : why0 }; });
       held = [];
       if (m0?.carry > 0.5) held.push({ label: L('↩️ اترحّل من الدورة اللي فاتت', '↩️ Carried over from last cycle'), aed: m0.carry });
       for (const t of S.tx) {

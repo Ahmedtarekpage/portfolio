@@ -26,7 +26,7 @@ export function essWizard(item, deps) {
   const st = {
     name: item?.name || '', icon: item?.icon || '', cur: item?.cur || deps.defaultCur || 'AED',
     mode: item?.where ? (item.whereMode === 'both' ? 'both' : 'me') : 'fixed',
-    amount: item ? +item.amount || 0 : null, where: { ...(item?.where || {}) }, tag: item?.tag || '', paidTo: item?.paidTo || '',
+    amount: item ? +item.amount || 0 : null, where: { ...(item?.where || {}) }, tag: item?.tag || '', paidTo: item?.paidTo || '', paidUntil: item?.paidUntil || '',
   };
   // مواقف مستحيلة (زي "إنت في مصر ومراتك في الإمارات"): متشالة لكل البنود، وتقدر ترجّعها
   let noSit = [...(deps.noSit?.() || [])];
@@ -37,7 +37,8 @@ export function essWizard(item, deps) {
   const build = () => {
     const out = { id: item?.id, icon: st.icon || guessIcon(st.name), name: st.name.trim(), cur: st.cur, amount: +st.amount || 0 };
     if (st.tag) out.tag = st.tag;
-    if (st.paidTo) out.paidTo = st.paidTo;
+    if (st.paidUntil) { out.paidUntil = st.paidUntil; const p = deps.paidToOf?.(st.paidUntil); if (p) out.paidTo = p; } // يوم بالظبط: الشهر بيتحسب منه
+    else if (st.paidTo) out.paidTo = st.paidTo;
     if (st.mode === 'me') { out.where = Object.fromEntries(P.map(x => [x, +(st.where[x] ?? st.amount ?? 0)])); out.amount = out.where[st.cur] ?? Math.max(...Object.values(out.where)); }
     if (st.mode === 'both') {
       out.whereMode = 'both';
@@ -112,9 +113,12 @@ export function essWizard(item, deps) {
     { // 5) مدفوع مقدّم؟
       q: () => L('دفعته مقدّم لحد شهر معيّن؟', 'Did you prepay it up to a certain month?'),
       help: () => L('زي إيجار دافعه لحد ديسمبر: الشهور دي بيتحسب فيها 0، وبعدها يرجع لمبلغه.', 'Like rent paid up to December: those months count 0, then it goes back to its amount.'),
-      body: () => `<div class="wiz-chips">${[{ ym: '', label: L('❌ لأ، بدفعه كل شهر', '❌ No, I pay it monthly') }, ...deps.cycles].map(c => `<button type="button" class="wiz-chip ${st.paidTo === c.ym ? 'on' : ''}" data-paid="${c.ym}">${c.ym ? `✅ ${L('لحد', 'Up to')} ${c.label}` : c.label}</button>`).join('')}</div>`,
+      body: () => `<div class="wiz-chips">${[{ ym: '', label: L('❌ لأ، بدفعه كل شهر', '❌ No, I pay it monthly') }, ...deps.cycles].map(c => `<button type="button" class="wiz-chip ${!st.paidUntil && st.paidTo === c.ym ? 'on' : ''}" data-paid="${c.ym}">${c.ym ? `✅ ${L('لحد', 'Up to')} ${c.label}` : c.label}</button>`).join('')}</div>
+        <label class="wiz-paiddate ${st.paidUntil ? 'on' : ''}"><span>📅 ${L('أو مدفوع لحد يوم بالظبط', 'Or paid up to an exact day')}</span><input type="date" data-paiduntil value="${st.paidUntil || ''}"></label>`,
       ok: () => true,
       fb: () => {
+        if (st.paidUntil) { const d = new Date(st.paidUntil + 'T12:00:00'), nd = new Date(d.getTime() + 864e5), t = x => x.toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'long' });
+          return `✅ ${L(`مدفوع لحد ${t(d)}: بيتحسب 0 لحد اليوم ده، ومن ${t(nd)} يرجع لمبلغه بعدد الأيام.`, `Paid up to ${t(d)}: it counts 0 until then, and from ${t(nd)} it goes back to its amount by the days.`)}`; }
         if (!st.paidTo) return L('تمام، بيتحسب كل شهر.', 'Okay, it counts every month.');
         const now = deps.preview({ ...build(), paidTo: '' }).month, n = deps.cycles.findIndex(c => c.ym === st.paidTo) + 1;
         return `✅ ${L(`مدفوع لحد ${deps.cycles.find(c => c.ym === st.paidTo)?.label}: ${n === 1 ? 'شهر' : n === 2 ? 'شهرين' : `${n} شهور`} بيتحسب فيهم 0، يعني بتوفّر ${money(now)} من أساسيات الشهر ده. بعدها يرجع ${money(now)} في الشهر.`, `Paid up to ${deps.cycles.find(c => c.ym === st.paidTo)?.label}: ${n} month(s) count 0, so you save ${money(now)} from this month's essentials. After that it goes back to ${money(now)} a month.`)}`;
@@ -127,7 +131,7 @@ export function essWizard(item, deps) {
         const it = build(), pv = deps.preview(it);
         const amts = st.mode === 'fixed' ? `<li><span>${L('كل شهر', 'Every month')}</span>${money(it.amount)}</li>`
           : Object.entries(it.where).map(([k, v]) => `<li><span>${st.mode === 'me' ? `${CUR[k].f} ${placeName(k)}` : sitName(k)}</span>${money(v)}</li>`).join('');
-        return `<div class="wiz-sum"><div class="wiz-sum-head"><span class="big">${it.icon}</span><div><b>${esc(it.name)}</b><small>${it.paidTo ? `✅ ${L('مدفوع لحد', 'Paid up to')} ${deps.cycles.find(c => c.ym === it.paidTo)?.label || it.paidTo} · ` : ''}${CUR[it.cur].f} ${placeName(it.cur)} · ${{ fixed: L('📌 ثابت', '📌 Fixed'), me: L('📍 حسب إنت فين', '📍 By where you are'), both: L('👫 حسب إنت ومراتك فين', '👫 By where you and your wife are') }[st.mode]}</small></div></div>
+        return `<div class="wiz-sum"><div class="wiz-sum-head"><span class="big">${it.icon}</span><div><b>${esc(it.name)}</b><small>${it.paidUntil ? `✅ ${L('مدفوع لحد', 'Paid up to')} ${new Date(it.paidUntil + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'long' })} · ` : it.paidTo ? `✅ ${L('مدفوع لحد', 'Paid up to')} ${deps.cycles.find(c => c.ym === it.paidTo)?.label || it.paidTo} · ` : ''}${CUR[it.cur].f} ${placeName(it.cur)} · ${{ fixed: L('📌 ثابت', '📌 Fixed'), me: L('📍 حسب إنت فين', '📍 By where you are'), both: L('👫 حسب إنت ومراتك فين', '👫 By where you and your wife are') }[st.mode]}</small></div></div>
           <ul class="alloc">${amts}</ul>
           <p class="wiz-note">${L(`الشهر ده: ${money(pv.month)} · حوالي ${money(pv.perDay)} في اليوم`, `This month: ${money(pv.month)} · about ${money(pv.perDay)} a day`)}</p>
           ${editing ? `<button type="button" class="wiz-del" data-wdel>🗑️ ${L('امسح البند ده', 'Delete this item')}</button>` : ''}</div>`;
@@ -172,6 +176,7 @@ export function essWizard(item, deps) {
       if (t.dataset.k === 'name') { st.name = t.value; if (!item?.icon || !st.icon) { const g = guessIcon(st.name); o.querySelectorAll('.wiz-ico').forEach(b => b.classList.toggle('on', b.dataset.ico === (st.icon || g))); } }
       else if (t.dataset.k === 'amount') st.amount = t.value === '' ? null : parseNum(t.value);
       else if (t.dataset.w) { const v = parseNum(t.value); if (t.value === '' || !isFinite(v)) delete st.where[t.dataset.w]; else st.where[t.dataset.w] = v; }
+      else if ('paiduntil' in t.dataset) { st.paidUntil = /^\d{4}-\d{2}-\d{2}$/.test(t.value) ? t.value : ''; if (st.paidUntil) st.paidTo = deps.paidToOf?.(st.paidUntil) || ''; o.querySelectorAll('[data-paid]').forEach(x => x.classList.toggle('on', !st.paidUntil && x.dataset.paid === st.paidTo)); t.closest('.wiz-paiddate')?.classList.toggle('on', !!st.paidUntil); }
       refreshFb();
     });
     o.addEventListener('click', e => {
@@ -187,7 +192,7 @@ export function essWizard(item, deps) {
       if (d.name) { st.name = d.name; st.icon = ''; return draw(0); }
       if (d.nosit) { noSit = [...new Set([...noSit, d.nosit])]; delete st.where[d.nosit]; deps.setNoSit?.(noSit); return draw(0); }
       if (d.sitback) { noSit = noSit.filter(k => k !== d.sitback); deps.setNoSit?.(noSit); return draw(0); }
-      if ('paid' in d) { st.paidTo = d.paid; o.querySelectorAll('[data-paid]').forEach(x => x.classList.toggle('on', x === b)); return refreshFb(); }
+      if ('paid' in d) { st.paidTo = d.paid; st.paidUntil = ''; const pi = o.querySelector('[data-paiduntil]'); if (pi) pi.value = ''; o.querySelectorAll('[data-paid]').forEach(x => x.classList.toggle('on', x === b)); return refreshFb(); }
       if (d.ico) { st.icon = d.ico; o.querySelectorAll('.wiz-ico').forEach(x => x.classList.toggle('on', x === b)); return; }
       if (d.cur) st.cur = d.cur;
       else if (d.mode) st.mode = d.mode;

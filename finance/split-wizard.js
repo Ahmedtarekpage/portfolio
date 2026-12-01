@@ -149,7 +149,7 @@ export function splitWizard(deps) {
       tm += list.reduce((a, x) => a + mAed(x), 0); td += list.reduce((a, x) => a + dAed(x), 0);
       return `<tr class="grp"><td>${PL[c] || (list[0].flag || '') + ' ' + c}</td><td dir="ltr">${fmt(subM, 0)} ${sy}</td><td dir="ltr">${fmt(subD, 0)} ${sy}${c !== 'AED' ? `<br><small>≈ ${n(list.reduce((a, x) => a + dAed(x), 0))}</small>` : ''}</td></tr>` +
         list.map(x => `<tr class="${mAed(x) > 0.005 ? '' : 'zero'}"><td>${x.icon || '•'} ${esc(x.name)}<br><small class="mu">${esc(why(x) || '')}</small></td><td dir="ltr">${fmt(nat(x), 0)} ${sy}</td>` +
-          `<td dir="ltr">${mAed(x) > 0.005 ? `<b>${fmt(dNat(x), 0)} ${sy}</b><br><small class="mu">${fmt(nat(x), 0)} ÷ ${md} × ${dd}</small>${c !== 'AED' ? `<br><small>≈ ${n(dAed(x))}</small>` : ''}` : '0'}</td></tr>`).join('');
+          `<td dir="ltr">${mAed(x) > 0.005 ? `<b>${fmt(dNat(x), 0)} ${sy}</b><br><small class="mu">${fmt(nat(x), 0)} ÷ ${md} × ${key === 'now' && x.days != null && r.f >= 1 ? x.days : dd}</small>${c !== 'AED' ? `<br><small>≈ ${n(dAed(x))}</small>` : ''}` : '0'}</td></tr>`).join('');
     }).join('');
     return `<table class="sw-t sw-items">${cols}${body}<tr class="ft"><td>${L('المجموع بالدرهم', 'Total in AED')}</td><td dir="ltr">${n(tm)}</td><td dir="ltr">${n(td)}</td></tr></table>`;
   };
