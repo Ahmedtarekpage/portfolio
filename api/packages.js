@@ -2,6 +2,7 @@
 //   POST   /api/packages       -> { client_id, hours, amount_paid?, currency?, purchased_at, months? | expires_at?, note?,
 //                                   proof_base64?, proof_name?, proof_type? }   (payment screenshot / PDF, max 3 MB)
 //                                 expiry defaults to purchase date + 1 month
+//   PATCH  /api/packages?id=N  -> any of hours, amount_paid, currency, purchased_at, expires_at, note (owner, 2026-12-02: edit a purchase)
 //   DELETE /api/packages?id=N
 import { db } from "./_lib/db.js";
 import { withErrors, json, requireAuth } from "./_lib/util.js";
@@ -54,6 +55,33 @@ export default withErrors(async (req, res) => {
               ${proof ? proof.hex : null}::bytea, ${proof ? proof.name : null}, ${proof ? proof.type : null})
       RETURNING id, client_id, hours, amount_paid, currency, purchased_at, expires_at, note, (proof IS NOT NULL) AS has_proof`;
     return json(res, 201, { package: pkg });
+  }
+
+  if (req.method === "PATCH") {
+    const id = Number(req.query.id);
+    if (!id) return json(res, 400, { error: "id is required" });
+    const b = req.body || {};
+    const [old] = await sql`SELECT * FROM hour_packages WHERE id = ${id}`;
+    if (!old) return json(res, 404, { error: "Purchase not found" });
+    const isD = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+    const hours = b.hours != null ? Number(b.hours) : Number(old.hours);
+    if (!(hours > 0)) return json(res, 400, { error: "hours must be a positive number" });
+    const bought = b.purchased_at != null ? String(b.purchased_at).slice(0, 10) : null;
+    const expires = b.expires_at != null ? String(b.expires_at).slice(0, 10) : null;
+    if (bought != null && !isD(bought)) return json(res, 400, { error: "Pick the date it was bought." });
+    if (expires != null && !isD(expires)) return json(res, 400, { error: "Pick the date it expires." });
+    const amount = "amount_paid" in b ? (b.amount_paid === "" || b.amount_paid == null ? null : Number(b.amount_paid)) : old.amount_paid;
+    const currency = "currency" in b ? (String(b.currency || "").trim().slice(0, 8) || null) : old.currency;
+    const note = "note" in b ? (String(b.note || "").trim().slice(0, 500) || null) : old.note;
+    const [pkg] = await sql`UPDATE hour_packages SET hours = ${hours}, amount_paid = ${amount}, currency = ${currency}, note = ${note},
+        purchased_at = COALESCE(${bought}::date, purchased_at), expires_at = COALESCE(${expires}::date, expires_at)
+      WHERE id = ${id}
+      RETURNING id, client_id, hours, amount_paid, currency, purchased_at, expires_at, note, (proof IS NOT NULL) AS has_proof`;
+    if (pkg.expires_at < pkg.purchased_at) {
+      await sql`UPDATE hour_packages SET expires_at = ${old.expires_at}, purchased_at = ${old.purchased_at} WHERE id = ${id}`;
+      return json(res, 400, { error: "It can't expire before the day it was bought." });
+    }
+    return json(res, 200, { package: pkg });
   }
 
   if (req.method === "DELETE") {

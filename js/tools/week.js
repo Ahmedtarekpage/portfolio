@@ -1232,7 +1232,13 @@
     if (tday && todayKey() < PLAN_START) {
       var startD = new Date(PLAN_START + "T12:00:00");
       // a day with no plan: a small sleeping moon, and the way to the first day
-      host.innerHTML = headToday + '<div class="plan-wait"><div class="nop" aria-hidden="true"><i class="nop__star nop__star--1">✦</i><i class="nop__star nop__star--2">✦</i><i class="nop__star nop__star--3">✧</i>' +
+      // no plan yet, but client meetings and accepted Google events still happen that day (owner, 2026-12-02)
+      var waitMeet = meetings(sel).filter(function (p) { return p.kind === "meet"; }).sort(function (x, y) { return x.from - y.from; });
+      var meetList = waitMeet.length ? '<div class="plan-meets"><b>' + esc(T("Still on this day", "عندك برضه اليوم ده")) + "</b>" + waitMeet.map(function (p) {
+        return '<div class="plan-meets__row"><span class="plan-meets__t" dir="ltr">' + esc(ap(p.from)) + "</span><span><b>" + esc(T(p.en, p.ar)) + "</b><small>" + esc(T(p.sub[0], p.sub[1])) + "</small></span>" +
+          (p.link ? '<a class="btn btn--primary btn--sm" href="' + esc(p.link) + '" target="_blank" rel="noopener">' + esc(T("Join", "ادخل")) + "</a>" : "") + "</div>";
+      }).join("") + "</div>" : "";
+      host.innerHTML = headToday + meetList + '<div class="plan-wait"><div class="nop" aria-hidden="true"><i class="nop__star nop__star--1">✦</i><i class="nop__star nop__star--2">✦</i><i class="nop__star nop__star--3">✧</i>' +
         '<div class="nop__moon"><span class="nop__eye nop__eye--l"></span><span class="nop__eye nop__eye--r"></span><span class="nop__mouth"></span><span class="nop__cheek nop__cheek--l"></span><span class="nop__cheek nop__cheek--r"></span></div>' +
         '<b class="nop__z nop__z--1">z</b><b class="nop__z nop__z--2">z</b><b class="nop__z nop__z--3">Z</b><div class="nop__cloud"></div></div>' +
         "<b>" + esc(viewOff === 0 ? T("No plans today", "مفيش خطة النهارده") : T("No plans this day", "مفيش خطة اليوم ده")) + "</b><span>" +

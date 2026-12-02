@@ -1105,3 +1105,11 @@ html:not([data-theme="light"]) .wcards__menu { background: #17223f; color: #F4ED
 .pcrop__zoom input { flex: 1; accent-color: #FF6B5B; }
 .pcrop__zoom input:disabled { opacity: 0.35; }
 .pcrop__acts { display: flex; gap: 10px; } .pcrop__acts .btn { flex: 1; justify-content: center; }
+/* client meetings on a day before the plan starts */
+.plan-meets { display: grid; gap: 8px; margin: 14px 0 0; padding: 14px; border-radius: 16px; background: rgba(232, 106, 146, .1); border: 1px solid rgba(232, 106, 146, .35); }
+.plan-meets > b { font: 800 .95rem var(--font-ui); }
+.plan-meets__row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .55); }
+html:not([data-theme="light"]) .plan-meets__row { background: rgba(255, 255, 255, .06); }
+.plan-meets__t { font: 800 .95rem var(--font-ui); font-variant-numeric: tabular-nums; min-width: 74px; }
+.plan-meets__row > span:nth-child(2) { display: grid; flex: 1; min-width: 0; }
+.plan-meets__row small { opacity: .7; font-size: .8rem; }

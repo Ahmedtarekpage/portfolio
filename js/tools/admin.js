@@ -631,6 +631,42 @@
     };
   }
 
+  /* ✎ edit a purchase (owner, 2026-12-02): hours, what was paid, the day it was bought, the day it expires */
+  function editPackage(p) {
+    var dlg = document.getElementById("pkgDialog");
+    if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "pkgDialog"; dlg.className = "dialog pkgdlg"; document.body.appendChild(dlg); }
+    var d10 = function (v) { return String(v || "").slice(0, 10); };
+    var addM = function (iso, n) { var d = new Date(iso + "T12:00:00"); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 10); };
+    dlg.innerHTML =
+      '<form method="dialog" class="form pkgdlg__f"><h2>✎ ' + esc(T("Edit purchase", "عدّل الشراء")) + "</h2>" +
+      '<div class="pkgdlg__grid">' +
+      '<label><span>' + esc(T("Hours", "الساعات")) + '</span><input name="hours" type="number" min="0.25" step="0.25" required value="' + esc(Number(p.hours)) + '" /></label>' +
+      '<label><span>' + esc(T("Paid", "المدفوع")) + '</span><input name="amount_paid" type="number" min="0" step="any" value="' + esc(p.amount_paid == null ? "" : Number(p.amount_paid)) + '" /></label>' +
+      '<label><span>' + esc(T("Currency", "العملة")) + '</span><input name="currency" maxlength="8" value="' + esc(p.currency || "") + '" /></label>' +
+      '<label><span>' + esc(T("Bought", "اتشترى")) + '</span><input name="purchased_at" type="date" required value="' + esc(d10(p.purchased_at)) + '" /></label>' +
+      '<label><span>' + esc(T("Expires", "ينتهي")) + '</span><input name="expires_at" type="date" required value="' + esc(d10(p.expires_at)) + '" /></label>' +
+      '<label class="span2"><span>' + esc(T("Note", "ملاحظة")) + '</span><input name="note" maxlength="500" value="' + esc(p.note || "") + '" /></label></div>' +
+      '<div class="pkgdlg__quick"><span class="muted">' + esc(T("Expires after:", "ينتهي بعد:")) + "</span>" + [1, 2, 3, 6].map(function (n) {
+        return '<button type="button" class="chip" data-pkm="' + n + '">' + esc(T(n + " month" + (n > 1 ? "s" : ""), n === 1 ? "شهر" : n === 2 ? "شهرين" : n + " شهور")) + "</button>"; }).join("") + "</div>" +
+      '<div class="dialog__actions"><button type="button" class="btn btn--ghost" value="cancel">' + esc(T("Cancel", "إلغاء")) + '</button><button type="submit" class="btn btn--primary" value="save">' + esc(T("Save ✓", "احفظ ✓")) + "</button></div></form>";
+    var f = dlg.querySelector("form");
+    dlg.onclick = function (ev) {
+      var q = ev.target.closest("[data-pkm]");
+      if (q) f.elements.expires_at.value = addM(f.elements.purchased_at.value, Number(q.getAttribute("data-pkm")));
+      if (ev.target.closest('[value="cancel"]') || ev.target === dlg) dlg.close();
+    };
+    f.onsubmit = function (ev) {
+      ev.preventDefault();
+      var btn = f.querySelector('[type="submit"]'), e = f.elements;
+      busy(btn, true);
+      api("/api/packages?id=" + p.id, { method: "PATCH", body: { hours: e.hours.value, amount_paid: e.amount_paid.value, currency: e.currency.value, purchased_at: e.purchased_at.value, expires_at: e.expires_at.value, note: e.note.value } })
+        .then(function () { dlg.close(); toast(T("Purchase updated ✓", "الشراء اتعدّل ✓")); return openClient(state.clientId, true); })
+        .catch(function (err) { toast(err.message, true); busy(btn, false); });
+    };
+    dlg.showModal();
+  }
+
+
   function renderClient(data) {
     var c = data.client, t = data.totals;
     $("#btnRevokeShare").hidden = !c.share_token;
@@ -697,8 +733,10 @@
         '<td class="num" data-label="' + T("Hours", "الساعات") + '"><strong>' + fmtH(p.hours) + "</strong></td>" +
         '<td class="num muted" data-label="' + T("Paid", "المدفوع") + '">' + paid + "</td>" +
         '<td class="muted" data-label="' + T("Expires", "ينتهي") + '">' + fmtDate(p.expires_at) + (expired ? ' <span class="badge badge--warn">' + T("expired", "منتهي") + '</span>' : "") + "</td>" +
-        '<td class="row-act"><button class="iconbtn" title="' + T("Delete purchase", "مسح الشراء") + '" aria-label="' + T("Delete purchase", "مسح الشراء") + '">✕</button></td>';
-      tr.querySelector(".iconbtn").addEventListener("click", function () {
+        '<td class="row-act"><button class="iconbtn iconbtn--edit" title="' + T("Edit purchase", "عدّل الشراء") + '" aria-label="' + T("Edit purchase", "عدّل الشراء") + '">✎</button>' +
+        '<button class="iconbtn iconbtn--del" title="' + T("Delete purchase", "مسح الشراء") + '" aria-label="' + T("Delete purchase", "مسح الشراء") + '">✕</button></td>';
+      tr.querySelector(".iconbtn--edit").addEventListener("click", function () { editPackage(p); });
+      tr.querySelector(".iconbtn--del").addEventListener("click", function () {
         if (!confirm(T("Delete this " + fmtH(p.hours) + " purchase? This changes the balance history.", "تمسح الشراء ده (" + fmtH(p.hours) + ")؟ ده هيغيّر سجل الرصيد."))) return;
         api("/api/packages?id=" + p.id, { method: "DELETE" })
           .then(function () { return openClient(state.clientId); })
@@ -784,9 +822,46 @@
 
   /* ---------------- meetings: what is scheduled, as opposed to what happened ---------------- */
 
+  /* 📅 every client meeting in Google Calendar (owner, 2026-12-02). They go into the "My day" calendar the
+     Time page made; after any change here the whole list is put in step (only what changed is sent). */
+  var gsync = (function () {
+    var btn = $("#btnGsync"), st = null, timer = null, running = false;
+    function label(txt, cls) { btn.hidden = false; btn.textContent = txt; btn.className = "btn btn--ghost btn--sm gsync" + (cls ? " gsync--" + cls : ""); }
+    function check() {
+      return fetch("/api/ideas?gcal=status", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (d) {
+        st = d;
+        if (!d.configured) { btn.hidden = true; return; }
+        if (!d.connected) label("📅 " + T("Connect Google Calendar", "اربط Google Calendar"), "off");
+        else label("📅 " + T("Google: on", "Google: شغّال"), "on");
+      }).catch(function () { btn.hidden = true; });
+    }
+    function run(loud) {
+      if (!st || !st.connected || running) return Promise.resolve();
+      running = true; label("📅 " + T("Syncing…", "بيزامن…"), "busy");
+      return fetch("/api/ideas?gcal=meetings", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tz: myZone() }) })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || "Sync failed"); return d; }); })
+        .then(function (d) {
+          label("📅 " + T("Google ✓ " + d.total, "Google ✓ " + d.total), "on");
+          btn.title = T(d.total + " meetings in Google Calendar · " + d.made + " added, " + d.changed + " changed, " + d.removed + " removed", d.total + " اجتماع في Google Calendar · " + d.made + " اتضاف، " + d.changed + " اتعدّل، " + d.removed + " اتشال");
+          if (loud) toast(T("Google Calendar synced ✓ " + d.made + " added · " + d.changed + " changed · " + d.removed + " removed", "اتزامن مع Google ✓ " + d.made + " اتضاف · " + d.changed + " اتعدّل · " + d.removed + " اتشال"));
+        })
+        .catch(function (e) { label("📅 " + T("Google: retry", "Google: حاول تاني"), "off"); if (loud) toast(e.message, true); })
+        .finally(function () { running = false; });
+    }
+    btn.addEventListener("click", function () {
+      if (st && st.connected) return run(true);
+      location.href = "/api/ideas?gcal=connect&tz=" + encodeURIComponent(myZone());
+    });
+    return {
+      soon: function () { clearTimeout(timer); timer = setTimeout(function () { (st ? Promise.resolve() : check()).then(function () { run(false); }); }, 1500); },
+      check: check,
+    };
+  })();
+
   function renderMeetings(animate) {
     var data = state.detail;
     if (!data) return;
+    gsync.soon();
     $("#meetingsUpcoming").classList.toggle("stagger", animate === true);
     var now = new Date();
     var all = data.meetings || [];
@@ -1808,7 +1883,7 @@
         date: e && e.date && daysLeft(e.date) > 0 ? e.date : "",
         days: e ? e.days.slice() : [], from: e ? e.from : "16:00", to: e ? e.to : "20:00",
         hours: e ? e.hours : (avail || 10), chunk: e ? e.chunk : 60, tz: (e && e.tz) || c.timezone || myZone(),
-        topic: "", saved: e, avail: avail,
+        topic: "", saved: e, avail: avail, start: "", replace: false,
       };
       open = false; plan = null; render();
     }
@@ -1820,8 +1895,13 @@
         : left === 0 ? '<span class="exam__badge exam__badge--hot">🔥 ' + esc(T("Exam today — good luck!", "الامتحان النهارده — بالتوفيق!")) + "</span>"
         : '<span class="exam__badge exam__badge--done">✅ ' + esc(T("Exam was " + nice(e.date), "الامتحان كان " + nice(e.date))) + "</span>";
       return '<div class="card__head"><h2>📝 ' + esc(T("Exam plan", "خطة الامتحان")) + "</h2>" + badge +
-        '<div class="card__tools"><button type="button" class="btn ' + (open ? "btn--ghost" : "btn--primary") + ' btn--sm" data-ex="toggle">' +
-        esc(open ? T("Close", "اقفل") : e ? T("📝 New exam plan", "📝 خطة امتحان جديدة") : T("📝 Plan for an exam", "📝 خطّط لامتحان")) + "</button></div></div>";
+        '<div class="card__tools">' +
+        (e && !open ? '<button type="button" class="btn btn--ghost btn--sm" data-ex="reset">↺ ' + esc(T("Reset plan", "امسح الخطة")) + "</button>" +
+          '<button type="button" class="btn btn--ghost btn--sm" data-ex="edit">✏️ ' + esc(T("Edit plan", "عدّل الخطة")) + "</button>" : "") +
+        '<button type="button" class="btn ' + (open ? "btn--ghost" : "btn--primary") + ' btn--sm" data-ex="toggle">' +
+        esc(open ? T("Close", "اقفل") : e ? T("📝 New exam plan", "📝 خطة امتحان جديدة") : T("📝 Plan for an exam", "📝 خطّط لامتحان")) + "</button></div></div>" +
+        (e && !open ? '<p class="muted exam__lead">' + esc(T(e.days.length + " days a week · " + ampm(e.from) + "–" + ampm(e.to) + " their time · " + fmtH(e.hours) + " in " + fmtH(e.chunk / 60) + " sessions" + (e.start ? " · from " + nice(e.start) : ""),
+          e.days.length + " أيام في الأسبوع · " + ampm(e.from) + "–" + ampm(e.to) + " بتوقيته · " + fmtH(e.hours) + " جلسات " + fmtH(e.chunk / 60) + (e.start ? " · من " + nice(e.start) : ""))) + "</p>" : "");
     }
 
     function render() {
@@ -1831,8 +1911,12 @@
       var quickD = [7, 14, 21, 30].map(function (n) { var d = new Date(); d.setDate(d.getDate() + n); return '<button type="button" class="chip" data-ex-date="' + ymd(d) + '" aria-pressed="' + (st.date === ymd(d)) + '">' + esc(T("in " + n + " days", "بعد " + n + " يوم")) + "</button>"; }).join("");
       var hq = [st.avail, 5, 10, 20].filter(function (v, i, a) { return v > 0 && a.indexOf(v) === i; });
       card.innerHTML = head() +
+        (st.replace ? '<p class="exam__replace">✏️ ' + esc(T("Editing the plan: the sessions still to come will be replaced by the new ones. Done sessions stay.", "بتعدّل الخطة: الجلسات الجاية هتتبدّل بالجديدة. اللي اتعمل خلاص هيفضل.")) + "</p>" : "") +
         '<div class="exam__form">' +
         '<div class="exam__row"><span class="exam__n">1</span><div class="exam__f"><b>🎯 ' + esc(T("Exam day", "يوم الامتحان")) + '</b><div class="exam__line"><input type="date" data-ex-in="date" value="' + esc(st.date) + '" min="' + ymd(new Date()) + '" />' + quickD + "</div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">↳</span><div class="exam__f"><b>🚀 ' + esc(T("Start studying from", "يبدأ المذاكرة من")) + '</b><div class="exam__line"><input type="date" data-ex-in="start" value="' + esc(st.start) + '" min="' + ymd(new Date()) + '"' + (st.date ? ' max="' + esc(st.date) + '"' : "") + " />" +
+          [[0, T("Today", "النهارده")], [1, T("Tomorrow", "بكرة")], [2, T("After tomorrow", "بعد بكرة")]].map(function (q) { var d = new Date(); d.setDate(d.getDate() + q[0]); var v = q[0] ? ymd(d) : ""; return '<button type="button" class="chip" data-ex-start="' + (v || "now") + '" aria-pressed="' + (st.start === v) + '">' + esc(q[1]) + "</button>"; }).join("") +
+          '<button type="button" class="chip" data-ex-start="pick" aria-pressed="false">📅 ' + esc(T("Other day…", "يوم تاني…")) + "</button></div></div></div>" +
         '<div class="exam__row"><span class="exam__n">2</span><div class="exam__f"><b>📅 ' + esc(T("Days " + name + " can study", "الأيام اللي " + name + " فاضي فيها")) + '</b><div class="daychips">' +
           DAYS.map(function (d) { return '<button type="button" class="chip" data-ex-day="' + d[0] + '" aria-pressed="' + (st.days.indexOf(d[0]) >= 0) + '">' + esc(T(d[1], d[2])) + "</button>"; }).join("") +
           '<button type="button" class="chip chip--soft" data-ex-all>' + esc(T("Every day", "كل يوم")) + "</button></div></div></div>" +
@@ -1854,9 +1938,9 @@
 
     function body(preview) {
       var s = state.settings || {};
-      return { client_id: state.clientId, timezone: st.tz, local: (st.date || ymd(new Date())) + "T" + st.from, duration_min: st.chunk,
+      return { client_id: state.clientId, timezone: st.tz, local: (st.start || st.date || ymd(new Date())) + "T" + st.from, duration_min: st.chunk,
         link: s.default_link || "", topic: st.topic, preview: !!preview,
-        exam: { date: st.date, days: st.days, from: st.from, to: st.to, hours: Number(st.hours), chunk: st.chunk } };
+        exam: { date: st.date, days: st.days, from: st.from, to: st.to, hours: Number(st.hours), chunk: st.chunk, start: st.start || "", replace: st.replace } };
     }
     function missing() {
       if (!st.date) return T("Pick the exam day.", "اختار يوم الامتحان.");
@@ -1901,7 +1985,7 @@
             }).join("") + "</div></li>";
         }).join("") + '<li class="exam__goal"><div class="exam__day"><b>🎯 ' + esc(nice(st.date)) + "</b><small>" + esc(T("Exam day", "يوم الامتحان")) + "</small></div></li></ol>" +
         '<div class="form__actions"><button type="button" class="btn btn--primary" data-ex="book">' +
-        esc(s.clashes ? T("Book " + occ.length + " anyway (" + s.clashes + " overlap)", "احجز الـ" + occ.length + " برضه (" + s.clashes + " متداخلين)") : T("Book " + occ.length + " sessions ✓", "احجز " + occ.length + " جلسة ✓")) +
+        esc((st.replace ? "✏️ " : "") + (s.clashes ? T("Book " + occ.length + " anyway (" + s.clashes + " overlap)", "احجز الـ" + occ.length + " برضه (" + s.clashes + " متداخلين)") : T("Book " + occ.length + " sessions ✓", "احجز " + occ.length + " جلسة ✓"))) +
         '</button><small class="muted">' + esc(T("For you: times in " + Meet.zoneLabel(me) + " · for " + name + ": " + Meet.zoneLabel(st.tz), "عندك: " + Meet.zoneLabel(me) + " · عند " + name + ": " + Meet.zoneLabel(st.tz))) + "</small></div>";
     }
 
@@ -1911,20 +1995,43 @@
       var b = body(false); b.allow_overlap = true;
       busy(btn, true);
       api("/api/sessions?resource=meetings", { method: "POST", body: b }).then(function (r) {
-        state.detail.meetings = (state.detail.meetings || []).concat(r.meetings || []);
+        var gone = r.removed || [];
+        state.detail.meetings = (state.detail.meetings || []).filter(function (m) { return gone.indexOf(m.id) === -1; }).concat(r.meetings || []);
         state.detail.client.exam = r.exam; state.detail.client.timezone = st.tz;
-        st.saved = r.exam; open = false; plan = null;
+        st.saved = r.exam; st.replace = false; open = false; plan = null;
         toast(T((r.meetings || []).length + " exam sessions booked ✓", "اتحجز " + (r.meetings || []).length + " جلسة للامتحان ✓"));
         if (window.Go && Go.play) Go.play("coin");
         render(); renderMeetings(true);
       }).catch(function (e) { toast(e.message, true); busy(btn, false); });
     }
 
+    function reset(btn) {
+      var ahead = (state.detail.meetings || []).filter(function (m) { return st.saved && m.series_id === st.saved.series_id && new Date(m.starts_at) > new Date(); }).length;
+      if (!confirm(T("Reset the exam plan? " + ahead + " session(s) still to come will be cancelled. Sessions already done stay.", "تمسح خطة الامتحان؟ " + ahead + " جلسة جاية هتتلغي. اللي اتعمل خلاص هيفضل."))) return;
+      busy(btn, true);
+      api("/api/sessions?resource=meetings&client_id=" + state.clientId + "&exam=1", { method: "DELETE" }).then(function (r) {
+        var gone = r.removed || [];
+        state.detail.meetings = (state.detail.meetings || []).filter(function (m) { return gone.indexOf(m.id) === -1; });
+        state.detail.client.exam = null; st.saved = null; open = false; plan = null;
+        toast(T("Exam plan reset ✓", "خطة الامتحان اتمسحت ✓"));
+        render(); renderMeetings();
+      }).catch(function (e) { toast(e.message, true); busy(btn, false); });
+    }
+
     card.addEventListener("click", function (ev) {
       var b = ev.target.closest("button"); if (!b || !st) return;
       var v;
-      if (b.getAttribute("data-ex") === "toggle") { open = !open; if (open && st.saved && daysLeft(st.saved.date) <= 0) st.date = ""; return render(); }
+      if (b.getAttribute("data-ex") === "toggle") { open = !open; st.replace = false; if (open && st.saved && daysLeft(st.saved.date) <= 0) st.date = ""; return render(); }
       if (b.getAttribute("data-ex") === "book") return book(b);
+      if (b.getAttribute("data-ex") === "edit") {
+        var e = st.saved; st.date = e.date; st.days = e.days.slice(); st.from = e.from; st.to = e.to; st.hours = e.hours; st.chunk = e.chunk; st.tz = e.tz || st.tz;
+        st.start = ""; st.replace = true; open = true; return render();
+      }
+      if (b.getAttribute("data-ex") === "reset") return reset(b);
+      if ((v = b.getAttribute("data-ex-start"))) {
+        if (v === "pick") { var inp = card.querySelector('[data-ex-in="start"]'); if (inp) { try { inp.showPicker(); } catch (er) { inp.focus(); } } return; }
+        st.start = v === "now" ? "" : v; return render();
+      }
       if ((v = b.getAttribute("data-ex-date"))) st.date = v;
       else if ((v = b.getAttribute("data-ex-day")) != null) { v = Number(v); var i = st.days.indexOf(v); if (i >= 0) st.days.splice(i, 1); else st.days.push(v); }
       else if (b.hasAttribute("data-ex-all")) st.days = st.days.length === 7 ? [] : [0, 1, 2, 3, 4, 5, 6];

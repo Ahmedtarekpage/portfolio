@@ -422,12 +422,12 @@ const hoursWord = (h) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/,
  * else short: a series must not take hours that a meeting already in the
  * diary was counting on, even when the new date comes first.
  */
-async function creditFor(sql, clientId, candidates, hours) {
+async function creditFor(sql, clientId, candidates, hours, skip = []) {
   const today = todayIn(adminZone(await getSettings(sql)));
   const packages = await sql`SELECT id, hours, purchased_at, expires_at FROM hour_packages WHERE client_id = ${clientId}`;
   const sessions = await sql`SELECT id, session_date, hours FROM client_sessions WHERE client_id = ${clientId}`;
   const booked = await sql`SELECT id, starts_at, duration_min, timezone FROM meetings
-    WHERE client_id = ${clientId} AND starts_at > now()`;
+    WHERE client_id = ${clientId} AND starts_at > now() AND NOT (id = ANY(${skip}::int[]))`;
   const dateIn = (instant, tz) => {
     const p = parts(new Date(instant), isZone(tz) ? tz : "UTC");
     return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
@@ -539,7 +539,7 @@ function readExam(b, tz) {
   return { date, days, from, to, chunk, hours, start };
 }
 
-async function planExam(sql, clientId, tz, x) {
+async function planExam(sql, clientId, tz, x, skip = []) {
   const dates = [];
   for (let d = x.start; d < x.date && dates.length < 400; d = addDays(d, 1)) {
     if (x.days.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) dates.push(d);
@@ -564,7 +564,7 @@ async function planExam(sql, clientId, tz, x) {
       if (s && s.getTime() > now) cands.push({ day: i, date: d, t, starts_at: s.toISOString() });
     }
   });
-  const clashes = await clashesFor(sql, cands, x.chunk);
+  const clashes = await clashesFor(sql, cands, x.chunk, skip);
   cands.forEach((c, i) => { c.clashes = clashes[i]; });
 
   const out = [];
@@ -578,7 +578,7 @@ async function planExam(sql, clientId, tz, x) {
     out.push(...took.sort((a, b) => a.t - b.t));
   });
   if (!out.length) return { error: "Every free slot before the exam has already passed." };
-  const credit = await creditFor(sql, clientId, out, x.chunk / 60);
+  const credit = await creditFor(sql, clientId, out, x.chunk / 60, skip);
   const occurrences = out.map((o, i) => ({ date: o.date, starts_at: o.starts_at, clashes: o.clashes, covered: credit.covered[i] }));
   const short = credit.covered.filter((ok) => !ok).length;
   const nClash = occurrences.filter((o) => o.clashes.length).length;
@@ -609,11 +609,20 @@ export async function handleMeetings(req, res, sql) {
       const fail = (error) => (b.preview ? json(res, 200, { preview: true, error }) : json(res, 400, { error }));
       const x = readExam(b, m.tz);
       if (x.error) return fail(x.error);
-      const plan = await planExam(sql, clientId, m.tz, x);
+      // editing a plan: its own sessions still to come are replaced, so they neither clash nor take credit
+      const [cur] = await sql`SELECT exam FROM clients WHERE id = ${clientId}`;
+      const oldSeries = b.exam.replace && cur && cur.exam && cur.exam.series_id ? cur.exam.series_id : null;
+      const skip = oldSeries ? (await sql`SELECT id FROM meetings WHERE series_id = ${oldSeries} AND starts_at > now()`).map((r) => Number(r.id)) : [];
+      const plan = await planExam(sql, clientId, m.tz, x, skip);
       if (plan.error) return fail(plan.error);
-      const saved = { date: x.date, days: x.days, from: toHM(x.from), to: toHM(x.to), chunk: x.chunk, hours: x.hours, tz: m.tz };
+      const saved = { date: x.date, days: x.days, from: toHM(x.from), to: toHM(x.to), chunk: x.chunk, hours: x.hours, tz: m.tz, start: x.start };
       if (b.preview) return json(res, 200, { preview: true, ...plan });
       if (plan.series.clashes && !b.allow_overlap) return json(res, 409, { error: `${plan.series.clashes} of these sessions overlap your schedule. Confirm to book anyway.`, overlap: true, occurrences: plan.occurrences });
+      if (skip.length) {
+        await tombstone(sql, skip.map((id) => ({ id })));
+        await sql`DELETE FROM meeting_files WHERE meeting_id = ANY(${skip}::int[])`;
+        await sql`DELETE FROM meetings WHERE id = ANY(${skip}::int[])`;
+      }
       const seriesId = crypto.randomBytes(9).toString("base64url");
       const n = plan.occurrences.length;
       const topics = plan.occurrences.map((_, i) => `📝 ${m.topic || "Exam prep"} · ${i + 1}/${n}`);
@@ -622,7 +631,7 @@ export async function handleMeetings(req, res, sql) {
         FROM unnest(${plan.occurrences.map((o) => o.starts_at)}::text[], ${topics}::text[]) AS t(s, topic)`;
       await sql`UPDATE clients SET timezone = ${m.tz}, exam = ${JSON.stringify({ ...saved, series_id: seriesId })}::jsonb WHERE id = ${clientId}`;
       const fresh = await sql`SELECT * FROM meetings WHERE series_id = ${seriesId} ORDER BY starts_at`;
-      return json(res, 201, { meetings: fresh.map((r) => shape(r, { admin: true })), series: plan.series, exam: saved });
+      return json(res, 201, { meetings: fresh.map((r) => shape(r, { admin: true })), series: plan.series, exam: saved, removed: skip });
     }
 
     const rule = readRepeat(b);
@@ -683,6 +692,22 @@ export async function handleMeetings(req, res, sql) {
       WHERE client_id = ${clientId} AND starts_at + (duration_min * interval '1 minute') > now()
       RETURNING id`;
     return json(res, 200, { changed: changed.length, meetings: await clientMeetings(sql, clientId, { admin: true }) });
+  }
+
+  // owner, 2026-12-02: reset an exam plan — its sessions still to come go, the plan is forgotten
+  if (req.method === "DELETE" && req.query.exam) {
+    const clientId = Number(req.query.client_id);
+    if (!clientId) return json(res, 400, { error: "client_id is required" });
+    const [c] = await sql`SELECT exam FROM clients WHERE id = ${clientId}`;
+    const sid = c && c.exam && c.exam.series_id;
+    const ids = sid ? (await sql`SELECT id FROM meetings WHERE series_id = ${sid} AND starts_at > now()`).map((r) => Number(r.id)) : [];
+    if (ids.length) {
+      await tombstone(sql, ids.map((id) => ({ id })));
+      await sql`DELETE FROM meeting_files WHERE meeting_id = ANY(${ids}::int[])`;
+      await sql`DELETE FROM meetings WHERE id = ANY(${ids}::int[])`;
+    }
+    await sql`UPDATE clients SET exam = NULL WHERE id = ${clientId}`;
+    return json(res, 200, { removed: ids });
   }
 
   const id = Number(req.query.id);

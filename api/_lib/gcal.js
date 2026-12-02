@@ -20,6 +20,7 @@
 //   POST ?gcal=sync  { tz, days: [{ date, events: [{ key, title, from, to, desc }] }] }
 //                                     -> creates / updates / deletes that day's events in "My day"
 //   GET  ?gcal=events&from&to&tz      -> the owner's accepted events (not "My day") between two dates
+//   POST ?gcal=meetings               -> every client meeting from yesterday on, kept in step in "My day"
 //   POST ?gcal=disconnect             -> revokes the token, forgets everything
 import crypto from "node:crypto";
 import { json, sign, verifyToken } from "./util.js";
@@ -47,6 +48,12 @@ async function tables(sql) {
     event_id TEXT NOT NULL,
     hash TEXT NOT NULL,
     PRIMARY KEY (day, key)
+  )`;
+  // client meetings in Google (owner, 2026-12-02: "Google Calendar sync for all events")
+  await sql`CREATE TABLE IF NOT EXISTS gcal_meet (
+    meeting_id INTEGER PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    hash TEXT NOT NULL
   )`;
 }
 
@@ -96,6 +103,7 @@ async function ensureCalendar(sql, access, current, tz) {
   if (!c.ok) throw new Error("Could not create the My day calendar");
   await sql`UPDATE gcal_auth SET calendar_id = ${c.body.id} WHERE id = 1`;
   await sql`DELETE FROM gcal_map`;
+  await sql`DELETE FROM gcal_meet`;
   return c.body.id;
 }
 
@@ -178,7 +186,7 @@ export async function gcal(req, res, sql) {
   if (act === "disconnect" && req.method === "POST") {
     const [row] = await sql`SELECT refresh_token FROM gcal_auth WHERE id = 1`;
     if (row) await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(row.refresh_token), { method: "POST" }).catch(() => {});
-    await sql`DELETE FROM gcal_auth`; await sql`DELETE FROM gcal_map`;
+    await sql`DELETE FROM gcal_auth`; await sql`DELETE FROM gcal_map`; await sql`DELETE FROM gcal_meet`;
     return json(res, 200, { ok: true });
   }
 
@@ -233,6 +241,58 @@ export async function gcal(req, res, sql) {
     // older days are left in Google as they were; only their bookkeeping is dropped
     await sql`DELETE FROM gcal_map WHERE day < CURRENT_DATE - 3`;
     return json(res, 200, { ok: true, made, changed, removed });
+  }
+
+  if (act === "meetings" && req.method === "POST") {
+    const tz = zoneOk((req.body || {}).tz) ? String(req.body.tz) : "Asia/Dubai";
+    const cal = await ensureCalendar(sql, tk.access, tk.calendar, tz);
+    const path = "/calendars/" + encodeURIComponent(cal) + "/events";
+    const rows = await sql`SELECT m.id, m.starts_at, m.duration_min, m.timezone, m.link, m.topic, c.name AS client_name
+      FROM meetings m JOIN clients c ON c.id = m.client_id
+      WHERE m.starts_at + (m.duration_min * interval '1 minute') > now() - interval '1 day'
+        AND m.starts_at < now() + interval '400 days'
+      ORDER BY m.starts_at LIMIT 400`;
+    const have = await sql`SELECT meeting_id, event_id, hash FROM gcal_meet`;
+    const byId = Object.fromEntries(have.map((h) => [h.meeting_id, h]));
+    const keep = new Set();
+    let made = 0, changed = 0, removed = 0, failed = 0;
+    for (const m of rows) {
+      keep.add(Number(m.id));
+      const start = new Date(m.starts_at), end = new Date(start.getTime() + Number(m.duration_min) * 60000);
+      const body = {
+        summary: `👥 ${m.client_name}${m.topic ? " — " + m.topic : ""}`.slice(0, 200),
+        description: [m.link ? "Join: " + m.link : "", "Their time zone: " + (m.timezone || "—"), "From ahmedtarek.tech/admin"].filter(Boolean).join("\n"),
+        location: m.link || undefined,
+        start: { dateTime: start.toISOString() }, end: { dateTime: end.toISOString() },
+        reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 15 }] },
+        extendedProperties: { private: { meeting: String(m.id) } },
+      };
+      const hash = crypto.createHash("sha1").update(JSON.stringify(body)).digest("hex");
+      const old = byId[m.id];
+      if (old && old.hash === hash) continue;
+      if (old) {
+        const p = await gfetch(tk.access, path + "/" + encodeURIComponent(old.event_id), { method: "PATCH", body: JSON.stringify(body) });
+        if (p.ok) { changed++; await sql`UPDATE gcal_meet SET hash = ${hash} WHERE meeting_id = ${m.id}`; continue; }
+        await sql`DELETE FROM gcal_meet WHERE meeting_id = ${m.id}`;
+      }
+      const c = await gfetch(tk.access, path, { method: "POST", body: JSON.stringify(body) });
+      if (c.ok) {
+        made++;
+        await sql`INSERT INTO gcal_meet (meeting_id, event_id, hash) VALUES (${m.id}, ${c.body.id}, ${hash})
+          ON CONFLICT (meeting_id) DO UPDATE SET event_id = EXCLUDED.event_id, hash = EXCLUDED.hash`;
+      } else failed++;
+    }
+    // gone from the diary (deleted, cancelled, or long past): out of Google too, unless it is just old
+    const alive = new Set((await sql`SELECT id FROM meetings WHERE id = ANY(${have.map((h) => h.meeting_id)}::int[])`).map((r) => Number(r.id)));
+    for (const h of have) {
+      if (keep.has(Number(h.meeting_id))) continue;
+      if (!alive.has(Number(h.meeting_id))) {
+        await gfetch(tk.access, path + "/" + encodeURIComponent(h.event_id), { method: "DELETE" });
+        removed++;
+      }
+      await sql`DELETE FROM gcal_meet WHERE meeting_id = ${h.meeting_id}`;
+    }
+    return json(res, 200, { ok: true, total: rows.length, made, changed, removed, failed });
   }
 
   if (act === "events") {
