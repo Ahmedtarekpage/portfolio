@@ -674,6 +674,7 @@
         var g = this; g.disabled = true; g.textContent = test ? t("Confirming…", "بيأكّد…") : q.total > 0 ? t("Opening Ziina…", "بيفتح Ziina…") : t("Adding…", "بيضيف…");
         api("pay", { pack_id: p.id, code: promo ? promo.code : "", agree: true, test: test }).then(function (r) {
           sessionStorage.removeItem("pt-code");
+          if (r.test || r.free) autoInvoice(r.payment_id);
           if (r.test) {
             modal('<div class="pt-center"><div class="pt-big pt-pop">🧪✅</div><h2>' + t("Test payment confirmed", "الدفع التجريبي اتأكد") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " added · " + money(r.total, r.currency) + " (no money moved). This is exactly what a client sees after paying.", "اتضافت " + hrs(r.hours) + " · " + money(r.total, r.currency) + " (من غير فلوس). ده بالظبط اللي العميل بيشوفه بعد ما يدفع.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See the invoice", "شوف الفاتورة") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
             return load();
@@ -689,6 +690,13 @@
     drawPay();
     if (saved) { var gb = $("#promoGo"); if (gb) gb.click(); }
   });
+  /* after any payment the invoice prints by itself, with the printer sound, then "Download PDF" or "Skip" */
+  function autoInvoice(id) {
+    if (!id) return;
+    setTimeout(function () {
+      api("invoice&id=" + id).then(function (r) { track("invoice_auto"); Invoice.open(r.invoice, { ar: AR, ask: true }); }).catch(function () {});
+    }, 700);
+  }
   function afterPay() {
     var q = new URLSearchParams(location.search), id = q.get("paid"), bad = q.get("pay");
     if (q.get("code")) { sessionStorage.setItem("pt-code", q.get("code").toUpperCase()); history.replaceState(null, "", location.pathname + "#buy"); setTimeout(function () { go("buy", true); toast("🏷 " + t("Code " + q.get("code").toUpperCase() + " is ready — pick a package", "الكود " + q.get("code").toUpperCase() + " جاهز — اختار باقة")); }, 50); }
@@ -700,7 +708,7 @@
     (function check() {
       api("paid", { intent: id }).then(function (r) {
         if (r.status === "completed") {
-          track("paid_back");
+          track("paid_back"); autoInvoice(r.payment_id);
           modal('<div class="pt-center"><div class="pt-big pt-pop">🎉</div><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
           load();
         } else if (++tries < 8) setTimeout(check, 2500);

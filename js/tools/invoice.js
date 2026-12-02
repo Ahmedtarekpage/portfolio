@@ -42,8 +42,32 @@ window.Invoice = (function () {
   function print(inv, ar) {
     var w = window.open("", "_blank");
     if (!w) { alert(ar ? "اسمح بالنوافذ المنبثقة عشان تطبع" : "Allow pop-ups to print the invoice"); return; }
-    w.document.write('<!doctype html><html lang="' + (ar ? "ar" : "en") + '"><head><meta charset="utf-8"><title>' + esc(inv.no) + '</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet"><style>@page{size:A4;margin:16mm}body{margin:0}' + CSS + '.inv{padding:0}</style></head><body>' + paper(inv, ar) + "<script>setTimeout(function(){print()},500)<\/script></body></html>");
+    w.document.write('<!doctype html><html lang="' + (ar ? "ar" : "en") + '"><head><meta charset="utf-8"><title>' + esc("Invoice " + inv.no) + '</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet"><style>@page{size:A4;margin:16mm}body{margin:0}' + CSS + '.inv{padding:0}</style></head><body>' + paper(inv, ar) + "<script>setTimeout(function(){print()},500)<\/script></body></html>");
     w.document.close();
+  }
+
+  /* 🔊 the printer: a soft motor whirr with paper ticks while it feeds, then a "ding" (made here, no sound files) */
+  function printerSound(ms) {
+    try {
+      var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      var ac = new A(); if (ac.state === "suspended") ac.resume();
+      var now = ac.currentTime, dur = ms / 1000;
+      var len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) { var tk = (i % Math.floor(ac.sampleRate / 26)) < 260 ? 1 : 0.25; d[i] = (Math.random() * 2 - 1) * 0.5 * tk; }
+      var src = ac.createBufferSource(); src.buffer = buf;
+      var bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1400; bp.Q.value = 0.9;
+      var g = ac.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.16, now + 0.08); g.gain.setValueAtTime(0.16, now + dur - 0.15); g.gain.linearRampToValueAtTime(0, now + dur);
+      var motor = ac.createOscillator(); motor.type = "sawtooth"; motor.frequency.value = 92;
+      var mg = ac.createGain(); mg.gain.setValueAtTime(0, now); mg.gain.linearRampToValueAtTime(0.035, now + 0.1); mg.gain.setValueAtTime(0.035, now + dur - 0.15); mg.gain.linearRampToValueAtTime(0, now + dur);
+      src.connect(bp); bp.connect(g); g.connect(ac.destination); motor.connect(mg); mg.connect(ac.destination);
+      src.start(now); src.stop(now + dur); motor.start(now); motor.stop(now + dur);
+      [[1318.5, 0], [1760, 0.12]].forEach(function (n) {
+        var o = ac.createOscillator(), og = ac.createGain(); o.type = "sine"; o.frequency.value = n[0];
+        var t0 = now + dur + 0.05 + n[1]; og.gain.setValueAtTime(0, t0); og.gain.linearRampToValueAtTime(0.18, t0 + 0.01); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+        o.connect(og); og.connect(ac.destination); o.start(t0); o.stop(t0 + 0.65);
+      });
+      setTimeout(function () { ac.close && ac.close(); }, ms + 1200);
+    } catch (e) {}
   }
 
   function open(inv, opts) {
@@ -55,9 +79,11 @@ window.Invoice = (function () {
       '<button type="button" class="invp__x" aria-label="Close">✕</button>' +
       '<div class="invp__printer"><div class="invp__top"><i class="invp__led"></i><span>' + (ar ? "بيطبع…" : "Printing…") + '</span></div><div class="invp__body"><div class="invp__slot"></div></div></div>' +
       '<div class="invp__feed"><div class="invp__paper">' + paper(inv, ar) + "</div></div>" +
-      '<div class="invp__acts"><button type="button" class="invp__btn" data-inv="print">🖨️ ' + (ar ? "اطبع / احفظ PDF" : "Print / Save as PDF") + '</button><button type="button" class="invp__btn invp__btn--ghost" data-inv="close">' + (ar ? "قفل" : "Close") + "</button></div></div>";
+      '<div class="invp__acts">' + (opts.ask ? '<p class="invp__ask">' + (ar ? "🧾 فاتورتك جاهزة — تحب تنزّلها PDF؟" : "🧾 Your invoice is ready — download it as a PDF?") + "</p>" : "") +
+      '<button type="button" class="invp__btn" data-inv="print">⬇️ ' + (ar ? "نزّل PDF" : "Download PDF") + '</button><button type="button" class="invp__btn invp__btn--ghost" data-inv="close">' + (opts.ask ? (ar ? "تخطّي" : "Skip") : (ar ? "قفل" : "Close")) + "</button></div></div>";
     document.body.appendChild(host);
     requestAnimationFrame(function () { host.classList.add("is-on"); setTimeout(function () { host.classList.add("is-done"); }, 2300); });
+    if (opts.sound !== false) printerSound(2200);
     var close = function () { host.classList.remove("is-on"); setTimeout(function () { host.remove(); }, 250); };
     host.addEventListener("click", function (e) {
       if (e.target === host || e.target.closest(".invp__x") || e.target.closest('[data-inv="close"]')) return close();
@@ -80,7 +106,7 @@ window.Invoice = (function () {
     '.invp__paper{transform:translateY(-100%);transition:transform 2.1s cubic-bezier(.45,.05,.3,1);box-shadow:0 18px 30px -16px rgba(0,0,0,.5);background:#fff;' +
     'background-image:repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.012) 3px 4px)}' +
     '.invp.is-on .invp__paper{transform:none}' +
-    '.invp__acts{display:flex;gap:10px;margin-top:14px;opacity:0;transform:translateY(8px);transition:.3s .1s}.invp.is-done .invp__acts{opacity:1;transform:none}' +
+    '.invp__ask{flex-basis:100%;margin:0 0 4px;text-align:center;color:#fff;font:700 15px Inter,sans-serif}.invp__acts{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:14px;opacity:0;transform:translateY(8px);transition:.3s .1s}.invp.is-done .invp__acts{opacity:1;transform:none}' +
     '.invp__btn{border:0;border-radius:12px;padding:11px 18px;font:700 14px Inter,sans-serif;cursor:pointer;background:#ff2e7e;color:#fff}.invp__btn--ghost{background:#fff;color:#121117}' +
     '@keyframes invp-blink{to{opacity:.3}}@media (prefers-reduced-motion:reduce){.invp__feed,.invp__paper{transition:none}}' +
     '@media (max-width:520px){.invp__feed{width:calc(100% - 28px)}.inv{padding:18px 14px}.inv__meta{grid-template-columns:1fr}}';

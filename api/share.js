@@ -13,6 +13,7 @@ import { withErrors, json, safeEqual } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
 import { serveSessionFile, serveMeetingFile, handleUpload } from "./_lib/files.js";
 import { clientPortal, portalSummary, ziinaWebhook, portalCron } from "./_lib/portal.js";
+import { ogImage, sharePage } from "./_lib/og.js";
 import { runReminders, remindersOn, shape, getSettings, adminZone, todayIn, calendarFeed } from "./_lib/meetings.js";
 
 
@@ -57,6 +58,25 @@ export default withErrors(async (req, res) => {
   const sql = await db();
   const [client] = await sql`SELECT * FROM clients WHERE share_token = ${token}`;
   if (!client) return json(res, 404, { error: "This link is not valid anymore" });
+
+  // the link's preview: this client's page with their own thumbnail (Ahmed + them), and that picture
+  if (req.query.page && req.method === "GET") {
+    try {
+      const html = await sharePage(client, token);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "private, no-cache");
+      return res.status(200).send(html);
+    } catch (e) {
+      console.error("share page", e);
+      res.statusCode = 302; res.setHeader("Location", "/share.html?token=" + encodeURIComponent(token)); return res.end();
+    }
+  }
+  if (req.query.do === "og" && req.method === "GET") {
+    const png = await ogImage(client);
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400");
+    return res.status(200).send(png);
+  }
 
   // the client portal (owner, 2026-12-02): chat, booking requests, cancelling, paying, files
   if (req.query.do === "chunk" && req.method === "POST") return handleUpload(req, res, sql);

@@ -42,7 +42,7 @@
     },
     {
       "source": "/c/:token",
-      "destination": "/share.html"
+      "destination": "/api/share?token=:token&page=1"
     },
     {
       "source": "/product",

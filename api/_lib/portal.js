@@ -658,7 +658,8 @@ export async function clientPortal(req, res, sql, client) {
       await log(sql, client.id, "paid", { hours: Number(p.hours), amount: 0, code: promo.code });
       await addMessage(sql, client.id, "admin", `🎁 ${Number(p.hours)}h added with code ${promo.code}. Enjoy!`, null, "system");
       await mailAdmin(sql, `🎁 ${client.name} used code ${promo.code} (${Number(p.hours)}h free)`, "The hours were added to their balance.", client.id);
-      return json(res, 200, { free: true, hours: Number(p.hours) });
+      const [fp] = await sql`SELECT id FROM portal_payments WHERE client_id = ${client.id} AND package_id = ${pkg.id}`;
+      return json(res, 200, { free: true, hours: Number(p.hours), payment_id: fp ? fp.id : null });
     }
     const amount = Math.round(price * 100);
     if (amount < 200) return json(res, 400, { error: "After the discount the price is below Ziina's 2 AED minimum." });
@@ -685,7 +686,7 @@ export async function clientPortal(req, res, sql, client) {
     if (!mine) return json(res, 404, { error: "Payment not found." });
     const r = await confirmPayment(sql, id);
     if (r.error) return json(res, 400, { error: r.error });
-    return json(res, 200, { status: r.payment.status, hours: Number(r.payment.hours), credited: !!r.credited || !!r.already });
+    return json(res, 200, { status: r.payment.status, hours: Number(r.payment.hours), credited: !!r.credited || !!r.already, payment_id: r.payment.id });
   }
 
   return json(res, 404, { error: "Unknown action" });
