@@ -148,6 +148,22 @@ async function migrate(sql) {
   await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS vat_rate NUMERIC`;
   await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS agreed_at TIMESTAMPTZ`;
   await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS expires_on DATE`;
+  // a line under each package (owner, 2026-12-02) and the four packages from the pricing sheet, at 87.5% of it, added once
+  await sql`ALTER TABLE portal_packs ADD COLUMN IF NOT EXISTS blurb TEXT`;
+  const [seeded] = await sql`SELECT 1 FROM app_settings WHERE key = 'packs_seed_v1'`;
+  if (!seeded) {
+    const seed = [
+      ["Kickoff Trial", 6, 525, "Test the waters, initial scoping, basic feature setup.", false, 1],
+      ["Project Sprint", 20, 1662.5, "Defined milestones, light part-time support.", false, 2],
+      ["Momentum Builder", 30, 2362.5, "Solid commitment, regular weekly progress.", true, 3],
+      ["Scale Accelerator", 60, 4462.5, "High-impact output, maximum value retainer.", false, 4],
+    ];
+    for (const [title, hours, price, blurb, popular, pos] of seed) {
+      await sql`INSERT INTO portal_packs (title, hours, price, currency, months, popular, active, position, blurb)
+        VALUES (${title}, ${hours}, ${price}, 'AED', 1, ${popular}, true, ${pos}, ${blurb})`;
+    }
+    await sql`INSERT INTO app_settings (key, value) VALUES ('packs_seed_v1', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
+  }
   // phone and browser notifications that arrive with the page closed (Web Push); client_id NULL = the admin
   await sql`CREATE TABLE IF NOT EXISTS push_subs (
     endpoint TEXT PRIMARY KEY,

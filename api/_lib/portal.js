@@ -390,7 +390,7 @@ function icsOf(client, meetings) {
 /** Extra fields for the client page's first load. */
 export async function portalSummary(sql, client) {
   const ps = await portalSettings(sql);
-  const packs = await sql`SELECT id, title, hours, price, currency, months, popular FROM portal_packs WHERE active ORDER BY position, hours`;
+  const packs = await sql`SELECT id, title, hours, price, currency, months, popular, blurb FROM portal_packs WHERE active ORDER BY position, hours`;
   const requests = await sql`SELECT * FROM portal_requests WHERE client_id = ${client.id}
     AND (status IN ('pending', 'countered') OR decided_at > now() - interval '7 days') ORDER BY created_at DESC LIMIT 20`;
   const [u] = await sql`SELECT count(*)::int AS n FROM portal_messages WHERE client_id = ${client.id} AND sender = 'admin' AND read_at IS NULL`;
@@ -716,10 +716,17 @@ export async function adminPortal(req, res, sql) {
     const hours = Number(b.hours), price = Number(b.price), months = Math.max(1, Math.min(24, Math.round(Number(b.months) || 1)));
     if (!(hours > 0) || !(price >= 0)) return json(res, 400, { error: "Hours and price are needed." });
     const cur = clean(b.currency, 8).toUpperCase() || "AED";
-    if (b.id) await sql`UPDATE portal_packs SET title = ${clean(b.title, 80) || null}, hours = ${hours}, price = ${price}, currency = ${cur}, months = ${months}, popular = ${!!b.popular}, active = ${b.active !== false} WHERE id = ${Number(b.id)}`;
-    else await sql`INSERT INTO portal_packs (title, hours, price, currency, months, popular, position) VALUES (${clean(b.title, 80) || null}, ${hours}, ${price}, ${cur}, ${months}, ${!!b.popular}, (SELECT coalesce(max(position), 0) + 1 FROM portal_packs))`;
+    const blurb = clean(b.blurb, 200) || null;
+    if (b.id) await sql`UPDATE portal_packs SET title = ${clean(b.title, 80) || null}, hours = ${hours}, price = ${price}, currency = ${cur}, months = ${months}, popular = ${!!b.popular}, active = ${b.active !== false}, blurb = ${blurb} WHERE id = ${Number(b.id)}`;
+    else await sql`INSERT INTO portal_packs (title, hours, price, currency, months, popular, position, blurb) VALUES (${clean(b.title, 80) || null}, ${hours}, ${price}, ${cur}, ${months}, ${!!b.popular}, (SELECT coalesce(max(position), 0) + 1 FROM portal_packs), ${blurb})`;
     const packs = await sql`SELECT * FROM portal_packs ORDER BY position, hours`;
     return json(res, 200, { packs: packs.map((p) => ({ ...p, hours: Number(p.hours), price: Number(p.price) })) });
+  }
+  if (req.method === "POST" && act === "pack_move") {
+    const list = await sql`SELECT id FROM portal_packs ORDER BY position, hours`;
+    const ids = list.map((r) => Number(r.id)), i = ids.indexOf(Number(b.id)), j = i + (b.dir === "up" ? -1 : 1);
+    if (i >= 0 && j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; for (let k = 0; k < ids.length; k++) await sql`UPDATE portal_packs SET position = ${k + 1} WHERE id = ${ids[k]}`; }
+    return json(res, 200, { ok: true });
   }
   if (req.method === "DELETE" && q.pack) {
     await sql`DELETE FROM portal_packs WHERE id = ${Number(q.pack)}`;

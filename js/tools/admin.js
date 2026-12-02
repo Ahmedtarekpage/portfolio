@@ -2081,24 +2081,48 @@
   var aportal = (function () {
     var P = "/api/sessions?resource=portal";
     var card = $("#portalCard"), inboxEl = $("#inboxCard"), packsEl = $("#packsCard");
-    var cur = null, view = "chat", msgs = [], lastId = 0, seenId = 0, timer = null, ov = null, lastUnread = -1, sending = false;
+    var cur = null, view = "req", msgs = [], lastId = 0, seenId = 0, timer = null, ov = null, lastUnread = -1, sending = false;
+    /* the chat lives in a floating bubble at the bottom corner (owner, 2026-12-02: "chat overlay, an icon down below") */
+    var fab = document.createElement("button"), pop = document.createElement("div"), popOpen = false;
+    fab.type = "button"; fab.className = "achat-fab"; fab.hidden = true; fab.setAttribute("aria-label", T("Chat", "الشات"));
+    fab.innerHTML = '<span class="achat-fab__ic">💬</span><i class="achat-fab__n" hidden></i>';
+    pop.className = "achat-pop"; pop.hidden = true; pop.setAttribute("role", "dialog");
+    document.body.appendChild(fab); document.body.appendChild(pop);
+    new MutationObserver(function () { var on = !$("#view-client").hidden && !!cur; fab.hidden = !on; if (!on) closePop(); }).observe($("#view-client"), { attributes: true, attributeFilter: ["hidden"] });
+    function fabCount(n) { var b = fab.querySelector(".achat-fab__n"); b.hidden = !n; b.textContent = n > 9 ? "9+" : n; }
+    function openPop() {
+      if (!cur) return;
+      popOpen = true; pop.hidden = false; fab.classList.add("is-open"); fabCount(0);
+      pop.innerHTML = '<div class="achat-pop__head"><span class="ib-av">' + esc((cur.name || "?").charAt(0)) + '</span><div><b>' + esc(cur.name) + '</b><small data-pop-seen></small></div><button type="button" class="achat-pop__x" data-pop-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
+        '<div class="achat"><div class="achat__body"></div><form class="achat__bar" data-ap-send><label class="achat__ico" title="' + esc(T("Send a file", "ابعت ملف")) + '"><input type="file" data-ap-file hidden />📎</label><textarea rows="1" data-ap-text placeholder="' + esc(T("Write a message", "اكتب رسالة")) + '"></textarea><button type="submit" class="achat__send">➤</button></form></div>';
+      drawChat(true); fetchChat(true);
+      requestAnimationFrame(function () { pop.classList.add("is-on"); var t2 = pop.querySelector("[data-ap-text]"); if (t2 && window.innerWidth > 700) t2.focus(); });
+    }
+    function closePop() { if (!popOpen) return; popOpen = false; pop.classList.remove("is-on"); fab.classList.remove("is-open"); setTimeout(function () { if (!popOpen) pop.hidden = true; }, 200); }
+    fab.addEventListener("click", function () { popOpen ? closePop() : openPop(); });
+    pop.addEventListener("click", function (ev) { if (ev.target.closest("[data-pop-x]")) closePop(); });
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && popOpen) closePop(); });
     var tm = function (iso) { return new Date(iso).toLocaleTimeString(T("en-GB", "ar-EG"), { hour: "numeric", minute: "2-digit" }); };
     var when = function (iso, z) { return Meet.fmt(new Date(iso), z, { weekday: "short", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(new Date(iso), z); };
     function linkify(x) { return esc(x).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; }).replace(/\n/g, "<br>"); }
 
     /* ---------- client page card ---------- */
     function load(data) {
-      cur = data.client; msgs = []; lastId = 0; seenId = 0; ov = null;
-      draw(); fetchChat(true); fetchOverview();
+      var same = cur && cur.id === data.client.id;
+      cur = data.client; ov = null;
+      if (!same) { msgs = []; lastId = 0; seenId = 0; closePop(); }
+      if (view === "chat") view = "req";
+      fab.hidden = false;
+      draw(); fetchOverview(); if (popOpen) fetchChat(false);
       clearInterval(timer);
-      timer = setInterval(function () { if (state.route === "client" && cur && !document.hidden) { if (view === "chat") fetchChat(false); } }, 4000);
+      timer = setInterval(function () { if (state.route === "client" && cur && !document.hidden && popOpen) fetchChat(false); }, 4000);
     }
     function head() {
       var nReq = ov ? ov.requests.filter(function (r) { return r.status === "pending"; }).length : 0, nSig = ov ? ov.signals.length : 0;
       var seen = ov && ov.last_seen_at ? T("Last on their page " + rel(ov.last_seen_at), "آخر مرة فتح صفحته " + rel(ov.last_seen_at)) : T("Hasn't opened their page yet", "لسه مفتحش صفحته");
       return '<div class="card__head"><h2>💬 ' + esc(T("Client portal", "بوابة العميل")) + '</h2><span class="muted ap-seen">' + esc(seen) + "</span></div>" +
         '<div class="ap-tabs" role="tablist">' +
-        tabBtn("chat", "💬 " + T("Chat", "الشات")) +
+        '<button type="button" class="ap-tab" data-pop-open>💬 ' + esc(T("Chat", "الشات")) + "</button>" +
         tabBtn("req", "📅 " + T("Requests", "الطلبات") + (nReq ? ' <i class="ap-n">' + nReq + "</i>" : "")) +
         tabBtn("act", "📊 " + T("Activity & offers", "النشاط والعروض") + (nSig ? ' <i class="ap-n ap-n--warm">' + nSig + "</i>" : "")) +
         '<a class="btn btn--ghost btn--sm ap-open" target="_blank" rel="noopener" href="' + (cur.share_token ? "/c/" + esc(cur.share_token) : "#") + '"' + (cur.share_token ? "" : ' hidden') + ">↗ " + esc(T("Their page", "صفحته")) + "</a></div>";
@@ -2107,24 +2131,30 @@
     function rel(iso) { var m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 2 ? T("just now", "دلوقتي") : m < 60 ? T(m + " min ago", "من " + m + " دقيقة") : m < 1440 ? T(Math.round(m / 60) + "h ago", "من " + Math.round(m / 60) + " ساعة") : T(Math.round(m / 1440) + " days ago", "من " + Math.round(m / 1440) + " يوم"); }
     function draw() {
       if (!cur) return;
-      var body = view === "chat" ? chatHtml() : view === "req" ? reqHtml() : actHtml();
+      var body = view === "req" ? reqHtml() : actHtml();
       card.innerHTML = head() + '<div class="ap-body">' + body + "</div>";
       if (!cur.share_token) card.querySelector(".ap-body").insertAdjacentHTML("afterbegin", '<p class="ap-warn">🔗 ' + esc(T("Make their share link first (🔗 Share link at the top) — the portal lives on it.", "اعمل لينك المشاركة الأول (🔗 لينك المشاركة فوق) — البوابة شغالة عليه.")) + "</p>");
-      if (view === "chat") { var b = card.querySelector(".achat__body"); if (b) b.scrollTop = b.scrollHeight; }
     }
 
     /* chat */
-    function chatHtml() {
+    function drawChat(scroll) {
+      var body = pop.querySelector(".achat__body"); if (!body) return;
+      var near = body.scrollHeight - body.scrollTop - body.clientHeight < 120;
+      body.innerHTML = listHtml();
+      if (scroll || near) body.scrollTop = body.scrollHeight;
+      var sn = pop.querySelector("[data-pop-seen]");
+      if (sn) sn.textContent = ov && ov.last_seen_at ? T("On their page " + rel(ov.last_seen_at), "فتح صفحته " + rel(ov.last_seen_at)) : "";
+    }
+    function listHtml() {
       var last = "";
       var list = msgs.map(function (m) {
         var d = new Date(m.at).toDateString(), sep = d !== last ? '<div class="achat__day"><span>' + esc(new Date(m.at).toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "short", day: "numeric", month: "short" })) + "</span></div>" : ""; last = d;
         if (m.kind === "system") return sep + '<div class="achat__sys">' + linkify(m.body || "") + "<small>" + tm(m.at) + "</small></div>";
         var mine = m.sender === "admin";
-        return sep + '<div class="achat__msg ' + (mine ? "is-me" : "is-them") + '">' + fileHtml(m) + (m.body ? "<div>" + linkify(m.body) + "</div>" : "") +
+        return sep + '<div class="achat__msg ' + (mine ? "is-me" : "is-them") + '">' + fileHtml(m) + (m.body ? '<div class="achat__txt" dir="auto">' + linkify(m.body) + "</div>" : "") +
           '<span class="achat__meta">' + tm(m.at) + (mine ? ' <i class="' + (m.id <= seenId ? "is-read" : "") + '">✓✓</i>' : "") + "</span></div>";
       }).join("");
-      return '<div class="achat"><div class="achat__body">' + (list || '<p class="muted achat__empty">' + esc(T("No messages yet. Say hi — they see it on their page (and by email when emails are on).", "مفيش رسايل لسه. قول أهلاً — هيشوفها على صفحته (وبالإيميل لو الإيميلات شغالة).")) + "</p>") + "</div>" +
-        '<form class="achat__bar" data-ap-send><label class="achat__ico" title="' + esc(T("Send a file", "ابعت ملف")) + '"><input type="file" data-ap-file hidden />📎</label><textarea rows="1" data-ap-text placeholder="' + esc(T("Write a message", "اكتب رسالة")) + '"></textarea><button type="submit" class="achat__send">➤</button></form></div>';
+      return list || '<p class="muted achat__empty">' + esc(T("No messages yet. Say hi — they see it on their page, by notification and by email.", "مفيش رسايل لسه. قول أهلاً — هيشوفها على صفحته وفي التنبيهات والإيميل.")) + "</p>";
     }
     function fileHtml(m) {
       var f = m.file; if (!f) return "";
@@ -2143,7 +2173,7 @@
         var changed = fresh.length || d.seen !== seenId;
         if (fresh.length) { msgs = msgs.concat(fresh); lastId = fresh[fresh.length - 1].id; }
         seenId = d.seen;
-        if (changed && view === "chat") { var ta = card.querySelector("[data-ap-text]"), keep = ta ? ta.value : ""; draw(); var t2 = card.querySelector("[data-ap-text]"); if (t2) { t2.value = keep; if (!first) t2.focus(); } }
+        if (changed && popOpen) drawChat(fresh.length > 0 || first);
         if (fresh.some(function (m) { return m.sender === "client"; })) inbox();
       }).catch(function () {});
     }
@@ -2225,13 +2255,14 @@
     function fetchOverview() {
       if (!cur) return;
       var id = cur.id;
-      api(P + "&do=overview&client_id=" + id).then(function (d) { if (cur && cur.id === id) { ov = d; if (view !== "chat") draw(); else { var h = card.querySelector(".ap-tabs"); if (h) { var keep = card.querySelector("[data-ap-text]"); var v = keep ? keep.value : ""; draw(); var t2 = card.querySelector("[data-ap-text]"); if (t2) t2.value = v; } } } }).catch(function () {});
+      api(P + "&do=overview&client_id=" + id).then(function (d) { if (cur && cur.id === id) { ov = d; draw(); if (popOpen) drawChat(false); } }).catch(function () {});
     }
 
     card.addEventListener("click", function (ev) {
       var b = ev.target.closest("button, [data-ap-tab]"); if (!b || !cur) return;
       var v;
-      if ((v = b.getAttribute("data-ap-tab"))) { view = v; draw(); if (v !== "chat") fetchOverview(); return; }
+      if (b.hasAttribute("data-pop-open")) return openPop();
+      if ((v = b.getAttribute("data-ap-tab"))) { view = v; draw(); fetchOverview(); return; }
       if ((v = b.getAttribute("data-ap-ok"))) {
         if (b.hasAttribute("data-bad") && !confirm(T("This time overlaps your schedule. Book anyway?", "الوقت ده متداخل مع جدولك. تحجز برضه؟"))) return;
         var note = card.querySelector('[data-ap-note="' + v + '"]');
@@ -2272,7 +2303,7 @@
       if ((v = b.getAttribute("data-of-send"))) {
         busy(b, true);
         return api(P + "&do=offer", { method: "POST", body: { client_id: cur.id, reason: v, subject: card.querySelector("[data-of-s]").value, text: card.querySelector("[data-of-t]").value } })
-          .then(function (r) { toast(r.emailed ? T("Offer sent to the chat and by email ✓", "العرض اتبعت للشات وبالإيميل ✓") : T("Offer sent to their chat ✓", "العرض اتبعت للشات ✓")); msgs = []; lastId = 0; fetchChat(true); fetchOverview(); })
+          .then(function (r) { toast(r.emailed ? T("Offer sent to the chat and by email ✓", "العرض اتبعت للشات وبالإيميل ✓") : T("Offer sent to their chat ✓", "العرض اتبعت للشات ✓")); card.querySelector("#apOffer").hidden = true; fetchOverview(); openPop(); })
           .catch(function (e) { toast(e.message, true); busy(b, false); });
       }
       if ((v = b.getAttribute("data-ap-inv"))) {
@@ -2284,14 +2315,14 @@
           .catch(function (e) { toast(e.message, true); }).then(function () { busy(b, false); });
       }
     });
-    card.addEventListener("submit", function (ev) {
+    pop.addEventListener("submit", function (ev) {
       if (!ev.target.hasAttribute("data-ap-send")) return;
       ev.preventDefault();
       var ta = ev.target.querySelector("[data-ap-text]"), text = ta.value.trim(); if (!text) return;
       ta.value = ""; send(text);
     });
-    card.addEventListener("keydown", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-text") && ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); ev.target.form.requestSubmit(); } });
-    card.addEventListener("change", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-file")) { var f = ev.target.files[0]; ev.target.value = ""; if (f) send("", f); } });
+    pop.addEventListener("keydown", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-text") && ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); ev.target.form.requestSubmit(); } });
+    pop.addEventListener("change", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-file")) { var f = ev.target.files[0]; ev.target.value = ""; if (f) send("", f); } });
 
     /* ---------- inbox across clients, polled; a browser notification when something new comes in ---------- */
     function inbox() {
@@ -2302,6 +2333,7 @@
           try { new Notification(T("New from a client", "جديد من عميل"), { body: items.map(function (x) { return x.name + (x.pending ? " · 📅" : "") + (x.unread ? " · 💬" + x.unread : ""); }).join("\n"), icon: "/logo/icon-192.png", tag: "admin-inbox" }); } catch (e) {}
         }
         lastUnread = total;
+        if (cur && !popOpen) { var mine = (d.inbox || []).filter(function (x) { return x.id === cur.id; })[0]; fabCount(mine ? mine.unread : 0); }
         document.title = (total ? "(" + total + ") " : "") + document.title.replace(/^\(\d+\) /, "");
         inboxEl.hidden = !items.length && !(d.inbox || []).length;
         inboxEl.innerHTML = '<div class="card__head"><h2>📥 ' + esc(T("Inbox", "الوارد")) + (total ? ' <span class="count">' + total + "</span>" : "") + "</h2>" +
@@ -2316,7 +2348,8 @@
     inboxEl.addEventListener("click", function (ev) {
       if (ev.target.closest("[data-ib-notif]")) return pushOn().then(function () { toast("🔔 " + T("Notifications on — even with the admin closed.", "التنبيهات اشتغلت — حتى والأدمن مقفول.")); inbox(); }).catch(function (e) { toast(e.message, true); });
       var b = ev.target.closest("[data-ib]"); if (!b) return;
-      view = "chat"; openClient(Number(b.getAttribute("data-ib"))).then(function () { card.scrollIntoView({ behavior: "smooth", block: "start" }); });
+      var id = Number(b.getAttribute("data-ib")), hasReq = b.querySelector(".ib-chip");
+      view = "req"; openClient(id).then(function () { if (hasReq) card.scrollIntoView({ behavior: "smooth", block: "start" }); openPop(); });
     });
     setInterval(function () { if (!document.hidden && state.loaded) inbox(); }, 25000);
 
@@ -2339,68 +2372,95 @@
 
     /* ---------- packages for sale (Ziina) + portal settings ---------- */
     var editing = null, promoEdit = null, PK = { packs: [], clients: [], promos: [] };
+    function fld(label, input, wide) { return '<label class="sx-f' + (wide ? " sx-f--wide" : "") + '"><span>' + esc(label) + "</span>" + input + "</label>"; }
     function promoLine(x) {
       var pk = PK.packs.filter(function (y) { return y.id === x.pack_id; })[0];
       var off = x.kind === "percent" ? x.value + "%" : x.value + " " + ((pk && pk.currency) || "AED");
       var exp = x.expires_at ? String(x.expires_at).slice(0, 10) : "";
       var dead = !x.active || (x.max_uses != null && x.used >= x.max_uses) || (exp && exp < todayISO());
-      return '<div class="pc' + (dead ? " is-off" : "") + '"><b class="pc__code">' + esc(x.code) + '</b><span class="pc__off">−' + esc(off) + "</span>" +
-        '<small class="muted">' + esc([pk ? T("only " + fmtH(pk.hours), "باقة " + fmtH(pk.hours) + " بس") : T("all packages", "كل الباقات"), x.client_name ? "👤 " + x.client_name : T("anyone", "أي حد"),
-          T("used ", "اتستخدم ") + x.used + (x.max_uses != null ? "/" + x.max_uses : ""), exp ? T("until ", "لحد ") + exp : "", x.active ? "" : T("off", "متوقف")].filter(Boolean).join(" · ")) + "</small>" +
-        '<span class="pk__acts"><button type="button" class="iconbtn" title="' + esc(T("Copy a link with this code", "انسخ لينك بالكود")) + '" data-pc-copy="' + esc(x.code) + '">🔗</button><button type="button" class="iconbtn" data-pc-edit="' + x.id + '">✎</button><button type="button" class="iconbtn" data-pc-del="' + x.id + '">✕</button></span></div>';
+      var uses = x.max_uses != null ? Math.min(100, Math.round((x.used / x.max_uses) * 100)) : 0;
+      return '<div class="tk' + (dead ? " is-off" : "") + '"><div class="tk__l"><b class="tk__off">−' + esc(off) + '</b><small>' + esc(x.kind === "percent" ? T("off", "خصم") : T("off", "خصم")) + "</small></div>" +
+        '<div class="tk__r"><div class="tk__top"><code class="tk__code">' + esc(x.code) + '</code><span class="tk__acts"><button type="button" class="iconbtn" title="' + esc(T("Copy the code", "انسخ الكود")) + '" data-pc-copy="' + esc(x.code) + '">🔗</button><button type="button" class="iconbtn" data-pc-edit="' + x.id + '">✎</button><button type="button" class="iconbtn" data-pc-del="' + x.id + '">✕</button></span></div>' +
+        '<div class="tk__tags"><span>📦 ' + esc(pk ? fmtH(pk.hours) : T("All packages", "كل الباقات")) + "</span><span>👤 " + esc(x.client_name || T("Anyone", "أي حد")) + "</span>" + (exp ? "<span>⏳ " + esc(exp) + "</span>" : "") + (dead ? '<span class="tk__dead">' + esc(T("not active", "مش شغّال")) + "</span>" : "") + "</div>" +
+        '<div class="tk__use"><small>' + esc(T("Used ", "اتستخدم ")) + x.used + (x.max_uses != null ? " / " + x.max_uses : " · " + T("no limit", "من غير حد")) + "</small>" + (x.max_uses != null ? '<i><b style="width:' + uses + '%"></b></i>' : "") + "</div></div></div>";
     }
     function promoForm(x) {
       x = x || {};
-      return '<div class="pc pc--form" data-pc-form="' + (x.id || 0) + '">' +
-        '<input data-g="code" maxlength="24" placeholder="' + esc(T("CODE e.g. EXAM10", "الكود مثلاً EXAM10")) + '" value="' + esc(x.code || "") + '" />' +
-        '<select data-g="kind"><option value="percent"' + (x.kind !== "amount" ? " selected" : "") + ">% " + esc(T("off", "خصم")) + '</option><option value="amount"' + (x.kind === "amount" ? " selected" : "") + ">" + esc(T("fixed amount off", "مبلغ ثابت خصم")) + "</option></select>" +
-        '<input data-g="value" type="number" min="1" step="any" placeholder="' + esc(T("10", "10")) + '" value="' + esc(x.value || "") + '" />' +
-        '<select data-g="pack_id"><option value="">' + esc(T("All packages", "كل الباقات")) + "</option>" + PK.packs.map(function (y) { return '<option value="' + y.id + '"' + (x.pack_id === y.id ? " selected" : "") + ">" + esc(fmtH(y.hours) + " · " + y.price + " " + y.currency) + "</option>"; }).join("") + "</select>" +
-        '<select data-g="client_id"><option value="">' + esc(T("Anyone", "أي حد")) + "</option>" + PK.clients.map(function (c) { return '<option value="' + c.id + '"' + (x.client_id === c.id ? " selected" : "") + ">👤 " + esc(c.name) + "</option>"; }).join("") + "</select>" +
-        '<input data-g="max_uses" type="number" min="1" placeholder="' + esc(T("Max uses (∞)", "أقصى استخدام (∞)")) + '" value="' + esc(x.max_uses == null ? "" : x.max_uses) + '" />' +
-        '<label class="pc__lbl">' + esc(T("Until", "لحد")) + ' <input data-g="expires_at" type="date" value="' + esc(x.expires_at ? String(x.expires_at).slice(0, 10) : "") + '" /></label>' +
-        '<label class="pk__chk"><input type="checkbox" data-g="active"' + (x.active === false ? "" : " checked") + " /> " + esc(T("Active", "شغّال")) + "</label>" +
-        '<span class="pk__acts"><button type="button" class="btn btn--primary btn--sm" data-pc-ok>' + esc(T("Save", "احفظ")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-pc-x>' + esc(T("Cancel", "إلغاء")) + "</button></span></div>";
+      return '<div class="sx-form" data-pc-form="' + (x.id || 0) + '"><h4>' + esc(x.id ? T("Edit code", "عدّل الكود") : T("New promo code", "كود خصم جديد")) + '</h4><div class="sx-grid">' +
+        fld(T("Code", "الكود"), '<input data-g="code" maxlength="24" placeholder="EXAM10" value="' + esc(x.code || "") + '" />') +
+        fld(T("Discount type", "نوع الخصم"), '<select data-g="kind"><option value="percent"' + (x.kind !== "amount" ? " selected" : "") + ">% " + esc(T("percentage", "نسبة")) + '</option><option value="amount"' + (x.kind === "amount" ? " selected" : "") + ">" + esc(T("Fixed amount", "مبلغ ثابت")) + "</option></select>") +
+        fld(T("Value", "القيمة"), '<input data-g="value" type="number" min="1" step="any" placeholder="10" value="' + esc(x.value || "") + '" />') +
+        fld(T("Package", "الباقة"), '<select data-g="pack_id"><option value="">' + esc(T("All packages", "كل الباقات")) + "</option>" + PK.packs.map(function (y) { return '<option value="' + y.id + '"' + (x.pack_id === y.id ? " selected" : "") + ">" + esc(fmtH(y.hours) + " · " + y.price + " " + y.currency) + "</option>"; }).join("") + "</select>") +
+        fld(T("Who can use it", "مين يستخدمه"), '<select data-g="client_id"><option value="">' + esc(T("Anyone", "أي حد")) + "</option>" + PK.clients.map(function (c) { return '<option value="' + c.id + '"' + (x.client_id === c.id ? " selected" : "") + ">👤 " + esc(c.name) + "</option>"; }).join("") + "</select>") +
+        fld(T("Max uses", "أقصى استخدام"), '<input data-g="max_uses" type="number" min="1" placeholder="∞" value="' + esc(x.max_uses == null ? "" : x.max_uses) + '" />') +
+        fld(T("Valid until", "صالح لحد"), '<input data-g="expires_at" type="date" value="' + esc(x.expires_at ? String(x.expires_at).slice(0, 10) : "") + '" />') +
+        '<label class="sx-chk"><input type="checkbox" data-g="active"' + (x.active === false ? "" : " checked") + " /> " + esc(T("Active", "شغّال")) + "</label></div>" +
+        '<div class="sx-acts"><button type="button" class="btn btn--ghost btn--sm" data-pc-x>' + esc(T("Cancel", "إلغاء")) + '</button><button type="button" class="btn btn--primary btn--sm" data-pc-ok>' + esc(T("Save code", "احفظ الكود")) + "</button></div></div>";
+    }
+    function packCard(p, minPer) {
+      var per = p.price / p.hours;
+      return '<div class="pkc' + (p.active ? "" : " is-off") + (p.popular ? " is-pop" : "") + '">' + (p.popular ? '<span class="pkc__flag">⭐ ' + esc(T("Most popular", "الأكثر طلباً")) + "</span>" : "") +
+        '<span class="pkc__acts"><button type="button" class="iconbtn" title="' + esc(T("Move left", "حرّك قبل")) + '" data-pk-mv="up" data-id="' + p.id + '">‹</button><button type="button" class="iconbtn" title="' + esc(T("Move right", "حرّك بعد")) + '" data-pk-mv="down" data-id="' + p.id + '">›</button><button type="button" class="iconbtn" title="' + esc(T("Duplicate", "انسخ")) + '" data-pk-dup="' + p.id + '">⧉</button><button type="button" class="iconbtn" data-pk-edit="' + p.id + '">✎</button><button type="button" class="iconbtn" data-pk-del="' + p.id + '">✕</button></span>' +
+        '<small class="pkc__title">' + esc(p.title || T("Package", "باقة")) + '</small><b class="pkc__h">' + fmtH(p.hours) + '</b><div class="pkc__price">' + Number(p.price).toLocaleString() + " <small>" + esc(p.currency) + "</small></div>" +
+        (p.blurb ? '<p class="pkc__blurb">' + esc(p.blurb) + "</p>" : "") +
+        '<div class="pkc__meta"><span>' + (Math.round(per * 10) / 10) + " " + esc(p.currency) + T(" / hour", " / ساعة") + (per === minPer && PK.packs.length > 1 ? ' · <b class="ok">' + esc(T("best value", "أوفر")) + "</b>" : "") + "</span><span>⏳ " + p.months + T(" month(s) valid", " شهر صلاحية") + "</span>" + (p.active ? "" : '<span class="pkc__hid">' + esc(T("Hidden from clients", "مخفية عن العملاء")) + "</span>") + "</div></div>";
+    }
+    function packForm(p) {
+      return '<div class="sx-form" data-pk-form="' + (p.id || 0) + '"><h4>' + esc(p.id ? T("Edit package", "عدّل الباقة") : T("New package", "باقة جديدة")) + '</h4><div class="sx-grid">' +
+        fld(T("Hours", "الساعات"), '<input type="number" min="0.5" step="0.5" placeholder="10" value="' + esc(p.hours || "") + '" data-f="hours" />') +
+        fld(T("Price (before VAT)", "السعر (قبل الضريبة)"), '<input type="number" min="2" step="any" placeholder="900" value="' + esc(p.price || "") + '" data-f="price" />') +
+        fld(T("Currency", "العملة"), '<input maxlength="8" placeholder="AED" value="' + esc(p.currency || "AED") + '" data-f="currency" />') +
+        fld(T("Valid for (months)", "صالحة (شهور)"), '<input type="number" min="1" max="24" value="' + esc(p.months || 1) + '" data-f="months" />') +
+        fld(T("Title (optional)", "الاسم (اختياري)"), '<input maxlength="80" placeholder="' + esc(T("Exam pack", "باقة الامتحان")) + '" value="' + esc(p.title || "") + '" data-f="title" />', true) +
+        fld(T("Description (shown to clients)", "الوصف (بيظهر للعملاء)"), '<input maxlength="200" placeholder="' + esc(T("Solid commitment, regular weekly progress.", "التزام ثابت وتقدّم كل أسبوع.")) + '" value="' + esc(p.blurb || "") + '" data-f="blurb" />', true) +
+        '<label class="sx-chk"><input type="checkbox" data-f="popular"' + (p.popular ? " checked" : "") + " /> ⭐ " + esc(T("Most popular", "الأكثر طلباً")) + '</label><label class="sx-chk"><input type="checkbox" data-f="active"' + (p.active === false ? "" : " checked") + " /> " + esc(T("On sale", "معروضة")) + "</label></div>" +
+        '<div class="sx-acts"><button type="button" class="btn btn--ghost btn--sm" data-pk-x>' + esc(T("Cancel", "إلغاء")) + '</button><button type="button" class="btn btn--primary btn--sm" data-pk-ok>' + esc(T("Save package", "احفظ الباقة")) + "</button></div></div>";
     }
     function packs() {
       return api(P + "&packs=1").then(function (d) {
         var st = d.settings || {};
         PK = { packs: d.packs || [], clients: d.clients || [], promos: d.promos || [] };
-        packsEl.innerHTML = '<div class="card__head"><h2>🛒 ' + esc(T("Hours for sale on client pages", "الساعات المعروضة للبيع")) + "</h2></div>" +
-          '<div class="pk-status"><span class="' + (st.ziina ? "ok" : "off") + '">💳 Ziina: ' + esc(st.ziina ? (st.ziina_test ? T("test mode", "وضع تجربة") : T("live", "شغّال")) : T("not set up (ZIINA_API_KEY)", "مش متظبط (ZIINA_API_KEY)")) + "</span>" +
-          '<span class="' + (st.r2 ? "ok" : "off") + '">🗂 ' + esc(st.r2 ? T("Files: Cloudflare R2", "الملفات: Cloudflare R2") : T("Files: database (up to 20 MB) — R2 not set", "الملفات: قاعدة البيانات (لحد 20MB) — R2 مش متظبط")) + "</span>" +
-          '<span class="' + (st.emails ? "ok" : "off") + '">✉️ ' + esc(st.emails ? T("Portal emails on (from Ahmed Tarek)", "إيميلات البوابة شغالة (من Ahmed Tarek)") : T("Portal emails off (PORTAL_EMAILS=on)", "إيميلات البوابة مقفولة (PORTAL_EMAILS=on)")) + "</span>" +
-          '<span class="' + (st.hook ? "ok" : "off") + '">⚡ ' + esc(st.hook ? T("Instant payment confirmation on", "تأكيد الدفع الفوري شغّال") : T("Instant confirmation off", "التأكيد الفوري مقفول")) + "</span>" +
-          (st.ziina ? '<button type="button" class="btn btn--ghost btn--sm" data-pk-hook>⚡ ' + esc(st.hook ? T("Reconnect", "اربط تاني") : T("Turn on instant confirmation", "شغّل التأكيد الفوري")) + "</button>" : "") + "</div>" +
-          '<div class="pk-list">' + (d.packs || []).map(function (p) {
-            if (editing === p.id) return packForm(p);
-            return '<div class="pk' + (p.active ? "" : " is-off") + '"><b>' + fmtH(p.hours) + "</b><span>" + Number(p.price).toLocaleString() + " " + esc(p.currency) + '</span><small class="muted">' + esc((p.title || "") + " · " + p.months + T(" month(s)", " شهر") + (p.popular ? " · ⭐" : "") + (p.active ? "" : " · " + T("hidden", "مخفي"))) + "</small>" +
-              '<span class="pk__acts"><button type="button" class="iconbtn" data-pk-edit="' + p.id + '">✎</button><button type="button" class="iconbtn" data-pk-del="' + p.id + '">✕</button></span></div>';
-          }).join("") + (editing === 0 ? packForm({}) : "") + "</div>" +
-          (editing === null ? '<button type="button" class="btn btn--ghost btn--sm" data-pk-new>+ ' + esc(T("Add a package", "ضيف باقة")) + "</button>" : "") +
-          '<h3 class="pc-h">🏷 ' + esc(T("Promo codes", "أكواد الخصم")) + '</h3><p class="muted pc-hint">' + esc(T("% or a fixed amount off, on one package or all. They type it when paying, or open a link with the code already in it (🔗).", "خصم % أو مبلغ ثابت، على باقة واحدة أو الكل. العميل بيكتبه وهو بيدفع، أو يفتح لينك فيه الكود جاهز (🔗).")) + "</p>" +
-          '<div class="pk-list">' + PK.promos.map(function (x) { return promoEdit === x.id ? promoForm(x) : promoLine(x); }).join("") + (promoEdit === 0 ? promoForm() : "") + "</div>" +
-          (promoEdit === null ? '<button type="button" class="btn btn--ghost btn--sm" data-pc-new>+ ' + esc(T("New promo code", "كود خصم جديد")) + "</button>" : "") +
-          '<div class="pk-set"><label>' + esc(T("Free cancellation up to", "الإلغاء المجاني لحد")) + ' <input type="number" min="0" max="168" value="' + (st.cancel_hours != null ? st.cancel_hours : 24) + '" data-pk-cancel /> ' + esc(T("hours before", "ساعة قبل الدرس")) + "</label>" +
-          '<label>' + esc(T("Lesson lengths they can ask for (min)", "مدد الدروس المسموحة (دقيقة)")) + ' <input value="' + esc((st.lengths || []).join(", ")) + '" data-pk-lengths /></label>' +
-          '<label>' + esc(T("VAT added on top", "الضريبة فوق السعر")) + ' <input type="number" min="0" max="30" step="0.5" value="' + (st.vat != null ? st.vat : 5) + '" data-pk-vat /> %</label>' +
-          '<label>' + esc(T("TRN (on invoices)", "الرقم الضريبي (على الفواتير)")) + ' <input value="' + esc(st.trn || "") + '" data-pk-trn placeholder="100…" /></label>' +
-          '<label>' + esc(T("Invoice name", "الاسم على الفاتورة")) + ' <input value="' + esc(st.biz || "Ahmed Tarek") + '" data-pk-biz /></label>' +
-          '<label>' + esc(T("Address", "العنوان")) + ' <input value="' + esc(st.biz_address || "") + '" data-pk-addr /></label>' +
-          '<button type="button" class="btn btn--ghost btn--sm" data-pk-save>' + esc(T("Save", "احفظ")) + "</button></div>";
+        var minPer = PK.packs.length ? Math.min.apply(null, PK.packs.map(function (p) { return p.price / p.hours; })) : 0;
+        var chip = function (ok, txt) { return '<span class="sx-st' + (ok ? " ok" : "") + '"><i></i>' + esc(txt) + "</span>"; };
+        packsEl.innerHTML =
+          '<div class="sx-head"><div><h2>🛒 ' + esc(T("Sell hours", "بيع الساعات")) + '</h2><p class="muted">' + esc(T("What clients can buy on their page, the codes they can use, and the rules.", "اللي العملاء يقدروا يشتروه من صفحتهم، الأكواد، والقواعد.")) + "</p></div>" +
+          (st.ziina ? '<button type="button" class="btn btn--ghost btn--sm" data-pk-hook>⚡ ' + esc(st.hook ? T("Reconnect Ziina", "اربط Ziina تاني") : T("Turn on instant confirmation", "شغّل التأكيد الفوري")) + "</button>" : "") + "</div>" +
+          '<div class="sx-status">' +
+            chip(st.ziina, "Ziina · " + (st.ziina ? (st.ziina_test ? T("test mode", "تجربة") : T("live", "شغّال")) : T("not set up", "مش متظبط"))) +
+            chip(st.hook, st.hook ? T("Instant confirmation", "تأكيد فوري") : T("Instant confirmation off", "التأكيد الفوري مقفول")) +
+            chip(st.emails, st.emails ? T("Emails from Ahmed Tarek", "إيميلات من Ahmed Tarek") : T("Emails off", "الإيميلات مقفولة")) +
+            chip(true, T("Files kept 30 days", "الملفات 30 يوم")) + "</div>" +
+
+          '<section class="sx-sec"><div class="sx-sec__h"><h3>📦 ' + esc(T("Packages", "الباقات")) + " <small>" + PK.packs.length + "</small></h3></div>" +
+          '<div class="pkc-grid">' + PK.packs.map(function (p) { return editing === p.id ? "" : packCard(p, minPer); }).join("") +
+          (editing === null ? '<button type="button" class="pkc pkc--add" data-pk-new><span>＋</span>' + esc(T("Add a package", "ضيف باقة")) + "</button>" : "") + "</div>" +
+          (editing !== null ? packForm(editing ? PK.packs.filter(function (p) { return p.id === editing; })[0] || {} : {}) : "") + "</section>" +
+
+          '<section class="sx-sec"><div class="sx-sec__h"><h3>🏷 ' + esc(T("Promo codes", "أكواد الخصم")) + " <small>" + PK.promos.length + '</small></h3><p class="muted">' + esc(T("% or a fixed amount, on one package or all. Share the code, or the client's link + ?code=CODE.", "نسبة أو مبلغ ثابت، على باقة أو الكل. ابعت الكود، أو لينك العميل + ?code=CODE.")) + "</p></div>" +
+          '<div class="tk-grid">' + PK.promos.map(function (x) { return promoEdit === x.id ? "" : promoLine(x); }).join("") +
+          (promoEdit === null ? '<button type="button" class="tk tk--add" data-pc-new><span>＋</span>' + esc(T("New promo code", "كود خصم جديد")) + "</button>" : "") + "</div>" +
+          (promoEdit !== null ? promoForm(promoEdit ? PK.promos.filter(function (x) { return x.id === promoEdit; })[0] || {} : {}) : "") + "</section>" +
+
+          '<section class="sx-sec"><div class="sx-sec__h"><h3>⚙️ ' + esc(T("Rules & invoices", "القواعد والفواتير")) + '</h3></div><div class="sx-form sx-form--flat"><div class="sx-grid">' +
+          fld(T("Free cancellation up to (hours before)", "الإلغاء المجاني لحد (ساعة قبل)"), '<input type="number" min="0" max="168" value="' + (st.cancel_hours != null ? st.cancel_hours : 24) + '" data-pk-cancel />') +
+          fld(T("Lesson lengths (minutes)", "مدد الدروس (دقيقة)"), '<input value="' + esc((st.lengths || []).join(", ")) + '" data-pk-lengths placeholder="30, 60, 90" />') +
+          fld(T("VAT added on top (%)", "الضريبة فوق السعر (%)"), '<input type="number" min="0" max="30" step="0.5" value="' + (st.vat != null ? st.vat : 5) + '" data-pk-vat />') +
+          fld(T("TRN (shown on invoices)", "الرقم الضريبي (على الفواتير)"), '<input value="' + esc(st.trn || "") + '" data-pk-trn placeholder="100xxxxxxxxxxxx" />') +
+          fld(T("Name on invoices", "الاسم على الفاتورة"), '<input value="' + esc(st.biz || "Ahmed Tarek") + '" data-pk-biz />') +
+          fld(T("Address on invoices", "العنوان على الفاتورة"), '<input value="' + esc(st.biz_address || "") + '" data-pk-addr />') +
+          '</div><p class="muted sx-note">⚠️ ' + esc(T("Charge VAT only if you're VAT-registered (TRN). Otherwise set it to 0.", "اجمع ضريبة بس لو إنت مسجّل ضريبياً (عندك TRN). غير كده خليها 0.")) + '</p><div class="sx-acts"><button type="button" class="btn btn--primary btn--sm" data-pk-save>' + esc(T("Save rules", "احفظ القواعد")) + "</button></div></div></section>";
         packsEl.hidden = false;
       }).catch(function () { packsEl.hidden = true; });
-    }
-    function packForm(p) {
-      return '<div class="pk pk--form" data-pk-form="' + (p.id || 0) + '"><input type="number" min="0.5" step="0.5" placeholder="' + esc(T("Hours", "ساعات")) + '" value="' + esc(p.hours || "") + '" data-f="hours" />' +
-        '<input type="number" min="2" step="any" placeholder="' + esc(T("Price", "السعر")) + '" value="' + esc(p.price || "") + '" data-f="price" /><input maxlength="8" placeholder="AED" value="' + esc(p.currency || "AED") + '" data-f="currency" />' +
-        '<input type="number" min="1" max="24" placeholder="' + esc(T("Months valid", "شهور الصلاحية")) + '" value="' + esc(p.months || 1) + '" data-f="months" /><input maxlength="80" placeholder="' + esc(T("Title (optional)", "اسم (اختياري)")) + '" value="' + esc(p.title || "") + '" data-f="title" />' +
-        '<label class="pk__chk"><input type="checkbox" data-f="popular"' + (p.popular ? " checked" : "") + " /> ⭐ " + esc(T("Most popular", "الأكثر طلباً")) + '</label><label class="pk__chk"><input type="checkbox" data-f="active"' + (p.active === false ? "" : " checked") + " /> " + esc(T("On sale", "معروض")) + "</label>" +
-        '<span class="pk__acts"><button type="button" class="btn btn--primary btn--sm" data-pk-ok>' + esc(T("Save", "احفظ")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-pk-x>' + esc(T("Cancel", "إلغاء")) + "</button></span></div>";
     }
     packsEl.addEventListener("click", function (ev) {
       var b = ev.target.closest("button"); if (!b) return; var v;
       if (b.hasAttribute("data-pk-new")) { editing = 0; return packs(); }
+      if ((v = b.getAttribute("data-pk-mv"))) return api(P + "&do=pack_move", { method: "POST", body: { id: Number(b.getAttribute("data-id")), dir: v } }).then(packs);
+      if ((v = b.getAttribute("data-pk-dup"))) {
+        var o = PK.packs.filter(function (x) { return x.id === Number(v); })[0]; if (!o) return;
+        return api(P + "&do=pack", { method: "POST", body: { hours: o.hours, price: o.price, currency: o.currency, months: o.months, title: (o.title || "") + T(" (copy)", " (نسخة)"), blurb: o.blurb, popular: false, active: false } })
+          .then(function () { toast(T("Copied — it's hidden until you turn it on", "اتنسخت — مخفية لحد ما تشغّلها")); packs(); });
+      }
       if (b.hasAttribute("data-pk-hook")) {
         busy(b, true);
         return api(P + "&do=ziina_hook", { method: "POST" }).then(function () { toast("⚡ " + T("Ziina will now confirm payments instantly ✓", "Ziina هيأكّد الدفع فوراً ✓")); packs(); })
@@ -2426,7 +2486,7 @@
       if ((v = b.getAttribute("data-pk-del"))) { if (!confirm(T("Remove this package from sale?", "تشيل الباقة دي من البيع؟"))) return; return api(P + "&pack=" + v, { method: "DELETE" }).then(packs); }
       if (b.hasAttribute("data-pk-ok")) {
         var f = b.closest("[data-pk-form]"), g = function (k) { var el = f.querySelector('[data-f="' + k + '"]'); return el.type === "checkbox" ? el.checked : el.value; };
-        return api(P + "&do=pack", { method: "POST", body: { id: Number(f.getAttribute("data-pk-form")) || null, hours: g("hours"), price: g("price"), currency: g("currency"), months: g("months"), title: g("title"), popular: g("popular"), active: g("active") } })
+        return api(P + "&do=pack", { method: "POST", body: { id: Number(f.getAttribute("data-pk-form")) || null, hours: g("hours"), price: g("price"), currency: g("currency"), months: g("months"), title: g("title"), blurb: g("blurb"), popular: g("popular"), active: g("active") } })
           .then(function () { editing = null; toast(T("Saved ✓", "اتحفظ ✓")); packs(); }).catch(function (e) { toast(e.message, true); });
       }
       if (b.hasAttribute("data-pk-save")) {
@@ -2437,6 +2497,36 @@
     });
 
     return { load: load, inbox: inbox, packs: packs };
+  })();
+
+  /* 📞 a country-code dropdown beside every phone field (owner, 2026-12-02): picking a country puts its
+     code at the start of the number; typing a number with a code picks the country */
+  (function () {
+    var CC = [["AE", "+971"], ["EG", "+20"], ["SA", "+966"], ["US", "+1"], ["GB", "+44"], ["TR", "+90"], ["QA", "+974"], ["KW", "+965"], ["OM", "+968"], ["BH", "+973"], ["JO", "+962"], ["LB", "+961"], ["MA", "+212"], ["DZ", "+213"], ["TN", "+216"], ["IQ", "+964"], ["PS", "+970"], ["SY", "+963"], ["SD", "+249"], ["LY", "+218"], ["YE", "+967"], ["IN", "+91"], ["PK", "+92"], ["BD", "+880"], ["DE", "+49"], ["FR", "+33"], ["NL", "+31"], ["IT", "+39"], ["ES", "+34"], ["SE", "+46"], ["CH", "+41"], ["AU", "+61"], ["MY", "+60"], ["ID", "+62"], ["NG", "+234"], ["ZA", "+27"], ["KE", "+254"], ["CA", "+1"]];
+    var flag = function (iso) { return window.Country && Country.flag ? Country.flag(iso) : iso; };
+    var name = function (iso) { try { return new Intl.DisplayNames([T("en", "ar")], { type: "region" }).of(iso); } catch (e) { return iso; } };
+    function codeOf(v) { v = String(v || "").replace(/[^\d+]/g, ""); return CC.filter(function (c) { return v.indexOf(c[1]) === 0; }).sort(function (a, b) { return b[1].length - a[1].length; })[0]; }
+    function enhance(input) {
+      if (!input || input.dataset.cc) return;
+      input.dataset.cc = "1";
+      var box = document.createElement("div"); box.className = "phonefield";
+      var sel = document.createElement("select"); sel.setAttribute("aria-label", T("Country code", "كود الدولة"));
+      sel.innerHTML = '<option value="">🌍 ' + esc(T("Code", "الكود")) + "</option>" + CC.map(function (c) { return '<option value="' + c[0] + '">' + flag(c[0]) + " " + c[1] + " · " + esc(name(c[0])) + "</option>"; }).join("");
+      input.parentNode.insertBefore(box, input); box.appendChild(sel); box.appendChild(input);
+      var fromInput = function () { var c = codeOf(input.value); if (c && (!sel.value || CC.filter(function (x) { return x[0] === sel.value; })[0][1] !== c[1])) sel.value = c[0]; if (!input.value) sel.value = ""; };
+      sel.addEventListener("change", function () {
+        var c = CC.filter(function (x) { return x[0] === sel.value; })[0]; if (!c) return;
+        var old = codeOf(input.value), rest = input.value.trim();
+        rest = old ? rest.replace(/^\s*\+?\s*/, "+").slice(old[1].length) : rest.replace(/^\+/, "");
+        input.value = c[1] + " " + rest.trim().replace(/^0+/, "");
+        input.dispatchEvent(new Event("input", { bubbles: true })); input.focus();
+      });
+      input.addEventListener("input", fromInput); input.addEventListener("change", fromInput);
+      // values set from code (opening the edit form) do not fire events: check now and then
+      new MutationObserver(fromInput).observe(input.closest("form") || document.body, { attributes: true, subtree: true, attributeFilter: ["hidden", "class"] });
+      fromInput();
+    }
+    ["#addClientForm", "#editClientForm"].forEach(function (f) { var el = $(f); if (el) enhance(el.elements.phone); });
   })();
 
   /* ---------------- go ---------------- */

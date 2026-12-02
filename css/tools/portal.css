@@ -301,3 +301,5 @@
 [dir="rtl"] .pt-tabbar .pt-badge { right: auto; left: -12px; }
 [dir="rtl"] .pt-balance__big small { margin-left: 0; margin-right: 6px; }
 .pt-tabbar em { font-style: normal; }
+.pack__blurb { margin: 8px 0 0; color: var(--ink-2); font-size: .9rem; line-height: 1.45; }
+.pack__save { margin-top: 8px; align-self: flex-start; font-size: .78rem; font-weight: 800; color: var(--ok); background: var(--ok-soft); padding: 3px 10px; border-radius: 99px; }
