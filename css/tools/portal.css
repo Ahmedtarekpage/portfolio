@@ -303,3 +303,19 @@
 .pt-tabbar em { font-style: normal; }
 .pack__blurb { margin: 8px 0 0; color: var(--ink-2); font-size: .9rem; line-height: 1.45; }
 .pack__save { margin-top: 8px; align-self: flex-start; font-size: .78rem; font-weight: 800; color: var(--ok); background: var(--ok-soft); padding: 3px 10px; border-radius: 99px; }
+
+/* floating "message Ahmed" button with the unread count (owner, 2026-12-02) */
+.pt-fab { position: fixed; right: 22px; bottom: 22px; z-index: 40; display: inline-flex; align-items: center; gap: 10px; padding: 0 20px 0 16px; height: 58px; border-radius: 99px;
+  background: linear-gradient(145deg, #25d366, #0f9d58); color: #fff !important; text-decoration: none; font: 800 .95rem Inter, Cairo, sans-serif;
+  box-shadow: 0 14px 30px -10px rgba(15, 157, 88, .7), inset 0 2px 0 rgba(255,255,255,.25); transition: transform .18s cubic-bezier(.3,1.5,.5,1); }
+.pt-fab:hover { transform: translateY(-2px) scale(1.03); }
+.pt-fab > span { font-size: 1.5rem; line-height: 1; }
+.pt-fab em { font-style: normal; }
+.pt-fab__n { position: absolute; top: -6px; right: -4px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 99px; background: #ef4444; color: #fff; font: 800 .78rem/24px Inter, sans-serif; font-style: normal; text-align: center; box-shadow: 0 0 0 3px #fff; animation: pt-pop .4s cubic-bezier(.3,1.6,.5,1); }
+[dir="rtl"] .pt-fab { right: auto; left: 22px; }
+[dir="rtl"] .pt-fab__n { right: auto; left: -4px; }
+@media (max-width: 820px) {
+  .pt-fab { bottom: calc(78px + env(safe-area-inset-bottom)); right: 14px; width: 58px; padding: 0; justify-content: center; }
+  .pt-fab em { display: none; }
+  [dir="rtl"] .pt-fab { left: 14px; }
+}

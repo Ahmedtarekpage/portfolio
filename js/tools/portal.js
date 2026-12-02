@@ -81,6 +81,8 @@
     $$("[data-tab]").forEach(function (a) { a.classList.toggle("is-on", a.getAttribute("data-tab") === x); });
     if (!quiet) { track("tab:" + x); if (x === "buy") track("pack_view"); }
     if (x === "messages") chatOpen(); else chatStop();
+    // the floating "message Ahmed" button sits on every tab except the chat itself
+    $("#chatFab").hidden = x === "messages";
     if (x === "progress" && D) renderChart();
     window.scrollTo(0, 0);
   }
@@ -409,7 +411,7 @@
 
   /* ---------------- chat ---------------- */
   var msgs = [], lastId = 0, seenId = 0, poll = null, sending = false;
-  function badge(n) { [$("#navBadge"), $("#barBadge")].forEach(function (b) { b.hidden = !n; b.textContent = n > 9 ? "9+" : n; }); document.title = (n ? "(" + n + ") " : "") + t("Your lessons", "دروسك"); }
+  function badge(n) { [$("#navBadge"), $("#barBadge"), $("#fabBadge")].forEach(function (b) { b.hidden = !n; b.textContent = n > 9 ? "9+" : n; }); document.title = (n ? "(" + n + ") " : "") + t("Your lessons", "دروسك"); }
   function chatOpen() {
     chatFetch(false);
     clearInterval(poll); poll = setInterval(function () { if (!document.hidden) chatFetch(false); }, 3500);
