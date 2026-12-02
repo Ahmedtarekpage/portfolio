@@ -9,7 +9,7 @@ self.addEventListener("push", function (e) {
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: "New message", body: e.data ? e.data.text() : "" }; }
   e.waitUntil(self.registration.showNotification(d.title || "Ahmed Tarek", {
     body: d.body || "",
-    icon: "/logo/icon-192.png",
+    icon: "/assets/ahmed-icon-192.png",
     badge: "/logo/icon-96.png",
     tag: d.tag || "note",
     renotify: true,

@@ -11,7 +11,7 @@ window.Invoice = (function () {
     var T = function (en, a) { return ar ? a : en; };
     var tax = inv.vat > 0;
     return '<div class="inv" dir="' + (ar ? "rtl" : "ltr") + '">' +
-      '<div class="inv__top"><div class="inv__brand"><span class="inv__mark">A</span><div><b>' + esc(inv.seller.name) + "</b><small>" + esc(inv.seller.address) + "<br>" + esc(inv.seller.web) + (inv.seller.trn ? "<br>TRN " + esc(inv.seller.trn) : "") + "</small></div></div>" +
+      '<div class="inv__top"><div class="inv__brand"><img class="inv__mark" src="https://ahmedtarek.tech/assets/ahmed-icon-192.png" alt="" /><div><b>' + esc(inv.seller.name) + "</b><small>" + esc(inv.seller.address) + "<br>" + esc(inv.seller.web) + (inv.seller.trn ? "<br>TRN " + esc(inv.seller.trn) : "") + "</small></div></div>" +
       '<div class="inv__title"><h2>' + (tax && inv.seller.trn ? T("Tax invoice", "فاتورة ضريبية") : T("Invoice", "فاتورة")) + "</h2><small>#" + esc(inv.no) + "</small>" +
       '<span class="inv__paid">' + (inv.status === "completed" ? "✓ " + T("PAID", "مدفوعة") : esc(inv.status)) + "</span>" + (inv.test ? '<span class="inv__test">🧪 ' + T("TEST — no money moved", "تجربة — مفيش فلوس اتحركت") + "</span>" : "") + "</div></div>" +
       '<div class="inv__meta"><div><span>' + T("Billed to", "إلى") + "</span><b>" + esc(inv.buyer.name) + "</b><small>" + esc([inv.buyer.email, inv.buyer.phone].filter(Boolean).join(" · ")) + "</small></div>" +
@@ -29,7 +29,7 @@ window.Invoice = (function () {
   var CSS = '.inv{font:14px/1.5 Inter,system-ui,sans-serif;color:#121117;background:#fff;padding:28px 26px;}' +
     '.inv__top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:2px solid #121117;padding-bottom:14px}' +
     '.inv__brand{display:flex;gap:10px;align-items:center}.inv__brand small{display:block;color:#6a697c;font-size:11px;line-height:1.4}' +
-    '.inv__mark{width:38px;height:38px;border-radius:10px;background:#121117;color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px}' +
+    '.inv__mark{width:44px;height:44px;border-radius:12px;object-fit:cover;display:block}' +
     '.inv__title{text-align:end;display:grid;justify-items:end;gap:2px}.inv__title h2{margin:0;font-size:20px;letter-spacing:-.02em}.inv__title small{color:#6a697c}' +
     '.inv__paid{display:inline-block;margin-top:6px;font-weight:800;font-size:11px;letter-spacing:.08em;color:#12a150;border:2px solid #12a150;border-radius:6px;padding:2px 8px;transform:rotate(-4deg)}' +
     '.inv__test{display:inline-block;margin-top:4px;font-weight:800;font-size:11px;color:#b45309;background:#fff4e5;border:1px dashed #f6b96a;border-radius:6px;padding:2px 8px}.inv__meta{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}.inv__meta span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6a697c}.inv__meta small{display:block;color:#6a697c}' +

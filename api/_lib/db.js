@@ -156,6 +156,9 @@ async function migrate(sql) {
   await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS is_test BOOLEAN NOT NULL DEFAULT false`;
   // or switched on per client from admin (owner, 2026-12-02)
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS test_buyer BOOLEAN NOT NULL DEFAULT false`;
+  // a client can ask for a repeating lesson: { interval: 1|2, until: credit|count|date, count, until_date }
+  await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS repeat JSONB`;
+  await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS series_id TEXT`;
   const [seeded] = await sql`SELECT 1 FROM app_settings WHERE key = 'packs_seed_v1'`;
   if (!seeded) {
     const seed = [

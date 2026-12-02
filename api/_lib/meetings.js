@@ -422,7 +422,7 @@ const hoursWord = (h) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/,
  * else short: a series must not take hours that a meeting already in the
  * diary was counting on, even when the new date comes first.
  */
-async function creditFor(sql, clientId, candidates, hours, skip = []) {
+export async function creditFor(sql, clientId, candidates, hours, skip = []) {
   const today = todayIn(adminZone(await getSettings(sql)));
   const packages = await sql`SELECT id, hours, purchased_at, expires_at FROM hour_packages WHERE client_id = ${clientId}`;
   const sessions = await sql`SELECT id, session_date, hours FROM client_sessions WHERE client_id = ${clientId}`;
@@ -460,7 +460,7 @@ async function creditFor(sql, clientId, candidates, hours, skip = []) {
 }
 
 /** Works a rule out into meetings. Returns { error } or { occurrences, note, stopped }. */
-async function planSeries(sql, clientId, b, m, rule) {
+export async function planSeries(sql, clientId, b, m, rule) {
   const hours = m.duration / 60;
   // days in another zone (the admin's): the same first instant, read on that zone's clock
   let dates;

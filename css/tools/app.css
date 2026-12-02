@@ -1136,3 +1136,6 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 @media (max-width: 640px) { .ib-tab { top: auto; bottom: 96px; } }
 .ap-testbtn { margin-inline-start: auto; border: 2px dashed #f6b96a; background: #fff4e5; color: #b45309; border-radius: 99px; padding: 6px 14px; font: 800 .82rem var(--font-ui); cursor: pointer; }
 .ap-testbtn.is-on { border-style: solid; border-color: #f59e0b; background: #f59e0b; color: #fff; }
+.areq__rep { font-weight: 700; color: var(--blue); }
+.areq__all { justify-self: start; }
+.areq__hint { font-size: .8rem; margin: 0; }

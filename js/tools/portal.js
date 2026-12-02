@@ -165,7 +165,7 @@
     el.hidden = !list.length; if (!list.length) return;
     el.innerHTML = '<div class="pt-card__head"><h3>' + t("Your requests", "طلباتك") + "</h3></div>" + list.map(function (r) {
       var s = STATUS[r.status] || ["•", r.status];
-      return '<div class="pt-req pt-req--' + r.status + '"><div class="pt-req__top"><span>' + s[0] + " <b>" + (r.kind === "book" ? t("New lesson", "درس جديد") : t("Move a lesson", "تغيير ميعاد")) + "</b> · " + r.duration_min + t(" min", " دقيقة") + '</span><span class="pt-tag">' + esc(s[1]) + "</span></div>" +
+      return '<div class="pt-req pt-req--' + r.status + '"><div class="pt-req__top"><span>' + s[0] + " <b>" + (r.kind === "book" ? t("New lesson", "درس جديد") : t("Move a lesson", "تغيير ميعاد")) + "</b> · " + r.duration_min + t(" min", " دقيقة") + (r.repeat ? " · 🔁 " + (r.repeat.interval === 2 ? t("every 2 weeks", "كل أسبوعين") : t("every week", "كل أسبوع")) : "") + '</span><span class="pt-tag">' + esc(s[1]) + "</span></div>" +
         (r.status === "approved" && r.chosen ? '<div class="pt-req__when">📅 ' + esc(when(r.chosen)) + "</div>"
           : r.status === "countered" ? '<div class="pt-req__when">🕐 ' + esc(when(r.counter.starts_at)) + '</div><div class="pt-alert__acts"><button type="button" class="pt-btn pt-btn--main pt-btn--sm" data-ans="' + r.id + '" data-yes="1">' + t("Accept", "موافق") + '</button><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-ans="' + r.id + '">' + t("Decline", "لا") + "</button></div>"
           : '<div class="pt-req__slots">' + r.slots.map(function (x) { return "<span>" + esc(when(x.starts_at)) + "</span>"; }).join("") + "</div>") +
@@ -256,10 +256,12 @@
 
   /* ---------------- booking: the times THEY are free, in their zone ---------------- */
   function lenLabel(n) { return n < 60 ? n + t(" min", " دقيقة") : AR ? hrs(n / 60) : fmtH(n / 60); }
+  function addDaysIso(d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
   function bookWizard(move) {
     var lengths = (D.portal && D.portal.lengths) || [30, 60, 90];
-    var st = { step: 0, tz: tz, len: move ? move.duration_min : (lengths.indexOf(60) >= 0 ? 60 : lengths[0]), day: null, picks: [], note: "" };
-    var STEPS = move ? ["zone", "times", "send"] : ["zone", "length", "times", "send"];
+    var st = { step: 0, tz: tz, len: move ? move.duration_min : (lengths.indexOf(60) >= 0 ? 60 : lengths[0]), day: null, picks: [], note: "",
+      rep: { interval: 0, until: "credit", count: 8, until_date: "" } };
+    var STEPS = move ? ["zone", "times", "review"] : ["zone", "length", "repeat", "times", "review"];
     track(move ? "move_start" : "book_start");
     var free = freeHours();
     if (!move && free < Math.min.apply(null, lengths) / 60) {
@@ -271,6 +273,22 @@
     function makeDays() { days = []; for (var i = 0; i < 28; i++) days.push(Meet.localFields(new Date(Date.now() + i * 864e5), st.tz).date); days = days.filter(function (v, k, a) { return a.indexOf(v) === k; }); st.day = days[0]; }
     makeDays();
     function pretty(p) { return when(Meet.zonedToUtc(p, st.tz).toISOString(), st.tz); }
+    var creditLessons = function () { return Math.max(0, Math.floor((free * 60 + 1e-6) / st.len)); };
+    /* every lesson the request would make, worked out here for the review (Ahmed's confirmation makes the real ones) */
+    function lessons() {
+      if (!st.rep.interval) return st.picks.slice();
+      var out = [], cap = st.rep.until === "count" ? st.rep.count : st.rep.until === "credit" ? creditLessons() : 60;
+      for (var w = 0; w < 60 && out.length < 400; w++) {
+        st.picks.forEach(function (p) {
+          var d = addDaysIso(p.slice(0, 10), w * 7 * st.rep.interval);
+          if (st.rep.until === "date" && st.rep.until_date && d > st.rep.until_date) return;
+          out.push(d + p.slice(10));
+        });
+      }
+      out.sort();
+      return out.slice(0, Math.min(cap, 60));
+    }
+    var REPS = [[0, "1️⃣", t("Just once", "مرة واحدة"), t("One lesson — Ahmed picks one of your times", "درس واحد — أحمد يختار وقت من أوقاتك")], [1, "🔁", t("Every week", "كل أسبوع"), t("Same day and time, every week", "نفس اليوم والساعة كل أسبوع")], [2, "🗓️", t("Every 2 weeks", "كل أسبوعين"), t("Same day and time, every other week", "نفس اليوم والساعة كل أسبوعين")]];
     function draw() {
       var key = STEPS[st.step], body = "";
       if (key === "zone") {
@@ -280,6 +298,16 @@
           var ok = n / 60 <= free + 1e-9;
           return '<button type="button" class="pt-pick' + (st.len === n ? " is-on" : "") + '" data-len="' + n + '"' + (ok ? "" : " disabled") + "><b>" + lenLabel(n) + "</b><small>" + (ok ? t("after: " + fmtH(free - n / 60) + " free", "بعدها: " + hrs(free - n / 60) + " متاحة") : t("not enough hours", "الساعات مش كفاية")) + "</small></button>";
         }).join("") + "</div>";
+      } else if (key === "repeat") {
+        var cl = creditLessons();
+        body = "<h2>" + t("How often?", "كل قد إيه؟") + '</h2><p class="pt-muted">' + t("One lesson, or a regular slot that repeats.", "درس واحد، ولا ميعاد ثابت بيتكرر.") + '</p><div class="rp-cards">' + REPS.map(function (r, i) {
+          return '<button type="button" class="rp-card' + (st.rep.interval === r[0] ? " is-on" : "") + '" data-rep="' + r[0] + '" style="animation-delay:' + i * 70 + 'ms"><span class="rp-card__ic">' + r[1] + "</span><b>" + r[2] + "</b><small>" + r[3] + "</small><i class=\"rp-card__tick\">✓</i></button>";
+        }).join("") + "</div>" +
+        (st.rep.interval ? '<h3 class="rp-h">' + t("Until…", "لحد…") + '</h3><div class="rp-cards rp-cards--until">' +
+          '<button type="button" class="rp-card rp-card--sm' + (st.rep.until === "credit" ? " is-on" : "") + '" data-until="credit"><span class="rp-card__ic">⏳</span><b>' + t("My hours run out", "ساعاتي تخلص") + "</b><small>" + t("≈ " + cl + " lesson" + (cl === 1 ? "" : "s") + " with " + fmtH(free), "≈ " + cl + " درس بـ" + hrs(free)) + '</small><i class="rp-card__tick">✓</i></button>' +
+          '<button type="button" class="rp-card rp-card--sm' + (st.rep.until === "count" ? " is-on" : "") + '" data-until="count"><span class="rp-card__ic">#️⃣</span><b>' + t("A number of lessons", "عدد دروس") + '</b><small><span class="rp-step"><i data-cnt="-1">−</i><em>' + st.rep.count + "</em><i data-cnt=\"1\">+</i></span></small><i class=\"rp-card__tick\">✓</i></button>" +
+          '<button type="button" class="rp-card rp-card--sm' + (st.rep.until === "date" ? " is-on" : "") + '" data-until="date"><span class="rp-card__ic">📆</span><b>' + t("A date", "تاريخ") + '</b><small><input type="date" id="rpDate" min="' + Meet.localFields(new Date(), st.tz).date + '" value="' + esc(st.rep.until_date) + '" /></small><i class="rp-card__tick">✓</i></button></div>' +
+          (st.rep.until === "count" && st.rep.count > cl ? '<p class="pt-fb pt-fb--warn">⏳ ' + t("Your hours cover " + cl + " of these — buy more hours to book them all.", "ساعاتك تكفي " + cl + " بس — اشتري ساعات عشان تحجزهم كلهم.") + "</p>" : "") : "");
       } else if (key === "times") {
         var dayBtns = days.map(function (d) {
           var dt = new Date(d + "T12:00:00"), n = st.picks.filter(function (p) { return p.indexOf(d) === 0; }).length;
@@ -296,21 +324,36 @@
           }
           return chips ? '<div class="pt-part"><span>' + p[0] + '</span><div class="pt-times">' + chips + "</div></div>" : "";
         }).join("");
-        var exp = D.totals.nextExpiry, late = exp && exp.hours > 0 ? st.picks.filter(function (p) { return p.slice(0, 10) > String(exp.date).slice(0, 10); }).length : 0;
-        body = "<h2>" + t("When are you free?", "إنت فاضي إمتى؟") + '</h2><p class="pt-muted">' + t("Tap <b>2–3 times</b> that work for you (" + esc(Meet.zoneLabel(st.tz)) + "). Ahmed confirms one, or suggests another.", "اختار <b>2–3 أوقات</b> تناسبك (" + esc(Meet.zoneLabel(st.tz)) + "). أحمد هيأكّد واحد، أو يقترح غيره.") + "</p>" +
+        var rep = st.rep.interval;
+        body = "<h2>" + (rep ? t("Your weekly time(s)", "ميعادك الأسبوعي") : t("When are you free?", "إنت فاضي إمتى؟")) + '</h2><p class="pt-muted">' +
+          (rep ? t("Pick the first lesson(s). Each time you pick repeats " + (rep === 2 ? "every 2 weeks" : "every week") + " (" + esc(Meet.zoneLabel(st.tz)) + ").", "اختار أول درس. كل وقت بتختاره بيتكرر " + (rep === 2 ? "كل أسبوعين" : "كل أسبوع") + " (" + esc(Meet.zoneLabel(st.tz)) + ").")
+            : t("Tap <b>2–3 times</b> that work for you (" + esc(Meet.zoneLabel(st.tz)) + "). Ahmed confirms one, or suggests another.", "اختار <b>2–3 أوقات</b> تناسبك (" + esc(Meet.zoneLabel(st.tz)) + "). أحمد هيأكّد واحد، أو يقترح غيره.")) + "</p>" +
           '<div class="pt-days">' + dayBtns + "</div>" + (parts || '<p class="pt-muted">' + t("No times left on this day — pick another day.", "مفيش أوقات فاضلة في اليوم ده — اختار يوم تاني.") + "</p>") +
-          '<div class="pt-chosen">' + (st.picks.length ? st.picks.map(function (p) { return '<span class="pt-chip">' + esc(pretty(p)) + ' <button type="button" data-unpick="' + p + '" aria-label="' + t("Remove", "شيل") + '">✕</button></span>'; }).join("") : '<span class="pt-muted">' + t("No times picked yet", "لسه مختارتش أوقات") + "</span>") + "</div>" +
-          (st.picks.length === 1 ? '<p class="pt-fb">👍 ' + t("One more time or two makes it easier to find a match.", "وقت أو اتنين كمان بيسهّلوا نلاقي ميعاد مناسب.") + "</p>" : st.picks.length >= 2 ? '<p class="pt-fb pt-fb--ok">✅ ' + t(st.picks.length + " times — great.", st.picks.length + " أوقات — تمام كده.") + "</p>" : "") +
-          (late ? '<p class="pt-fb pt-fb--warn">⏳ ' + t(fmtH(exp.hours) + " of your hours expire on " + fmtDate(exp.date) + ". A lesson after that date won't use them.", hrs(exp.hours) + " من ساعاتك بتنتهي " + fmtDate(exp.date) + ". الدرس بعد التاريخ ده مش هيستخدمهم.") + "</p>" : "");
+          '<div class="pt-chosen">' + (st.picks.length ? st.picks.map(function (p) { return '<span class="pt-chip">' + (rep ? "🔁 " : "") + esc(pretty(p)) + ' <button type="button" data-unpick="' + p + '" aria-label="' + t("Remove", "شيل") + '">✕</button></span>'; }).join("") : '<span class="pt-muted">' + t("No times picked yet", "لسه مختارتش أوقات") + "</span>") + "</div>" +
+          (!rep && st.picks.length === 1 ? '<p class="pt-fb">👍 ' + t("One more time or two makes it easier to find a match.", "وقت أو اتنين كمان بيسهّلوا نلاقي ميعاد مناسب.") + "</p>" : "") +
+          (rep && st.picks.length ? '<p class="pt-fb pt-fb--ok">🔁 ' + t(st.picks.length === 1 ? "1 lesson a week" : st.picks.length + " lessons a week", st.picks.length === 1 ? "درس واحد في الأسبوع" : st.picks.length + " دروس في الأسبوع") + (rep === 2 ? t(" (every other week)", " (كل أسبوعين)") : "") + "</p>" : "");
       } else {
-        body = "<h2>" + (move ? t("Move this lesson?", "تغيّر ميعاد الدرس ده؟") : t("Ready to send", "جاهز تبعت")) + '</h2><div class="pt-sum">' +
-          (move ? "<div><span>" + t("Now", "دلوقتي") + "</span><b>" + esc(when(move.starts_at, st.tz)) + "</b></div>" : "") +
-          "<div><span>" + t("Length", "المدة") + "</span><b>" + lenLabel(st.len) + "</b></div><div><span>" + t("Your times", "أوقاتك") + "</span><b>" + st.picks.map(function (p) { return esc(pretty(p)); }).join("<br>") + "</b></div><div><span>" + t("Time zone", "المنطقة الزمنية") + "</span><b>" + esc(Meet.zoneLabel(st.tz)) + "</b></div>" +
-          (move ? "" : "<div><span>" + t("After this", "بعدها") + "</span><b>" + t(fmtH(free - st.len / 60) + " free to book", hrs(free - st.len / 60) + " متاحة للحجز") + "</b></div>") + "</div>" +
-          '<textarea id="bzNote" class="pt-input" rows="3" placeholder="' + t("Anything Ahmed should know? (topic, homework…)", "عايز تقول لأحمد حاجة؟ (الموضوع، الواجب…)") + '">' + esc(st.note) + "</textarea>" +
-          (move ? '<p class="pt-fb">' + t("Your lesson stays at its current time until Ahmed confirms the new one.", "درسك هيفضل في ميعاده لحد ما أحمد يأكّد الجديد.") + "</p>" : '<p class="pt-fb">' + t("Hours are only used when the lesson happens.", "الساعات بتتحسب بس لما الدرس يحصل.") + "</p>");
+        var L = lessons(), hrsTotal = (L.length * st.len) / 60, exp = D.totals.nextExpiry;
+        var cards = L.map(function (p, i) {
+          var d = Meet.zonedToUtc(p, st.tz), late = exp && exp.hours > 0 && p.slice(0, 10) > String(exp.date).slice(0, 10);
+          return '<div class="rv-card' + (late ? " is-late" : "") + '" style="animation-delay:' + Math.min(i, 14) * 55 + 'ms"><small>' + (st.rep.interval ? t("Lesson ", "درس ") + (i + 1) : t("Option ", "اختيار ") + (i + 1)) + "</small><b>" + Meet.fmt(d, st.tz, { day: "numeric" }) + "</b><span>" + Meet.fmt(d, st.tz, { weekday: "short" }) + " · " + Meet.fmt(d, st.tz, { month: "short" }) + "</span><em>" + Meet.fmtTime(d, st.tz) + "</em></div>";
+        }).join("");
+        body = "<h2>" + (move ? t("Move this lesson?", "تغيّر ميعاد الدرس ده؟") : t("Review before sending", "راجع قبل ما تبعت")) + "</h2>" +
+          '<div class="rv-sum">' +
+            (move ? '<div><span>' + t("Now", "دلوقتي") + "</span><b>" + esc(when(move.starts_at, st.tz)) + "</b></div>" : "") +
+            "<div><span>" + t("How often", "كل قد إيه") + "</span><b>" + (st.rep.interval ? REPS[st.rep.interval][2] : REPS[0][2]) + "</b></div>" +
+            "<div><span>" + t("Length", "المدة") + "</span><b>" + lenLabel(st.len) + "</b></div>" +
+            (st.rep.interval ? "<div><span>" + t("Lessons", "الدروس") + "</span><b>" + L.length + " · " + fmtH(hrsTotal) + "</b></div><div><span>" + t("From → to", "من ← لحد") + "</span><b>" + (L.length ? Meet.fmt(Meet.zonedToUtc(L[0], st.tz), st.tz, { day: "numeric", month: "short" }) + " → " + Meet.fmt(Meet.zonedToUtc(L[L.length - 1], st.tz), st.tz, { day: "numeric", month: "short" }) : "—") + "</b></div>" : "") +
+          "</div>" +
+          '<p class="rv-cap">' + (st.rep.interval ? "🔁 " + t("Your lessons", "دروسك") : "🕐 " + t("Your times — Ahmed confirms one", "أوقاتك — أحمد هيأكّد واحد")) + "</p>" +
+          '<div class="rv-grid">' + cards + "</div>" +
+          (st.rep.interval && L.length && hrsTotal > free + 1e-9 ? '<p class="pt-fb pt-fb--warn">⏳ ' + t("These need " + fmtH(hrsTotal) + " and you have " + fmtH(free) + " — the ones beyond your hours wait until you top up.", "محتاجين " + hrs(hrsTotal) + " ومعاك " + hrs(free) + " — اللي بعد ساعاتك هيستنى لحد ما تشحن.") + "</p>" : "") +
+          (exp && exp.hours > 0 && L.some(function (p) { return p.slice(0, 10) > String(exp.date).slice(0, 10); }) ? '<p class="pt-fb pt-fb--warn">⏳ ' + t(fmtH(exp.hours) + " expire on " + fmtDate(exp.date) + " — lessons after that (dimmed) need new hours.", hrs(exp.hours) + " بتنتهي " + fmtDate(exp.date) + " — الدروس بعدها (الباهتة) محتاجة ساعات جديدة.") + "</p>" : "") +
+          '<textarea id="bzNote" class="pt-input" rows="2" placeholder="' + t("Anything Ahmed should know? (topic, homework…)", "عايز تقول لأحمد حاجة؟ (الموضوع، الواجب…)") + '">' + esc(st.note) + "</textarea>" +
+          '<p class="pt-fb">' + (move ? t("Your lesson stays at its current time until Ahmed confirms the new one.", "درسك هيفضل في ميعاده لحد ما أحمد يأكّد الجديد.") : t("Nothing is booked until Ahmed confirms — you'll get a message, a notification and an email.", "مفيش حاجة بتتحجز غير لما أحمد يأكّد — هتوصلك رسالة وتنبيه وإيميل.")) + "</p>";
       }
       var last = st.step === STEPS.length - 1, canNext = key !== "times" || st.picks.length > 0;
+      if (key === "repeat" && st.rep.interval && st.rep.until === "date" && !st.rep.until_date) canNext = false;
       modal(X + steps(st.step, STEPS.length) + body +
         '<div class="pt-modal__acts">' + (st.step ? '<button type="button" class="pt-btn pt-btn--ghost" data-bz="back">' + t("← Back", "→ رجوع") + "</button>" : '<button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Cancel", "إلغاء") + "</button>") +
         '<button type="button" class="pt-btn pt-btn--main" data-bz="' + (last ? "send" : "next") + '"' + (canNext ? "" : " disabled") + ">" + (last ? (move ? t("Send request", "ابعت الطلب") : t("Send to Ahmed ✓", "ابعت لأحمد ✓")) : t("Next →", "التالي ←")) + "</button></div>");
@@ -319,11 +362,16 @@
         var nowFb = function () { $("#bzNow").textContent = "🕐 " + t("It's " + Meet.fmtTime(new Date(), st.tz) + " for you now, " + Meet.fmt(new Date(), st.tz, { weekday: "long" }) + ".", "الساعة عندك دلوقتي " + Meet.fmtTime(new Date(), st.tz) + "، يوم " + Meet.fmt(new Date(), st.tz, { weekday: "long" }) + "."); };
         nowFb(); $("#bzTz").onchange = function () { st.tz = this.value; st.picks = []; nowFb(); };
       }
+      var dt = $("#rpDate"); if (dt) { dt.onclick = function (e) { e.stopPropagation(); }; dt.onchange = function () { st.rep.until_date = this.value; st.rep.until = "date"; draw(); }; }
       $("#modalBox").onclick = function (e) {
+        var c = e.target.closest("[data-cnt]");
+        if (c) { e.stopPropagation(); st.rep.until = "count"; st.rep.count = Math.max(1, Math.min(60, st.rep.count + Number(c.getAttribute("data-cnt")))); return draw(); }
         var b = e.target.closest("button"); if (!b) return;
+        if (b.hasAttribute("data-rep")) { st.rep.interval = Number(b.getAttribute("data-rep")); if (st.rep.interval && st.picks.length > 3) st.picks = st.picks.slice(0, 3); return draw(); }
+        if (b.hasAttribute("data-until")) { st.rep.until = b.getAttribute("data-until"); if (st.rep.until === "date") { draw(); var di = $("#rpDate"); if (di) try { di.showPicker(); } catch (er) { di.focus(); } return; } return draw(); }
         if (b.hasAttribute("data-len")) { st.len = Number(b.getAttribute("data-len")); return draw(); }
         if (b.hasAttribute("data-day")) { st.day = b.getAttribute("data-day"); return draw(); }
-        if (b.hasAttribute("data-slot")) { var k = b.getAttribute("data-slot"), ix = st.picks.indexOf(k); if (ix >= 0) st.picks.splice(ix, 1); else if (st.picks.length < 6) st.picks.push(k); else toast(t("Up to 6 times is plenty 🙂", "6 أوقات كفاية 🙂")); st.picks.sort(); return draw(); }
+        if (b.hasAttribute("data-slot")) { var k = b.getAttribute("data-slot"), ix = st.picks.indexOf(k), max = st.rep.interval ? 3 : 6; if (ix >= 0) st.picks.splice(ix, 1); else if (st.picks.length < max) st.picks.push(k); else toast(st.rep.interval ? t("Up to 3 weekly times", "لحد 3 مواعيد في الأسبوع") : t("Up to 6 times is plenty 🙂", "6 أوقات كفاية 🙂")); st.picks.sort(); return draw(); }
         if (b.hasAttribute("data-unpick")) { st.picks.splice(st.picks.indexOf(b.getAttribute("data-unpick")), 1); return draw(); }
         var a = b.getAttribute("data-bz");
         if (a === "back") { st.step--; return draw(); }
@@ -331,9 +379,10 @@
         if (a === "send") {
           st.note = ($("#bzNote") || {}).value || "";
           b.disabled = true; b.textContent = t("Sending…", "بيتبعت…");
-          api("request", { kind: move ? "reschedule" : "book", meeting_id: move ? move.id : null, duration_min: st.len, tz: st.tz, note: st.note, slots: st.picks.map(function (p) { return { local: p }; }) })
+          api("request", { kind: move ? "reschedule" : "book", meeting_id: move ? move.id : null, duration_min: st.len, tz: st.tz, note: st.note, slots: st.picks.map(function (p) { return { local: p }; }),
+            repeat: !move && st.rep.interval ? { interval: st.rep.interval, until: st.rep.until, count: st.rep.count, until_date: st.rep.until_date } : null })
             .then(function () {
-              track(move ? "move_send" : "book_send", { slots: st.picks.length });
+              track(move ? "move_send" : "book_send", { slots: st.picks.length, repeat: st.rep.interval });
               modal('<div class="pt-center"><div class="pt-big pt-pop">📨</div><h2>' + t("Sent to Ahmed", "اتبعت لأحمد") + '</h2><p class="pt-muted">' + t("You'll see the answer here, by notification and by email. Usually within a few hours.", "هتلاقي الرد هنا، وفي التنبيهات والإيميل. عادةً خلال كام ساعة.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Done", "تمام") + "</button></div></div>");
               load();
             }).catch(function (er) { toast(er.message, true); b.disabled = false; b.textContent = t("Send", "ابعت"); if (er.data && er.data.buy) { shut(); go("buy"); } });

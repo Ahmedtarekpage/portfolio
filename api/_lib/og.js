@@ -7,13 +7,11 @@ const SITE = () => process.env.SITE_URL || "https://ahmedtarek.tech";
 const h = (type, props, ...children) => ({ type, props: { ...(props || {}), children: children.length <= 1 ? children[0] : children } });
 const first = (n) => String(n || "").trim().split(/\s+/)[0] || "";
 
-let mine = null;
-async function ahmedPhoto() {
-  if (mine) return mine;
-  const r = await fetch(`${SITE()}/assets/og-ahmed.png`);
-  mine = "data:image/png;base64," + Buffer.from(await r.arrayBuffer()).toString("base64");
-  return mine;
-}
+let mine = null, icon = null;
+const asData = async (path) => "data:image/png;base64," + Buffer.from(await (await fetch(`${SITE()}${path}`)).arrayBuffer()).toString("base64");
+// Ahmed's illustrated portrait, cut out on transparent, and the pink app icon made from it
+async function ahmedPhoto() { return mine || (mine = await asData("/assets/ahmed-avatar-cut.png")); }
+async function ahmedIcon() { return icon || (icon = await asData("/assets/ahmed-icon-192.png")); }
 
 let fonts = null;
 async function loadFonts() {
@@ -24,9 +22,9 @@ async function loadFonts() {
   return fonts;
 }
 
-function face(src, letter, size, border, tilt) {
+function face(src, letter, size, border, tilt, inner) {
   return h("div", { style: { display: "flex", width: size, height: size, borderRadius: size, padding: 8, background: border, transform: `rotate(${tilt}deg)`, boxShadow: "0 30px 50px -18px rgba(18,17,23,.45)" } },
-    h("div", { style: { display: "flex", width: size - 16, height: size - 16, borderRadius: size, overflow: "hidden", background: "#fff", border: "6px solid #fff", alignItems: "center", justifyContent: "center" } },
+    h("div", { style: { display: "flex", width: size - 16, height: size - 16, borderRadius: size, overflow: "hidden", background: inner || "#fff", border: "6px solid #fff", alignItems: "center", justifyContent: "center" } },
       src ? h("img", { src, width: size - 28, height: size - 28, style: { width: size - 28, height: size - 28, objectFit: "cover", borderRadius: size } })
         : h("div", { style: { display: "flex", fontFamily: "Bricolage", fontSize: size * 0.42, fontWeight: 800, color: "#ff2e7e" } }, letter)));
 }
@@ -34,7 +32,7 @@ const pill = (txt, bg, fg) => h("div", { style: { display: "flex", alignItems: "
 
 /** a 1200×630 PNG: Ahmed and the client side by side, their name, the brand */
 export async function ogImage(client) {
-  const [me, fl] = await Promise.all([ahmedPhoto(), loadFonts()]);
+  const [me, ic, fl] = await Promise.all([ahmedPhoto(), ahmedIcon(), loadFonts()]);
   const name = first(client.name) || "You";
   const photo = client.photo && /^data:image\/(jpeg|png);base64,/.test(client.photo) ? client.photo : null; // webp can't be drawn here
   const tree = h("div", { style: { width: 1200, height: 630, display: "flex", position: "relative", fontFamily: "Inter", color: "#121117", background: "#fff" } },
@@ -44,7 +42,7 @@ export async function ogImage(client) {
     // left: brand, headline, what's inside
     h("div", { style: { display: "flex", flexDirection: "column", justifyContent: "space-between", width: 640, padding: "58px 0 54px 70px" } },
       h("div", { style: { display: "flex", alignItems: "center" } },
-        h("div", { style: { display: "flex", width: 60, height: 60, borderRadius: 16, background: "#121117", color: "#fff", fontFamily: "Bricolage", fontSize: 32, fontWeight: 800, alignItems: "center", justifyContent: "center" } }, "A"),
+        h("img", { src: ic, width: 60, height: 60, style: { width: 60, height: 60, borderRadius: 16, objectFit: "cover" } }),
         h("div", { style: { display: "flex", flexDirection: "column", marginLeft: 16 } },
           h("div", { style: { display: "flex", fontSize: 27, fontWeight: 800 } }, "Lessons", h("span", { style: { color: "#ff2e7e", marginLeft: 8 } }, "with Ahmed")),
           h("div", { style: { display: "flex", fontSize: 15, fontWeight: 600, letterSpacing: 3, color: "#7a798c", marginTop: 4 } }, "AHMED TAREK · PRIVATE TUTOR"))),
@@ -56,7 +54,7 @@ export async function ogImage(client) {
       h("div", { style: { display: "flex", alignItems: "center", fontSize: 21, fontWeight: 800 } }, "ahmedtarek.tech", h("div", { style: { display: "flex", marginLeft: 14, width: 10, height: 10, borderRadius: 10, background: "#25d366" } }), h("span", { style: { marginLeft: 8, fontSize: 18, fontWeight: 600, color: "#4d4c5c" } }, "Ahmed replies here"))),
     // right: the two of them, overlapping
     h("div", { style: { display: "flex", position: "absolute", right: 60, top: 92, width: 520, height: 460 } },
-      h("div", { style: { display: "flex", position: "absolute", left: 0, top: 0 } }, face(me, "A", 300, "linear-gradient(160deg,#121117,#4a4958)", -4)),
+      h("div", { style: { display: "flex", position: "absolute", left: 0, top: 0 } }, face(me, "A", 300, "linear-gradient(160deg,#121117,#4a4958)", -4, "linear-gradient(160deg,#ff8fb8,#ff2e7e)")),
       h("div", { style: { display: "flex", position: "absolute", right: 0, bottom: 0 } }, face(photo, name.charAt(0).toUpperCase(), 280, "linear-gradient(160deg,#ff2e7e,#ff9cc2)", 5)),
       h("div", { style: { display: "flex", position: "absolute", left: 96, top: 282, padding: "10px 18px", borderRadius: 16, background: "#121117", color: "#fff", fontSize: 21, fontWeight: 800, boxShadow: "0 18px 30px -14px rgba(0,0,0,.5)" } }, "Ahmed"),
       h("div", { style: { display: "flex", position: "absolute", right: 96, bottom: -18, padding: "10px 18px", borderRadius: 16, background: "#ff2e7e", color: "#fff", fontSize: 21, fontWeight: 800, boxShadow: "0 18px 30px -14px rgba(255,46,126,.7)" } }, name),

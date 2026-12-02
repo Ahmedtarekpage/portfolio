@@ -2200,7 +2200,8 @@
       var mine = myZone();
       if (!ov.requests.length) return '<p class="muted">' + esc(T("No requests yet. When they ask for a lesson from their page, their free times show up here.", "مفيش طلبات لسه. لما يطلب درس من صفحته، الأوقات اللي فاضي فيها هتظهر هنا.")) + "</p>";
       return ov.requests.map(function (r) {
-        var head = '<div class="areq__top"><b>' + (r.kind === "book" ? "📅 " + T("New lesson", "درس جديد") : "🔁 " + T("Move a lesson", "تغيير ميعاد درس")) + "</b> · " + r.duration_min + T(" min", " دقيقة") +
+        var rp = r.repeat, rpTxt = rp ? (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("every week", "كل أسبوع")) + " · " + (rp.until === "count" ? T(rp.count + " lessons", rp.count + " دروس") : rp.until === "date" ? T("until ", "لحد ") + rp.until_date : T("until the credit runs out", "لحد ما الرصيد يخلص")) : "";
+        var head = '<div class="areq__top"><b>' + (r.kind === "book" ? (rp ? "🔁 " + T("Repeating lessons", "دروس متكررة") : "📅 " + T("New lesson", "درس جديد")) : "🔁 " + T("Move a lesson", "تغيير ميعاد درس")) + "</b> · " + r.duration_min + T(" min", " دقيقة") + (rp ? ' · <span class="areq__rep">' + esc(rpTxt) + "</span>" : "") +
           ' · <span class="muted">' + esc(T("their zone ", "منطقته ") + Meet.zoneLabel(r.tz)) + '</span><span class="areq__st areq__st--' + r.status + '">' + esc(r.status) + "</span></div>" + (r.note ? '<p class="areq__note">💬 ' + esc(r.note) + "</p>" : "");
         if (r.status !== "pending") {
           var res = r.status === "approved" && r.chosen ? "✅ " + when(r.chosen, mine) : r.status === "countered" && r.counter ? "🕐 " + T("You offered ", "عرضت ") + when(r.counter.starts_at, mine) : "";
@@ -2212,6 +2213,8 @@
             (bad ? '<small class="areq__clash">⚠️ ' + x.clashes.map(function (c) { return esc((CLASH_ICON[c.kind] || "") + " " + c.title + " " + c.from + "–" + c.to); }).join(" · ") + "</small>" : '<small class="areq__free">✓ ' + esc(T("you're free", "إنت فاضي")) + "</small>") + "</div>" +
             (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm" data-ap-ok="' + r.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? ' data-bad="1"' : "") + ">✅ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>";
         }).join("") + "</div>" +
+          (rp && r.slots.length > 1 ? '<button type="button" class="btn btn--primary btn--sm areq__all" data-ap-okall="' + r.id + '">✅ ' + esc(T("Confirm all " + r.slots.length + " weekly times", "أكّد الـ" + r.slots.length + " مواعيد الأسبوعية")) + "</button>" : "") +
+          (rp ? '<p class="muted areq__hint">' + esc(T("Each time you confirm becomes a weekly series in your diary, " + rpTxt + ".", "كل وقت بتأكّده بيبقى سلسلة أسبوعية في جدولك، " + rpTxt + ".")) + "</p>" : "") +
           '<details class="areq__more"><summary>' + esc(T("🕐 Offer another time · ❌ Decline", "🕐 اعرض وقت تاني · ❌ ارفض")) + "</summary>" +
           '<div class="areq__counter"><label>' + esc(T("Date", "التاريخ")) + '<input type="date" data-ap-cd="' + r.id + '" min="' + todayISO() + '" /></label><label>' + esc(T("Time", "الوقت")) + '<input type="time" step="900" data-ap-ct="' + r.id + '" /></label>' +
           '<label>' + esc(T("In", "بتوقيت")) + '<select data-ap-cz="' + r.id + '"><option value="mine">🏠 ' + esc(T("my time", "توقيتي")) + '</option><option value="theirs">🧑 ' + esc(T("their time", "توقيته")) + "</option></select></label></div>" +
@@ -2277,6 +2280,13 @@
         if (b.hasAttribute("data-bad") && !confirm(T("This time overlaps your schedule. Book anyway?", "الوقت ده متداخل مع جدولك. تحجز برضه؟"))) return;
         var note = card.querySelector('[data-ap-note="' + v + '"]');
         return decide({ request_id: Number(v), action: "approve", starts_at: b.getAttribute("data-at"), note: note ? note.value : "", allow_overlap: b.hasAttribute("data-bad") }, b);
+      }
+      if ((v = b.getAttribute("data-ap-okall"))) {
+        var rr = ov.requests.filter(function (x) { return x.id === Number(v); })[0];
+        var bad = rr && rr.slots.some(function (x) { return x.clashes && x.clashes.length; });
+        if (bad && !confirm(T("Some of these times overlap your schedule. Book anyway?", "في أوقات متداخلة مع جدولك. تحجز برضه؟"))) return;
+        var nn = card.querySelector('[data-ap-note="' + v + '"]');
+        return decide({ request_id: Number(v), action: "approve", all: true, note: nn ? nn.value : "", allow_overlap: !!bad }, b);
       }
       if ((v = b.getAttribute("data-ap-no"))) { var n2 = card.querySelector('[data-ap-note="' + v + '"]'); return decide({ request_id: Number(v), action: "decline", note: n2 ? n2.value : "" }, b); }
       if ((v = b.getAttribute("data-ap-counter"))) {

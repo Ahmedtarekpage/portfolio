@@ -26,7 +26,7 @@
 import crypto from "node:crypto";
 import { json, safeEqual } from "./util.js";
 import { computeClient } from "./hours.js";
-import { getSettings, adminZone, todayIn, isZone, shape, clashesFor, zonedToUtc, tombstone } from "./meetings.js";
+import { getSettings, adminZone, todayIn, isZone, shape, clashesFor, zonedToUtc, tombstone, planSeries, creditFor } from "./meetings.js";
 import { toBuf } from "./files.js";
 import { mailConfig, renderEmail, renderText, sendBatch, parseFrom } from "./mail.js";
 import { push, savePush, pushKey } from "./push.js";
@@ -262,9 +262,56 @@ function readSlots(list, tz) {
   return out.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 }
 
+/* 🔁 a repeating request (owner, 2026-12-02: "as a client, book once or repeating — until the credit runs out,
+   a date, or a number of lessons — and review it before sending") */
+function readRepeatReq(x) {
+  if (!x || typeof x !== "object" || !(Number(x.interval) === 1 || Number(x.interval) === 2)) return null;
+  const until = ["credit", "count", "date"].includes(x.until) ? x.until : "credit";
+  const count = until === "count" ? Math.max(1, Math.min(60, Math.round(Number(x.count) || 4))) : null;
+  const until_date = until === "date" && /^\d{4}-\d{2}-\d{2}$/.test(String(x.until_date || "")) ? String(x.until_date) : null;
+  if (until === "date" && !until_date) return null;
+  return { interval: Number(x.interval), until, count, until_date };
+}
+const localIn = (iso, tz) => new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
+function repeatWords(rp) {
+  if (!rp) return "once";
+  return (rp.interval === 2 ? "every 2 weeks" : "every week") + (rp.until === "count" ? `, ${rp.count} lessons` : rp.until === "date" ? ` until ${rp.until_date}` : " until the credit runs out");
+}
+/** books a repeating request: each start becomes a weekly (or two-weekly) run, all of them one series */
+async function settleSeries(sql, r, starts) {
+  const settings = await getSettings(sql);
+  const rp = r.repeat;
+  let all = [];
+  for (const st of starts) {
+    const local = localIn(st, r.tz);
+    const day = new Date(local.slice(0, 10) + "T00:00:00Z").getUTCDay();
+    const rule = { interval: rp.interval, days: [day], until: rp.until === "credit" ? "date" : rp.until, count: rp.count, untilDate: rp.until === "date" ? rp.until_date : null, tz: r.tz };
+    if (rp.until === "credit") rule.untilDate = new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10);
+    const plan = await planSeries(sql, r.client_id, { local }, { startsAt: st, tz: r.tz, duration: r.duration_min }, rule);
+    if (!plan.error) all = all.concat(plan.occurrences);
+  }
+  const seen = new Set();
+  all = all.filter((o) => (seen.has(o.starts_at) ? false : (seen.add(o.starts_at), true))).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  if (rp.until === "count") all = all.slice(0, rp.count);
+  if (rp.until === "credit") {
+    const cr = await creditFor(sql, r.client_id, all, r.duration_min / 60);
+    const cut = cr.covered.indexOf(false);
+    if (cut >= 0) all = all.slice(0, cut);
+  }
+  all = all.slice(0, 60);
+  if (!all.length) return { error: "The credit doesn't cover even one of these lessons." };
+  const seriesId = crypto.randomBytes(9).toString("base64url");
+  const rows = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic, series_id)
+    SELECT ${r.client_id}, t.s::timestamptz, ${r.duration_min}, ${r.tz}, ${settings.default_link || null}, ${r.note ? clean(r.note, 120) : null}, ${seriesId}
+    FROM unnest(${all.map((o) => o.starts_at)}::text[]) AS t(s) RETURNING *`;
+  await sql`UPDATE portal_requests SET series_id = ${seriesId} WHERE id = ${r.id}`;
+  await sql`UPDATE clients SET timezone = ${r.tz} WHERE id = ${r.client_id}`;
+  return { rows: rows.sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)) };
+}
+
 const reqShape = (r) => ({
   id: r.id, kind: r.kind, meeting_id: r.meeting_id, duration_min: r.duration_min, tz: r.tz, slots: r.slots, note: r.note,
-  status: r.status, counter: r.counter, chosen: r.chosen, answer: r.answer, created_at: r.created_at, decided_at: r.decided_at,
+  status: r.status, counter: r.counter, chosen: r.chosen, answer: r.answer, created_at: r.created_at, decided_at: r.decided_at, repeat: r.repeat || null,
 });
 
 /** makes or moves the meeting a request ends in */
@@ -466,7 +513,7 @@ export async function clientPortal(req, res, sql, client) {
     return res.status(200).send(JSON.stringify({
       name: "Lessons with Ahmed", short_name: "Lessons", start_url: `/c/${client.share_token}`, scope: "/", display: "standalone",
       background_color: "#ffffff", theme_color: "#ff2e7e",
-      icons: [{ src: "/logo/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/logo/icon-512.png", sizes: "512x512", type: "image/png" }],
+      icons: [{ src: "/assets/ahmed-icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/assets/ahmed-icon-512.png", sizes: "512x512", type: "image/png" }],
     }));
   }
   if (act === "invoice" && req.method === "GET") {
@@ -553,12 +600,13 @@ export async function clientPortal(req, res, sql, client) {
       const bal = await balanceOf(sql, client.id);
       if (bal.free + 1e-9 < duration / 60) return json(res, 400, { error: `Your free balance is ${bal.free}h — not enough for a ${duration / 60}h lesson. Buy hours first.`, buy: true });
     }
-    const [r] = await sql`INSERT INTO portal_requests (client_id, kind, meeting_id, duration_min, tz, slots, note)
-      VALUES (${client.id}, ${kind}, ${meetingId}, ${duration}, ${tz}, ${JSON.stringify(slots)}::jsonb, ${clean(b.note, 500) || null}) RETURNING *`;
+    const repeat = kind === "book" ? readRepeatReq(b.repeat) : null;
+    const [r] = await sql`INSERT INTO portal_requests (client_id, kind, meeting_id, duration_min, tz, slots, note, repeat)
+      VALUES (${client.id}, ${kind}, ${meetingId}, ${duration}, ${tz}, ${JSON.stringify(slots)}::jsonb, ${clean(b.note, 500) || null}, ${repeat ? JSON.stringify(repeat) : null}::jsonb) RETURNING *`;
     await sql`UPDATE clients SET timezone = coalesce(timezone, ${tz}) WHERE id = ${client.id}`;
     await log(sql, client.id, kind === "book" ? "request" : "reschedule", { slots: slots.length, duration });
     const lines = slots.map((s) => "• " + whenIn(s.starts_at, tz) + " (their time)").join("\n");
-    await addMessage(sql, client.id, "client", `${kind === "book" ? "📅 Asked for a lesson" : "🔁 Asked to move a lesson"} (${duration} min). Free at:\n${lines}${b.note ? "\n\n" + clean(b.note, 500) : ""}`, null, "system");
+    await addMessage(sql, client.id, "client", `${kind === "book" ? (repeat ? "🔁 Asked for repeating lessons — " + repeatWords(repeat) : "📅 Asked for a lesson") : "🔁 Asked to move a lesson"} (${duration} min). Free at:\n${lines}${b.note ? "\n\n" + clean(b.note, 500) : ""}`, null, "system");
     await mailAdmin(sql, `${kind === "book" ? "📅" : "🔁"} ${client.name} ${kind === "book" ? "asks for a lesson" : "asks to move a lesson"}`, lines, client.id);
     return json(res, 201, { request: reqShape(r) });
   }
@@ -571,7 +619,9 @@ export async function clientPortal(req, res, sql, client) {
       await mailAdmin(sql, `❌ ${client.name} said no to the time you offered`, "Open the chat to find another time.", client.id);
       return json(res, 200, { ok: true });
     }
-    const m = await settle(sql, r, r.counter.starts_at);
+    let m;
+    if (r.repeat) { const ss = await settleSeries(sql, r, [r.counter.starts_at]); if (ss.error) return json(res, 400, { error: ss.error }); m = ss.rows[0]; }
+    else m = await settle(sql, r, r.counter.starts_at);
     await sql`UPDATE portal_requests SET status = 'approved', chosen = ${r.counter.starts_at}::timestamptz, decided_at = now() WHERE id = ${r.id}`;
     await log(sql, client.id, "accepted_offer");
     await addMessage(sql, client.id, "client", `✅ Accepted: ${whenIn(r.counter.starts_at, r.tz)} (my time).`, null, "system");
@@ -898,11 +948,22 @@ export async function adminPortal(req, res, sql) {
       await mailClient(c, "A new time for your lesson", "How about this time?", `${whenIn(d.toISOString(), r.tz)} (your time).${note ? "\n\n" + note : ""}\n\nAccept or decline it from your page.`);
       return json(res, 200, { ok: true });
     }
-    // approve one of their times
+    // approve one of their times — or, for a repeating request, all of them
     const pick = String(b.starts_at || "");
-    if (!r.slots.some((s) => s.starts_at === pick)) return json(res, 400, { error: "Pick one of their times." });
-    const [cl] = await clashesFor(sql, [{ starts_at: pick }], r.duration_min, r.meeting_id ? [r.meeting_id] : []);
+    const picks = b.all ? r.slots.map((s) => s.starts_at).filter((x) => new Date(x) > new Date()) : [pick];
+    if (!picks.length || picks.some((x) => !r.slots.some((s) => s.starts_at === x))) return json(res, 400, { error: "Pick one of their times." });
+    const cls = await clashesFor(sql, picks.map((x) => ({ starts_at: x })), r.duration_min, r.meeting_id ? [r.meeting_id] : []);
+    const cl = cls.flat();
     if (cl.length && !b.allow_overlap) return json(res, 409, { error: "That time overlaps your schedule. Confirm to book anyway.", overlap: true, clashes: cl });
+    if (r.repeat) {
+      const ss = await settleSeries(sql, r, picks);
+      if (ss.error) return json(res, 400, { error: ss.error });
+      await sql`UPDATE portal_requests SET status = 'approved', chosen = ${picks[0]}::timestamptz, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
+      const list = ss.rows.slice(0, 8).map((x) => "• " + whenIn(new Date(x.starts_at).toISOString(), r.tz)).join("\n") + (ss.rows.length > 8 ? `\n… and ${ss.rows.length - 8} more` : "");
+      await addMessage(sql, c.id, "admin", `✅ Confirmed ${ss.rows.length} lessons (${repeatWords(r.repeat)}), your time:\n${list}${note ? "\n" + note : ""}`, null, "system");
+      await mailClient(c, `Your ${ss.rows.length} lessons are confirmed ✅`, "See you every week!", `${list}${note ? "\n\n" + note : ""}`);
+      return json(res, 200, { meetings: ss.rows.map((x) => shape(x, { admin: true })) });
+    }
     const m = await settle(sql, r, pick);
     await sql`UPDATE portal_requests SET status = 'approved', chosen = ${pick}::timestamptz, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
     await addMessage(sql, c.id, "admin", `✅ Confirmed: ${whenIn(pick, r.tz)} (your time).${note ? "\n" + note : ""}`, null, "system");
