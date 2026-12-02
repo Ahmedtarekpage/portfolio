@@ -297,7 +297,9 @@ export async function clashesFor(sql, candidates, durationMin, skip = []) {
     const tasks = await sql`SELECT task_date::text AS date, title, time_from, time_to, auto_key FROM tasks
       WHERE task_date BETWEEN ${d1}::date AND ${d2}::date AND time_from IS NOT NULL`;
     for (const t of tasks) {
-      if (String(t.auto_key || "").startsWith("meeting:")) continue; // the meeting itself, counted above
+      const ak = String(t.auto_key || "").replace(/:hand$/, "");
+      if (ak.startsWith("meeting:")) continue; // the meeting itself, counted above
+      if (ak.startsWith("prep:") && skip.includes(Number(ak.slice(5)))) continue; // the prep of the lesson being moved (owner, 2026-12-02)
       const w = span(t.date, t.time_from, t.time_to, tz);
       if (w) busy.push({ kind: "task", title: t.title, win: w });
     }

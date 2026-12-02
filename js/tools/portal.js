@@ -254,7 +254,7 @@
     el.hidden = !list.length; if (!list.length) return;
     el.innerHTML = '<div class="pt-card__head"><h3>' + t("Your requests", "طلباتك") + "</h3></div>" + list.map(function (r) {
       var s = STATUS[r.status] || ["•", r.status];
-      return '<div class="pt-req pt-req--' + r.status + '"><div class="pt-req__top"><span>' + s[0] + " <b>" + (r.kind === "book" ? t("New lesson", "درس جديد") : t("Move a lesson", "تغيير ميعاد")) + "</b> · " + r.duration_min + t(" min", " دقيقة") + (r.repeat ? " · 🔁 " + (r.repeat.interval === 2 ? t("every 2 weeks", "كل أسبوعين") : t("every week", "كل أسبوع")) : "") + '</span><span class="pt-tag">' + esc(s[1]) + "</span></div>" +
+      return '<div class="pt-req pt-req--' + r.status + '"><div class="pt-req__top"><span>' + s[0] + " <b>" + (r.kind === "book" ? t("New lesson", "درس جديد") : r.scope === "following" ? t("Move this + all after", "تغيير ده وكل اللي بعده") : t("Move a lesson", "تغيير ميعاد")) + "</b> · " + r.duration_min + t(" min", " دقيقة") + (r.repeat ? " · 🔁 " + (r.repeat.interval === 2 ? t("every 2 weeks", "كل أسبوعين") : t("every week", "كل أسبوع")) : "") + '</span><span class="pt-tag">' + esc(s[1]) + "</span></div>" +
         (r.status === "approved" && r.chosen ? '<div class="pt-req__when">📅 ' + esc(when(r.chosen)) + "</div>"
           : r.status === "countered" ? '<div class="pt-req__when">🕐 ' + esc(when(r.counter.starts_at)) + '</div><div class="pt-alert__acts"><button type="button" class="pt-btn pt-btn--main pt-btn--sm" data-ans="' + r.id + '" data-yes="1">' + t("Accept", "موافق") + '</button><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-ans="' + r.id + '">' + t("Decline", "لا") + "</button></div>"
           : '<div class="pt-req__slots">' + r.slots.map(function (x) { return "<span>" + esc(when(x.starts_at)) + "</span>"; }).join("") + "</div>") +
@@ -341,6 +341,13 @@
     var mv = e.target.closest("[data-move]"); if (mv) return bookWizard(meetingById(Number(mv.getAttribute("data-move"))));
     var cn = e.target.closest("[data-cancel]"); if (cn) return cancelWizard(meetingById(Number(cn.getAttribute("data-cancel"))));
   });
+  function laterInSeries(m) { if (!m || !m.series_id) return []; return upcoming().filter(function (x) { return x.series_id === m.series_id && new Date(x.starts_at) > new Date(m.starts_at); }); }
+  function scopeChooser(m, scope, attr) {
+    var later = laterInSeries(m); if (!later.length) return "";
+    return '<div class="scope"><span class="scope__q">🔁 ' + t("This lesson repeats. Change…", "الدرس ده بيتكرر. تغيّر…") + '</span><div class="scope__opts">' +
+      '<button type="button" class="scope__o' + (scope === "one" ? " is-on" : "") + '" ' + attr + '="one"><b>' + t("Just this lesson", "الدرس ده بس") + "</b><small>" + esc(when(m.starts_at)) + "</small></button>" +
+      '<button type="button" class="scope__o' + (scope === "following" ? " is-on" : "") + '" ' + attr + '="following"><b>' + t("This and all after it", "ده وكل اللي بعده") + "</b><small>" + t((later.length + 1) + " lessons", (later.length + 1) + " دروس") + "</small></button></div></div>";
+  }
   function meetingById(id) { return (D.meetings || []).filter(function (m) { return m.id === id; })[0]; }
 
   /* ---------------- booking: the times THEY are free, in their zone ---------------- */
@@ -357,7 +364,7 @@
         '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Later", "بعدين") + '</button><a class="pt-btn pt-btn--main" href="#buy" data-tab="buy" data-close>' + t("Buy hours", "اشتري ساعات") + "</a></div></div>");
       return;
     }
-    var st = { tz: tz, len: move ? move.duration_min : (lengths.indexOf(60) >= 0 ? 60 : lengths[0]), day: null, picks: [], note: "", showDates: false, showNote: false,
+    var st = { scope: "one", tz: tz, len: move ? move.duration_min : (lengths.indexOf(60) >= 0 ? 60 : lengths[0]), day: null, picks: [], note: "", showDates: false, showNote: false,
       rep: { interval: 0, until: "credit", count: 8, until_date: "" } };
     if (!move && st.len / 60 > free) st.len = lengths.filter(function (n) { return n / 60 <= free; })[0] || st.len;
     var days;
@@ -382,7 +389,7 @@
         "<h2>" + (move ? t("Move this lesson", "غيّر ميعاد الدرس") : t("Book a lesson", "احجز درس")) + "</h2>" +
         '<p class="bk-tz">🕐 ' + t("Times in ", "المواعيد بتوقيت ") + "<b>" + esc(Meet.zoneLabel(st.tz)) + '</b> · <button type="button" class="pt-link" data-bk-tz>' + t("change", "غيّر") + "</button>" +
         (move ? " · " + t("now: ", "دلوقتي: ") + "<b>" + esc(when(move.starts_at, st.tz)) + "</b>" : " · " + t(fmtH(free) + " free", hrs(free) + " متاحة")) + "</p>";
-      var opts = move ? "" :
+      var opts = move ? scopeChooser(move, st.scope, "data-scope") :
         '<div class="bk-row"><span class="bk-lbl">' + t("Length", "المدة") + "</span>" + lengths.map(function (n) { return chip(st.len === n, 'data-len="' + n + '"' + (n / 60 > free + 1e-9 ? " disabled" : ""), lenLabel(n)); }).join("") + "</div>" +
         '<div class="bk-row"><span class="bk-lbl">' + t("Repeat", "التكرار") + "</span>" + chip(rep === 0, 'data-rep="0"', t("Once", "مرة")) + chip(rep === 1, 'data-rep="1"', "🔁 " + t("Weekly", "كل أسبوع")) + chip(rep === 2, 'data-rep="2"', t("Every 2 weeks", "كل أسبوعين")) +
         (rep ? '<select class="bk-until" data-bk-until><option value="credit"' + (st.rep.until === "credit" ? " selected" : "") + ">" + t("until my hours run out (≈" + creditLessons() + ")", "لحد ما ساعاتي تخلص (≈" + creditLessons() + ")") + '</option><option value="count"' + (st.rep.until === "count" ? " selected" : "") + ">" + t("for a number of lessons", "لعدد دروس") + '</option><option value="date"' + (st.rep.until === "date" ? " selected" : "") + ">" + t("until a date", "لحد تاريخ") + "</option></select>" +
@@ -427,6 +434,7 @@
         if (c) { st.rep.count = Math.max(1, Math.min(60, st.rep.count + Number(c.getAttribute("data-cnt")))); return draw(); }
         var b = e.target.closest("button"); if (!b) return;
         if (b.hasAttribute("data-bk-tz")) return tzInline();
+        if (b.hasAttribute("data-scope")) { st.scope = b.getAttribute("data-scope"); return draw(); }
         if (b.hasAttribute("data-bk-dates")) { st.showDates = !st.showDates; return draw(); }
         if (b.hasAttribute("data-bk-note")) { st.showNote = true; draw(); var n2 = $("#bzNote"); if (n2) n2.focus(); return; }
         if (b.hasAttribute("data-rep")) { st.rep.interval = Number(b.getAttribute("data-rep")); if (st.rep.interval && st.picks.length > 3) st.picks = st.picks.slice(0, 3); return draw(); }
@@ -435,7 +443,7 @@
         if (b.hasAttribute("data-slot")) { var k = b.getAttribute("data-slot"), ix = st.picks.indexOf(k), max = st.rep.interval || move ? 3 : 6; if (ix >= 0) st.picks.splice(ix, 1); else if (st.picks.length < max) st.picks.push(k); else toast(t("That's enough times 🙂", "كده كفاية 🙂")); st.picks.sort(); return draw(); }
         if (b.hasAttribute("data-bk-send")) {
           b.disabled = true; b.textContent = t("Sending…", "بيتبعت…");
-          api("request", { kind: move ? "reschedule" : "book", meeting_id: move ? move.id : null, duration_min: st.len, tz: st.tz, note: st.note, slots: st.picks.map(function (p) { return { local: p }; }),
+          api("request", { kind: move ? "reschedule" : "book", meeting_id: move ? move.id : null, scope: move ? st.scope : "one", duration_min: st.len, tz: st.tz, note: st.note, slots: st.picks.map(function (p) { return { local: p }; }),
             repeat: !move && st.rep.interval ? { interval: st.rep.interval, until: st.rep.until, count: st.rep.count, until_date: st.rep.until_date } : null })
             .then(function () {
               track(move ? "move_send" : "book_send", { slots: st.picks.length, repeat: st.rep.interval });
@@ -458,15 +466,18 @@
     if (!m) return;
     var h = (new Date(m.starts_at) - Date.now()) / 36e5, win = (D.portal && D.portal.cancel_hours) || 24, late = h < win, lost = m.duration_min / 60;
     track("cancel_open", { late: late });
+    var cScope = "one";
     modal(X + scene("think", late ? [[t("Less than " + win + "h left", "فاضل أقل من " + win + " ساعة"), "sc__big"], [t("cancelling now uses " + fmtH(lost), "الإلغاء دلوقتي بيخصم " + hrs(lost)), "sc__hl sc__hl--red"], [t("moving it may still work", "ممكن تغيّر الميعاد بدل كده")]] : [[t("Free cancellation", "إلغاء مجاني"), "sc__big"], [t("your " + fmtH(lost) + " come back", "الـ" + hrs(lost) + " هيرجعوا"), "sc__hl"]], "sc--banner") + "<h2>" + t("Cancel this lesson?", "تلغي الدرس ده؟") + '</h2><div class="pt-sum"><div><span>' + t("Lesson", "الدرس") + "</span><b>" + esc(when(m.starts_at)) + "</b></div><div><span>" + t("Length", "المدة") + "</span><b>" + lenLabel(m.duration_min) + "</b></div></div>" +
       (late ? '<div class="pt-alert pt-alert--bad"><b>⚠️ ' + t("Less than " + win + "h before the lesson", "فاضل أقل من " + win + " ساعة على الدرس") + "</b><span>" + t("If you cancel now, its " + fmtH(lost) + " are used and don't come back. Moving it instead may still be possible — ask Ahmed.", "لو لغيت دلوقتي، الـ" + hrs(lost) + " بتوعه هيتحسبوا ومش هيرجعوا. ممكن تغيّر الميعاد بدل كده — اسأل أحمد.") + "</span></div>"
         : '<div class="pt-alert pt-alert--ok"><b>✅ ' + t("Free cancellation", "إلغاء مجاني") + "</b><span>" + t("It's more than " + win + "h away: your " + fmtH(lost) + " go back to your balance.", "فاضل أكتر من " + win + " ساعة: الـ" + hrs(lost) + " هيرجعوا لرصيدك.") + "</span></div>") +
+      '<div id="cnScope">' + scopeChooser(m, cScope, "data-cscope") + "</div>" +
       '<textarea id="cnWhy" class="pt-input" rows="2" placeholder="' + t("Reason (optional)", "السبب (اختياري)") + '"></textarea>' +
       '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-move="' + m.id + '" data-close>🔁 ' + t("Reschedule instead", "غيّر الميعاد بدل كده") + '</button><button type="button" class="pt-btn pt-btn--red-solid" id="cnGo">' + (late ? t("Cancel and lose " + fmtH(lost), "إلغاء وخسارة " + hrs(lost)) : t("Cancel lesson", "إلغاء الدرس")) + "</button></div>");
+    var sc = $("#cnScope"); if (sc) sc.onclick = function (e) { var o = e.target.closest("[data-cscope]"); if (!o) return; cScope = o.getAttribute("data-cscope"); sc.innerHTML = scopeChooser(m, cScope, "data-cscope"); };
     $("#cnGo").onclick = function () {
       var b = this; b.disabled = true;
-      api("cancel", { meeting_id: m.id, accept_loss: late, reason: $("#cnWhy").value }).then(function (r) {
-        shut(); toast(r.late ? t("Cancelled — the hours were used.", "اتلغى — الساعات اتحسبت.") : t("Cancelled — your hours are back ✓", "اتلغى — ساعاتك رجعت ✓")); load();
+      api("cancel", { meeting_id: m.id, accept_loss: late, reason: $("#cnWhy").value, scope: cScope }).then(function (r) {
+        shut(); toast((r.also ? t("Cancelled " + (r.also + 1) + " lessons", "اتلغى " + (r.also + 1) + " دروس") : t("Cancelled", "اتلغى")) + " — " + (r.late ? t("the first one's hours were used.", "ساعات أول واحد اتحسبت.") : t("your hours are back ✓", "ساعاتك رجعت ✓"))); load();
       }).catch(function (er) { toast(er.message, true); b.disabled = false; });
     };
   }

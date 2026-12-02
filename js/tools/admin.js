@@ -2374,7 +2374,7 @@
     /* one request card, the same on the clients home and inside the client (owner, 2026-12-02) */
     function rhCard(r, client, showWho) {
       var mine = myZone(), rp = r.repeat;
-      var kind = r.kind === "reschedule" ? "🔁 " + T("Move a lesson", "تغيير ميعاد") : rp ? "🔁 " + T("Repeating", "متكرر") + " · " + (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("weekly", "كل أسبوع")) : "📅 " + T("New lesson", "درس جديد");
+      var kind = r.kind === "reschedule" ? (r.scope === "following" ? "🔁 " + T("Move this + all after it", "تغيير ده وكل اللي بعده") : "🔁 " + T("Move a lesson", "تغيير ميعاد")) : rp ? "🔁 " + T("Repeating", "متكرر") + " · " + (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("weekly", "كل أسبوع")) : "📅 " + T("New lesson", "درس جديد");
       var age = Math.round((Date.now() - new Date(r.created_at)) / 60000), ago = age < 60 ? T(age + " min ago", "من " + age + " دقيقة") : age < 1440 ? T(Math.round(age / 60) + "h ago", "من " + Math.round(age / 60) + " ساعة") : T(Math.round(age / 1440) + " days ago", "من " + Math.round(age / 1440) + " يوم");
       return '<div class="rh">' +
         '<div class="rh__who">' + (showWho ? '<button type="button" class="rh__name" data-rh-open="' + client.id + '">' + avatarHtml(client, "avatar--sm") + "<b>" + esc(client.name) + "</b></button>" : "") +

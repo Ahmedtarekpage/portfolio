@@ -1222,3 +1222,11 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 .od__dur button { border: 1.5px solid var(--glass-brd); background: var(--card, #fff); border-radius: 99px; padding: 6px 12px; font: 700 .82rem var(--font-ui); cursor: pointer; color: var(--ink); }
 .od__dur button.is-on { background: var(--ink); border-color: var(--ink); color: #fff; }
 .od__dur small { font-size: .66rem; opacity: .7; }
+/* labels on client cards stay whole: the card lets them sit above its edge, the grid leaves room (owner, 2026-12-02) */
+#clientGrid { padding-top: 14px; row-gap: 26px; }
+#clientGrid .client-card { overflow: visible !important; }
+.cc-flags { top: -13px; }
+/* the Confirm button never spills out of its time box */
+.rh__slots { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.rh__slot > span { min-width: 0; }
+.rh__ok { flex: none; }

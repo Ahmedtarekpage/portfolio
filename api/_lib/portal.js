@@ -30,6 +30,16 @@ import { getSettings, adminZone, todayIn, isZone, shape, clashesFor, zonedToUtc,
 import { toBuf } from "./files.js";
 import { mailConfig, renderEmail, renderText, sendBatch, parseFrom } from "./mail.js";
 import { push, savePush, pushKey } from "./push.js";
+import { syncDay } from "./routines.js";
+
+/** re-syncs the Time page days these instants fall on, so a lesson's task and its prep move or go with it */
+async function resyncDays(sql, instants) {
+  try {
+    const tz = adminZone(await getSettings(sql));
+    const days = [...new Set(instants.filter(Boolean).map((x) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(x))))];
+    for (const d of days.slice(0, 20)) await syncDay(sql, d, tz);
+  } catch (e) { console.error("resync", e); }
+}
 
 const DAY = 86400000;
 const FILE_DAYS = 30;
@@ -312,20 +322,31 @@ async function settleSeries(sql, r, starts) {
 const reqShape = (r) => ({
   id: r.id, kind: r.kind, meeting_id: r.meeting_id, duration_min: r.duration_min, tz: r.tz, slots: r.slots, note: r.note,
   status: r.status, counter: r.counter, chosen: r.chosen, answer: r.answer, created_at: r.created_at, decided_at: r.decided_at, repeat: r.repeat || null,
+  scope: r.scope || "one", following: r.following || null,
 });
 
 /** makes or moves the meeting a request ends in */
 async function settle(sql, r, startsAt) {
   const settings = await getSettings(sql);
   if (r.kind === "reschedule" && r.meeting_id) {
+    const [cur] = await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id} AND client_id = ${r.client_id}`;
+    if (cur) await resyncDays(sql, [cur.starts_at, startsAt]).catch(() => {});
+    if (cur && r.scope === "following" && cur.series_id) {
+      const shift = new Date(startsAt).getTime() - new Date(cur.starts_at).getTime();
+      await sql`UPDATE meetings SET starts_at = starts_at + (${shift} * interval '1 millisecond'), timezone = ${r.tz}, remind_day_at = NULL, remind_2h_at = NULL
+        WHERE series_id = ${cur.series_id} AND client_id = ${r.client_id} AND starts_at >= ${new Date(cur.starts_at).toISOString()}::timestamptz`;
+      const [m] = await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id}`;
+      if (m) { await resyncDays(sql, [cur.starts_at, startsAt]); return m; }
+    }
     const [m] = await sql`UPDATE meetings SET starts_at = ${startsAt}::timestamptz, timezone = ${r.tz}, remind_day_at = NULL, remind_2h_at = NULL
       WHERE id = ${r.meeting_id} AND client_id = ${r.client_id} RETURNING *`;
-    if (m) return m;
+    if (m) { await resyncDays(sql, [cur && cur.starts_at, startsAt]); return m; }
   }
   const [m] = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic)
     VALUES (${r.client_id}, ${startsAt}::timestamptz, ${r.duration_min}, ${r.tz}, ${settings.default_link || null}, ${r.note ? clean(r.note, 120) : null})
     RETURNING *`;
   await sql`UPDATE clients SET timezone = ${r.tz} WHERE id = ${r.client_id}`;
+  await resyncDays(sql, [startsAt]);
   return m;
 }
 
@@ -601,12 +622,13 @@ export async function clientPortal(req, res, sql, client) {
       if (bal.free + 1e-9 < duration / 60) return json(res, 400, { error: `Your free balance is ${bal.free}h — not enough for a ${duration / 60}h lesson. Buy hours first.`, buy: true });
     }
     const repeat = kind === "book" ? readRepeatReq(b.repeat) : null;
-    const [r] = await sql`INSERT INTO portal_requests (client_id, kind, meeting_id, duration_min, tz, slots, note, repeat)
-      VALUES (${client.id}, ${kind}, ${meetingId}, ${duration}, ${tz}, ${JSON.stringify(slots)}::jsonb, ${clean(b.note, 500) || null}, ${repeat ? JSON.stringify(repeat) : null}::jsonb) RETURNING *`;
+    const scope = kind === "reschedule" && b.scope === "following" ? "following" : "one";
+    const [r] = await sql`INSERT INTO portal_requests (client_id, kind, meeting_id, duration_min, tz, slots, note, repeat, scope)
+      VALUES (${client.id}, ${kind}, ${meetingId}, ${duration}, ${tz}, ${JSON.stringify(slots)}::jsonb, ${clean(b.note, 500) || null}, ${repeat ? JSON.stringify(repeat) : null}::jsonb, ${scope}) RETURNING *`;
     await sql`UPDATE clients SET timezone = coalesce(timezone, ${tz}) WHERE id = ${client.id}`;
     await log(sql, client.id, kind === "book" ? "request" : "reschedule", { slots: slots.length, duration });
     const lines = slots.map((s) => "• " + whenIn(s.starts_at, tz) + " (their time)").join("\n");
-    await addMessage(sql, client.id, "client", `${kind === "book" ? (repeat ? "🔁 Asked for repeating lessons — " + repeatWords(repeat) : "📅 Asked for a lesson") : "🔁 Asked to move a lesson"} (${duration} min). Free at:\n${lines}${b.note ? "\n\n" + clean(b.note, 500) : ""}`, null, "system");
+    await addMessage(sql, client.id, "client", `${kind === "book" ? (repeat ? "🔁 Asked for repeating lessons — " + repeatWords(repeat) : "📅 Asked for a lesson") : scope === "following" ? "🔁 Asked to move this lesson and all the ones after it" : "🔁 Asked to move a lesson"} (${duration} min). Free at:\n${lines}${b.note ? "\n\n" + clean(b.note, 500) : ""}`, null, "system");
     await mailAdmin(sql, `${kind === "book" ? "📅" : "🔁"} ${client.name} ${kind === "book" ? "asks for a lesson" : "asks to move a lesson"}`, lines, client.id);
     return json(res, 201, { request: reqShape(r) });
   }
@@ -644,6 +666,18 @@ export async function clientPortal(req, res, sql, client) {
     const hoursBefore = (new Date(m.starts_at).getTime() - Date.now()) / 3600000;
     const late = hoursBefore < ps.cancel_hours;
     if (late && !b.accept_loss) return json(res, 409, { error: `Less than ${ps.cancel_hours}h before the lesson: cancelling now uses its ${m.duration_min / 60}h.`, late: true });
+    // the rest of the series after this one goes too (only ever the ones still more than the window away — no loss)
+    let rest = [];
+    if (b.scope === "following" && m.series_id) {
+      rest = await sql`SELECT * FROM meetings WHERE series_id = ${m.series_id} AND client_id = ${client.id} AND id <> ${m.id}
+        AND starts_at > ${new Date(m.starts_at).toISOString()}::timestamptz`;
+      if (rest.length) {
+        const ids = rest.map((x) => Number(x.id));
+        await tombstone(sql, ids.map((id) => ({ id })));
+        await sql`DELETE FROM meeting_files WHERE meeting_id = ANY(${ids}::int[])`;
+        await sql`DELETE FROM meetings WHERE id = ANY(${ids}::int[])`;
+      }
+    }
     if (late) {
       const day = todayIn(isZone(m.timezone) ? m.timezone : "UTC");
       await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic)
@@ -653,11 +687,12 @@ export async function clientPortal(req, res, sql, client) {
     await sql`DELETE FROM meeting_files WHERE meeting_id = ${m.id}`;
     await sql`DELETE FROM meetings WHERE id = ${m.id}`;
     await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE meeting_id = ${m.id} AND status IN ('pending', 'countered')`;
+    await resyncDays(sql, [m.starts_at, ...rest.map((x) => x.starts_at)]);
     await log(sql, client.id, late ? "cancel_late" : "cancel", { hours_before: Math.round(hoursBefore) });
     const when = whenIn(m.starts_at, m.timezone || "UTC");
-    await addMessage(sql, client.id, "client", `🚫 Cancelled the lesson on ${when}${late ? " (late: the hours are used)" : " (hours returned)"}${b.reason ? "\nReason: " + clean(b.reason, 300) : ""}`, null, "system");
+    await addMessage(sql, client.id, "client", `🚫 Cancelled the lesson on ${when}${rest.length ? ` and the ${rest.length} after it` : ""}${late ? " (late: the hours of the first one are used)" : " (hours returned)"}${b.reason ? "\nReason: " + clean(b.reason, 300) : ""}`, null, "system");
     await mailAdmin(sql, `🚫 ${client.name} cancelled ${when}`, late ? "Late cancellation: the hours were used." : "The hours went back to their balance.", client.id);
-    return json(res, 200, { ok: true, late });
+    return json(res, 200, { ok: true, late, also: rest.length });
   }
 
   /* ----- paying with Ziina ----- */

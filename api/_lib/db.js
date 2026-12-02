@@ -159,6 +159,8 @@ async function migrate(sql) {
   // a client can ask for a repeating lesson: { interval: 1|2, until: credit|count|date, count, until_date }
   await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS repeat JSONB`;
   await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS series_id TEXT`;
+  // moving a lesson of a series: just this one, or this one and every one after it
+  await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS scope TEXT`;
   const [seeded] = await sql`SELECT 1 FROM app_settings WHERE key = 'packs_seed_v1'`;
   if (!seeded) {
     const seed = [
