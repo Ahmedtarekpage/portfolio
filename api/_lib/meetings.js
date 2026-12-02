@@ -283,14 +283,14 @@ export async function clashesFor(sql, candidates, durationMin, skip = []) {
   const d1 = addDays(ymd(new Date(lo), tz), -1), d2 = ymd(new Date(hi), tz);
   const busy = [];
 
-  const ms = await sql`SELECT m.id, m.starts_at, m.duration_min, m.topic, c.name AS client_name
+  const ms = await sql`SELECT m.id, m.starts_at, m.duration_min, m.topic, c.name AS client_name, c.photo, c.gender
     FROM meetings m JOIN clients c ON c.id = m.client_id
     WHERE m.starts_at < ${new Date(hi).toISOString()}::timestamptz
       AND m.starts_at + (m.duration_min * interval '1 minute') > ${new Date(lo).toISOString()}::timestamptz`;
   for (const m of ms) {
     if (skip.includes(Number(m.id))) continue;
     const s = new Date(m.starts_at).getTime();
-    busy.push({ kind: "meeting", title: `${m.client_name}${m.topic ? " — " + m.topic : ""}`, win: [s, s + Number(m.duration_min) * 60000] });
+    busy.push({ kind: "meeting", title: `${m.client_name}${m.topic ? " — " + m.topic : ""}`, who: { name: m.client_name, photo: m.photo || null, gender: m.gender || null }, win: [s, s + Number(m.duration_min) * 60000] });
   }
 
   try {
@@ -324,7 +324,7 @@ export async function clashesFor(sql, candidates, durationMin, skip = []) {
       if (!(x.win[0] < b && a < x.win[1])) continue;
       const from = hm(new Date(x.win[0]), tz), to = hm(new Date(x.win[1]), tz), key = `${x.title}|${from}|${to}`;
       if (seen.has(key)) continue; seen.add(key); // a routine and the task it made
-      out.push({ kind: x.kind, title: x.title, date: ymd(new Date(x.win[0]), tz), from, to });
+      out.push({ kind: x.kind, title: x.title, who: x.who, date: ymd(new Date(x.win[0]), tz), from, to, from_at: new Date(x.win[0]).toISOString(), to_at: new Date(x.win[1]).toISOString() });
     }
     return out;
   });

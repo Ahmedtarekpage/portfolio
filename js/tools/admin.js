@@ -2416,8 +2416,14 @@
         (r.note ? '<p class="rh__note">💬 ' + esc(r.note) + "</p>" : "") +
         '<div class="rh__slots">' + r.slots.map(function (x) {
           var bad = x.clashes && x.clashes.length;
-          return '<div class="rh__slot' + (bad ? " is-bad" : "") + (x.past ? " is-past" : "") + '"><span><b>' + esc(when(x.starts_at, mine)) + "</b><small>" + esc(T("their time ", "توقيته ") + Meet.fmtTime(new Date(x.starts_at), r.tz)) + (bad ? " · ⚠️ " + esc(x.clashes[0].title) : " · ✓ " + esc(T("you're free", "إنت فاضي"))) + "</small></span>" +
-            (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm rh__ok" data-rh-ok="' + r.id + '" data-cid="' + client.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? " data-bad" : "") + ">✓ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>";
+          var span2 = function (c) { return c.from_at ? Meet.fmtTime(new Date(c.from_at), mine) + " – " + Meet.fmtTime(new Date(c.to_at), mine) : c.from + " – " + c.to; };
+          var clash = bad ? x.clashes.slice(0, 2).map(function (c) {
+            return '<div class="rh__clash">' + (c.who ? avatarHtml(c.who, "avatar--xs") : '<span class="rh__clash-ic">' + (c.kind === "routine" ? "🔁" : "📌") + "</span>") +
+              "<span><b>" + esc(c.who ? c.who.name : c.title) + "</b> " + esc(c.who ? T("has a lesson", "عنده درس") : T("is on your plan", "في خطتك")) + "<br><small>🕒 " + esc(span2(c)) + "</small></span></div>";
+          }).join("") + (x.clashes.length > 2 ? '<small class="rh__more">+' + (x.clashes.length - 2) + " " + esc(T("more", "كمان")) + "</small>" : "")
+            : '<div class="rh__free">✓ ' + esc(T("You're free then", "إنت فاضي الوقت ده")) + "</div>";
+          return '<div class="rh__slot' + (bad ? " is-bad" : "") + (x.past ? " is-past" : "") + '"><div class="rh__top"><span><b>' + esc(when(x.starts_at, mine)) + "</b><small>🌍 " + esc(T("their time ", "توقيته ") + Meet.fmtTime(new Date(x.starts_at), r.tz)) + "</small></span>" +
+            (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm rh__ok" data-rh-ok="' + r.id + '" data-cid="' + client.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? " data-bad" : "") + ">✓ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>" + clash + "</div>";
         }).join("") + "</div>" +
         '<div class="rh__acts">' + (rp && r.slots.length > 1 ? '<button type="button" class="btn btn--primary btn--sm" data-rh-all="' + r.id + '" data-cid="' + client.id + '">✓ ' + esc(T("Confirm all weekly", "أكّد الكل أسبوعي")) + "</button>" : "") +
         '<button type="button" class="btn btn--ghost btn--sm" data-rh-offer="' + r.id + '" data-cid="' + client.id + '">🗓 ' + esc(T("Offer another time", "اعرض وقت تاني")) + '</button><button type="button" class="btn btn--ghost btn--sm rh__no" data-rh-no="' + r.id + '" data-cid="' + client.id + '">✕ ' + esc(T("Decline", "ارفض")) + "</button></div></div>";
