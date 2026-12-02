@@ -949,16 +949,18 @@ export async function adminPortal(req, res, sql) {
         m.starts_at AS current_starts_at, m.duration_min AS current_duration, m.series_id AS current_series
       FROM portal_requests r JOIN clients c ON c.id = r.client_id LEFT JOIN meetings m ON m.id = r.meeting_id
       WHERE r.status = 'pending' ORDER BY r.created_at`;
-    const out = [];
-    for (const r of rows) {
-      const x = reqShape(r);
-      const cl = await clashesFor(sql, r.slots, r.duration_min, r.meeting_id ? [r.meeting_id] : []);
-      x.slots = r.slots.map((s2, i) => ({ ...s2, clashes: cl[i], past: new Date(s2.starts_at).getTime() < Date.now() }));
-      x.client = { id: r.client_id, name: r.client_name, photo: r.client_photo, gender: r.client_gender };
-      x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), duration_min: r.current_duration, series: !!r.current_series } : null;
-      out.push(x);
-    }
-    const resets = await sql`SELECT id, name, photo, gender, pass_reset_asked_at AS at FROM clients WHERE pass_reset_asked_at IS NOT NULL ORDER BY pass_reset_asked_at`;
+    // the requests' diary checks and the reset list, all at once rather than one after another (speed)
+    const [out, resets] = await Promise.all([
+      Promise.all(rows.map(async (r) => {
+        const x = reqShape(r);
+        const cl = await clashesFor(sql, r.slots, r.duration_min, r.meeting_id ? [r.meeting_id] : []);
+        x.slots = r.slots.map((s2, i) => ({ ...s2, clashes: cl[i], past: new Date(s2.starts_at).getTime() < Date.now() }));
+        x.client = { id: r.client_id, name: r.client_name, photo: r.client_photo, gender: r.client_gender };
+        x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), duration_min: r.current_duration, series: !!r.current_series } : null;
+        return x;
+      })),
+      sql`SELECT id, name, photo, gender, pass_reset_asked_at AS at FROM clients WHERE pass_reset_asked_at IS NOT NULL ORDER BY pass_reset_asked_at`,
+    ]);
     return json(res, 200, { resets, requests: out });
   }
 
@@ -1087,28 +1089,30 @@ export async function adminPortal(req, res, sql) {
     const reqs = await sql`SELECT r.*, m.starts_at AS current_starts_at, m.series_id AS current_series FROM portal_requests r LEFT JOIN meetings m ON m.id = r.meeting_id
       WHERE r.client_id = ${c.id} ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 30`;
     // each open request's times, checked against your diary
-    const out = [];
-    for (const r of reqs) {
+    const out = await Promise.all(reqs.map(async (r) => {
       const x = reqShape(r);
       x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), series: !!r.current_series } : null;
       if (r.status === "pending") {
         const cl = await clashesFor(sql, r.slots, r.duration_min, r.meeting_id ? [r.meeting_id] : []);
         x.slots = r.slots.map((s, i) => ({ ...s, clashes: cl[i], past: new Date(s.starts_at).getTime() < Date.now() }));
       }
-      out.push(x);
-    }
-    const payments = await sql`SELECT * FROM portal_payments WHERE client_id = ${c.id} ORDER BY created_at DESC LIMIT 20`;
-    const events = await sql`SELECT kind, meta, at FROM portal_events WHERE client_id = ${c.id} ORDER BY at DESC LIMIT 60`;
-    const [visits] = await sql`SELECT count(*) FILTER (WHERE kind = 'v:open' AND at > now() - interval '30 days')::int AS month,
+      return x;
+    }));
+    const [payments, events, [visits], sig, pset] = await Promise.all([
+      sql`SELECT * FROM portal_payments WHERE client_id = ${c.id} ORDER BY created_at DESC LIMIT 20`,
+      sql`SELECT kind, meta, at FROM portal_events WHERE client_id = ${c.id} ORDER BY at DESC LIMIT 60`,
+      sql`SELECT count(*) FILTER (WHERE kind = 'v:open' AND at > now() - interval '30 days')::int AS month,
         count(*) FILTER (WHERE kind = 'v:pack_view')::int AS packs, count(*) FILTER (WHERE kind = 'v:book_start')::int AS starts,
         count(*) FILTER (WHERE kind = 'request')::int AS requests, count(*) FILTER (WHERE kind LIKE 'cancel%')::int AS cancels
-      FROM portal_events WHERE client_id = ${c.id}`;
-    const sig = await signalsOf(sql, c);
+      FROM portal_events WHERE client_id = ${c.id}`,
+      signalsOf(sql, c),
+      portalSettings(sql),
+    ]);
     return json(res, 200, {
       requests: out, payments: payments.map((p) => ({ ...p, hours: Number(p.hours), amount: Number(p.amount) })),
       events, stats: visits, ...sig, profile: { onboarded: !!c.onboarded_at, email: c.email, phone: c.phone, test_buyer: isTestBuyer(c) },
       pass: { set: !!c.pass_hash, temp: !!c.pass_temp, reset_asked_at: c.pass_reset_asked_at || null },
-      settings: await portalSettings(sql),
+      settings: pset,
       offers: Object.fromEntries(Object.entries(OFFERS).map(([k, f]) => [k, f(c, sig)])),
     });
   }

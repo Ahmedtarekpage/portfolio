@@ -1,5 +1,6 @@
 // Neon Postgres client + lazy schema creation (runs once per lambda instance).
 import { neon } from "@neondatabase/serverless";
+import crypto from "node:crypto";
 import { ensureRoutineTables } from "./routines.js";
 import { backfillGoalHistory } from "./goal-backfill.js";
 
@@ -491,10 +492,24 @@ async function migrate(sql) {
   await backfillGoalHistory(sql);
 }
 
+/* The schema's fingerprint: a hash of the migration code itself. A cold start reads one row and, when the
+   database already has this exact schema, skips the 100-odd CREATE/ALTER statements (each a network round trip —
+   seconds in all; owner, 2026-12-02: "page speed is affected"). Change the migrations and the hash changes, so
+   they run once more, then the new stamp is written. */
+const SCHEMA_V = crypto.createHash("sha1").update(migrate.toString() + ensureRoutineTables.toString() + backfillGoalHistory.toString()).digest("hex").slice(0, 16);
+async function ready(sql) {
+  try {
+    const [row] = await sql`SELECT value FROM app_settings WHERE key = 'schema_v'`;
+    if (row && row.value === SCHEMA_V) return;
+  } catch { /* a fresh database: no settings table yet */ }
+  await migrate(sql);
+  await sql`INSERT INTO app_settings (key, value) VALUES ('schema_v', ${SCHEMA_V}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}
+
 /** Returns the sql tag, guaranteed to have the schema in place. */
 export async function db() {
   const sql = client();
-  if (!_ready) _ready = migrate(sql).catch((e) => { _ready = null; throw e; });
+  if (!_ready) _ready = ready(sql).catch((e) => { _ready = null; throw e; });
   await _ready;
   return sql;
 }

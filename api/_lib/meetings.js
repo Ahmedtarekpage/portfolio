@@ -533,30 +533,40 @@ function readExam(b, tz) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Pick the exam day." };
   const days = [...new Set((Array.isArray(e.days) ? e.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
   if (!days.length) return { error: "Pick the days they can study." };
-  const from = toMin(e.from), to = toMin(e.to);
+  const s0 = Array.isArray(e.slots) && e.slots[0] ? e.slots[0] : e;
+  const from = toMin(s0.from), to = toMin(s0.to);
   if (from == null || to == null) return { error: "Pick the hours they are free." };
   if (to <= from) return { error: "The free time has to end after it starts." };
   const chunk = [30, 45, 60, 90, 120].includes(Number(e.chunk)) ? Number(e.chunk) : 60;
-  // optional: a window of its own for some weekdays ({ "4": { from, to } }); the rest use from–to
+  // free time = one or more windows a day (owner, 2026-12-02: "two slots, one time and another"):
+  // e.slots for every day, and optionally e.wins[weekday] = its own list ({from,to} or [{from,to}, …])
+  const readList = (v) => {
+    const list = (Array.isArray(v) ? v : v ? [v] : []).slice(0, 6).map((w) => [toMin(w && w.from), toMin(w && w.to)]);
+    if (list.some(([a, z]) => a == null || z == null || z <= a)) return { error: "Each free time has to end after it starts." };
+    list.sort((p, q) => p[0] - q[0]);
+    const out = []; for (const w of list) { const l = out[out.length - 1]; if (l && w[0] <= l[1]) l[1] = Math.max(l[1], w[1]); else out.push([w[0], w[1]]); }
+    return { list: out };
+  };
+  const base = readList(Array.isArray(e.slots) && e.slots.length ? e.slots : [{ from: e.from, to: e.to }]);
+  if (base.error) return base;
   const wins = {};
   const raw = e.wins && typeof e.wins === "object" ? e.wins : {};
   for (const d of days) {
     const w = raw[d] || raw[String(d)];
     if (!w) continue;
-    const a = toMin(w.from), z = toMin(w.to);
-    if (a == null || z == null || z <= a) return { error: "Each day's free time has to end after it starts." };
-    if (z - a < chunk) return { error: `One day's free time is shorter than one ${chunk}-minute session.` };
-    wins[d] = [a, z];
+    const r = readList(w); if (r.error) return r;
+    if (r.list.length) wins[d] = r.list;
   }
-  if (days.every((d) => !wins[d]) && to - from < chunk) return { error: `Their free time is shorter than one ${chunk}-minute session.` };
+  const roomOf = (list) => list.reduce((s, [a, z]) => s + Math.floor((z - a) / chunk), 0);
+  if (days.every((d) => !roomOf(wins[d] || base.list))) return { error: `Their free time is shorter than one ${chunk}-minute session.` };
   const hours = Math.round(Number(e.hours) * 4) / 4;
   if (!(hours > 0 && hours <= 200)) return { error: "How many hours should the plan cover?" };
   const today = todayIn(tz);
   let start = String(e.start || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start < today) start = today;
   if (start >= date) return { error: "The exam is too close: there is no day left before it." };
-  const winOf = (d) => wins[d] || [from, to];
-  return { date, days, from, to, chunk, hours, start, wins, winOf };
+  const winOf = (d) => wins[d] || base.list;
+  return { date, days, from, to, chunk, hours, start, wins, winOf, slots: base.list };
 }
 
 async function planExam(sql, clientId, tz, x, skip = []) {
@@ -567,7 +577,7 @@ async function planExam(sql, clientId, tz, x, skip = []) {
   if (!dates.length) return { error: "None of those days comes before the exam." };
   const n = Math.ceil((x.hours * 60) / x.chunk);
   const dow = (d) => new Date(`${d}T00:00:00Z`).getUTCDay();
-  const caps = dates.map((d) => { const [a, z] = x.winOf(dow(d)); return Math.floor((z - a) / x.chunk); });
+  const caps = dates.map((d) => x.winOf(dow(d)).reduce((s, [a, z]) => s + Math.floor((z - a) / x.chunk), 0));
   const total = caps.reduce((s, c) => s + c, 0);
   if (n > total) {
     return { error: `Not enough time: ${dates.length} day${dates.length === 1 ? "" : "s"} fit ${hoursWord((total * x.chunk) / 60)} at most before the exam.` };
@@ -584,10 +594,11 @@ async function planExam(sql, clientId, tz, x, skip = []) {
   const cands = [];
   dates.forEach((d, i) => {
     if (!per[i]) return;
-    const [wa, wz] = x.winOf(dow(d));
-    for (let t = wa; t + x.chunk <= wz; t += 30) {
-      const s = zonedToUtc(`${d}T${toHM(t)}`, tz);
-      if (s && s.getTime() > now) cands.push({ day: i, date: d, t, starts_at: s.toISOString() });
+    for (const [wa, wz] of x.winOf(dow(d))) {
+      for (let t = wa; t + x.chunk <= wz; t += 30) {
+        const s = zonedToUtc(`${d}T${toHM(t)}`, tz);
+        if (s && s.getTime() > now) cands.push({ day: i, date: d, t, starts_at: s.toISOString() });
+      }
     }
   });
   const clashes = await clashesFor(sql, cands, x.chunk, skip);
@@ -641,8 +652,9 @@ export async function handleMeetings(req, res, sql) {
       const skip = oldSeries ? (await sql`SELECT id FROM meetings WHERE series_id = ${oldSeries} AND starts_at > now()`).map((r) => Number(r.id)) : [];
       const plan = await planExam(sql, clientId, m.tz, x, skip);
       if (plan.error) return fail(plan.error);
-      const savedWins = {}; for (const d of Object.keys(x.wins)) savedWins[d] = { from: toHM(x.wins[d][0]), to: toHM(x.wins[d][1]) };
-      const saved = { date: x.date, days: x.days, from: toHM(x.from), to: toHM(x.to), chunk: x.chunk, hours: x.hours, tz: m.tz, start: x.start, wins: Object.keys(savedWins).length ? savedWins : undefined };
+      const asHM = (list) => list.map(([a, z]) => ({ from: toHM(a), to: toHM(z) }));
+      const savedWins = {}; for (const d of Object.keys(x.wins)) savedWins[d] = asHM(x.wins[d]);
+      const saved = { date: x.date, days: x.days, from: toHM(x.slots[0][0]), to: toHM(x.slots[0][1]), slots: asHM(x.slots), chunk: x.chunk, hours: x.hours, tz: m.tz, start: x.start, wins: Object.keys(savedWins).length ? savedWins : undefined };
       if (b.preview) return json(res, 200, { preview: true, ...plan });
       if (plan.series.clashes && !b.allow_overlap) return json(res, 409, { error: `${plan.series.clashes} of these sessions overlap your schedule. Confirm to book anyway.`, overlap: true, occurrences: plan.occurrences });
       if (skip.length) {

@@ -111,7 +111,7 @@
 
   /* ---------------- load ---------------- */
   function load(firstTime) {
-    return fetch(base).then(function (r) { return r.json().then(function (d) { if (r.status === 401 && d.auth && !firstTime) { location.reload(); return new Promise(function () {}); } if (!r.ok) throw new Error(d.error || t("Invalid link", "اللينك مش شغال")); return d; }); }).then(function (d) {
+    return fetch(base).then(function (r) { return r.json().then(function (d) { if (r.status === 401 && d.auth && !firstTime) { location.reload(); return new Promise(function () {}); } if (r.status === 401 && d.auth) { var ae = new Error("auth"); ae.auth = true; throw ae; } if (!r.ok) throw new Error(d.error || t("Invalid link", "اللينك مش شغال")); return d; }); }).then(function (d) {
       D = d;
       var saved = null; try { saved = localStorage.getItem("pt-tz"); } catch (e) {}
       if (d.profile && d.profile.timezone && Meet.isZone(d.profile.timezone)) tz = d.profile.timezone;
@@ -1115,7 +1115,7 @@
     $$(".pt-tab:not([hidden]) video[loop]").forEach(function (v) { v.play().catch(function () {}); });
     if (D) load();
   });
-  gate().then(function () { return load(true); }).then(function () { go((location.hash || "#home").slice(1), true); }).catch(function (e) {
+  load(true).catch(function (e) { if (e && e.auth) return gate().then(function () { return load(true); }); throw e; }).then(function () { go((location.hash || "#home").slice(1), true); }).catch(function (e) {
     $("#view-loading").hidden = true; $("#errorMsg").textContent = e.message || t("This link is not valid anymore.", "اللينك ده مبقاش شغال."); $("#view-error").hidden = false;
   });
 })();
