@@ -807,6 +807,15 @@ export async function adminPortal(req, res, sql) {
     return json(res, 200, { requests: out });
   }
 
+  // which of these start times clash with the diary (for planning an offered time)
+  if (req.method === "POST" && act === "clashcheck") {
+    const starts = (Array.isArray(b.starts) ? b.starts : []).slice(0, 60).filter((x) => !isNaN(new Date(x)));
+    const dur = Math.max(15, Math.min(240, Math.round(Number(b.duration_min) || 60)));
+    const skip = Number(b.skip_meeting) ? [Number(b.skip_meeting)] : [];
+    const cl = starts.length ? await clashesFor(sql, starts.map((x) => ({ starts_at: new Date(x).toISOString() })), dur, skip) : [];
+    return json(res, 200, { clashes: cl });
+  }
+
   if (req.method === "GET" && q.packs) {
     const packs = await sql`SELECT * FROM portal_packs ORDER BY position, hours`;
     const promos = await sql`SELECT p.*, c.name AS client_name FROM portal_promos p LEFT JOIN clients c ON c.id = p.client_id ORDER BY p.active DESC, p.created_at DESC`;

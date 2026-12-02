@@ -418,3 +418,46 @@ img.pt-avatar--ahmed { background: var(--pk-soft); object-fit: contain; }
 .bk-note { display: inline-block; margin-top: 12px; }
 .bk-send { position: sticky; bottom: -26px; margin: 16px -26px -26px; padding: 14px 26px 20px; background: linear-gradient(180deg, rgba(255,255,255,0), #fff 30%); display: grid; gap: 6px; text-align: center; }
 @media (max-width: 820px) { .bk-send { bottom: calc(-22px - env(safe-area-inset-bottom)); margin: 16px -18px calc(-22px - env(safe-area-inset-bottom)); padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); } .bk-lbl { width: 100%; } }
+
+/* 🎬 the welcome video (owner, 2026-12-02) */
+.wv { position: relative; border-radius: 18px; overflow: hidden; background: #e8457a; aspect-ratio: 16 / 9; margin: 0 0 14px; box-shadow: 0 18px 40px -24px rgba(232, 69, 122, .9); }
+.wv video { width: 100%; height: 100%; display: block; object-fit: cover; }
+.wv__sound { position: absolute; bottom: 10px; inset-inline-end: 10px; border: 0; border-radius: 99px; padding: 7px 13px; background: rgba(18, 17, 23, .72); color: #fff; font: 700 .8rem Inter, Cairo, sans-serif; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.wv--ob { margin-top: 4px; }
+.wv--home { max-width: 420px; margin: 0 auto 16px; }
+@media (prefers-reduced-motion: reduce) { .wv video { display: none; } .wv { background: #e8457a url(/assets/ahmed-welcome.jpg) center/cover; } }
+img.pt-brand__mark { background: none !important; } /* the old black square behind the "A" no longer sits behind the transparent portrait */
+
+/* 🎞 scenes: Ahmed's clip + text motion graphics beside him (owner, 2026-12-02) */
+.sc { position: relative; overflow: hidden; border-radius: 18px; background: #e8457a; aspect-ratio: 16 / 9; margin: 0 0 14px; box-shadow: 0 18px 40px -24px rgba(232, 69, 122, .9); isolation: isolate; }
+.sc video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+.sc__txt { position: absolute; top: 0; bottom: 0; width: 52%; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 5%; z-index: 1; }
+.sc--r .sc__txt { right: 0; align-items: flex-start; }
+.sc--l .sc__txt { left: 0; align-items: flex-start; }
+[dir="rtl"] .sc__txt { align-items: flex-end; text-align: right; }
+.sc__l { display: inline-block; color: #fff; font: 800 clamp(.82rem, 2.2vw, 1.05rem)/1.25 Inter, Cairo, sans-serif; text-shadow: 0 2px 10px rgba(120, 10, 50, .35); opacity: 0; transform: translateY(14px);
+  animation: sc-in .55s cubic-bezier(.2, .9, .3, 1.2) forwards; }
+.sc__big { font: 800 clamp(1.25rem, 4.2vw, 2rem)/1.05 "Bricolage Grotesque", Cairo, sans-serif; letter-spacing: -.02em; }
+.sc__hl { position: relative; padding: 4px 10px; border-radius: 10px; color: #e0186a; text-shadow: none; background: #fff; box-shadow: 0 10px 24px -12px rgba(120, 10, 50, .6); }
+.sc__hl--red { color: #d92d3a; }
+.sc__hl::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 3px; height: 3px; border-radius: 3px; background: currentColor; opacity: .35; transform: scaleX(0); transform-origin: left; animation: sc-line .6s .9s ease forwards; }
+.sc__pop { animation-name: sc-pop; animation-duration: .7s; }
+@keyframes sc-in { to { opacity: 1; transform: none; } }
+@keyframes sc-pop { 0% { opacity: 0; transform: scale(.4) rotate(-6deg); } 60% { opacity: 1; transform: scale(1.12) rotate(2deg); } 100% { opacity: 1; transform: none; } }
+@keyframes sc-line { to { transform: scaleX(1); } }
+.sc--banner { aspect-ratio: auto; height: 150px; }
+.sc--banner video { object-position: center 18%; }
+.sc--home { max-width: 460px; margin: 0 auto 16px; }
+.facts { overflow: hidden; margin: -4px 0 14px; padding: 8px 0; border-radius: 12px; background: var(--pk-soft); -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.facts__run { display: inline-flex; gap: 10px; white-space: nowrap; animation: facts 22s linear infinite; }
+.facts__run span { font-weight: 700; font-size: .84rem; color: var(--pk-2); padding: 4px 12px; border-radius: 99px; background: #fff; }
+@keyframes facts { to { transform: translateX(-50%); } }
+[dir="rtl"] .facts__run { animation-name: facts-rtl; } @keyframes facts-rtl { to { transform: translateX(50%); } }
+@media (max-width: 560px) { .sc--banner { height: 130px; } .sc__txt { width: 58%; } }
+@media (prefers-reduced-motion: reduce) { .sc__l { animation: none; opacity: 1; transform: none; } .sc__hl::after { animation: none; transform: none; } .facts__run { animation: none; } }
+/* make room for the words: Ahmed slides to the side opposite the text */
+.sc--r video { left: -22%; width: 122%; }
+.sc--l video { left: 0; width: 122%; object-position: right center; }
+.sc--r .sc__txt { width: 46%; }
+[dir="rtl"] .sc--r video { left: -22%; }
+.pt-x { z-index: 3; }

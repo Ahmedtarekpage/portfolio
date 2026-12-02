@@ -2204,6 +2204,7 @@
         var rp = r.repeat, rpTxt = rp ? (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("every week", "كل أسبوع")) + " · " + (rp.until === "count" ? T(rp.count + " lessons", rp.count + " دروس") : rp.until === "date" ? T("until ", "لحد ") + rp.until_date : T("until the credit runs out", "لحد ما الرصيد يخلص")) : "";
         var head = '<div class="areq__top"><b>' + (r.kind === "book" ? (rp ? "🔁 " + T("Repeating lessons", "دروس متكررة") : "📅 " + T("New lesson", "درس جديد")) : "🔁 " + T("Move a lesson", "تغيير ميعاد درس")) + "</b> · " + r.duration_min + T(" min", " دقيقة") + (rp ? ' · <span class="areq__rep">' + esc(rpTxt) + "</span>" : "") +
           ' · <span class="muted">' + esc(T("their zone ", "منطقته ") + Meet.zoneLabel(r.tz)) + '</span><span class="areq__st areq__st--' + r.status + '">' + esc(r.status) + "</span></div>" + (r.note ? '<p class="areq__note">💬 ' + esc(r.note) + "</p>" : "");
+        if (r.status === "pending") return rhCard(Object.assign({}, r, { client: cur }), cur, false);
         if (r.status !== "pending") {
           var res = r.status === "approved" && r.chosen ? "✅ " + when(r.chosen, mine) : r.status === "countered" && r.counter ? "🕐 " + T("You offered ", "عرضت ") + when(r.counter.starts_at, mine) : "";
           return '<div class="areq areq--done">' + head + (res ? '<p class="muted">' + esc(res) + "</p>" : "") + "</div>";
@@ -2267,6 +2268,7 @@
     }
 
     card.addEventListener("click", function (ev) {
+      if (cur && rhClick(ev)) return;
       var b = ev.target.closest("button, [data-ap-tab]"); if (!b || !cur) return;
       var v;
       if (b.hasAttribute("data-pop-open")) return openPop();
@@ -2358,6 +2360,7 @@
     function decideFor(clientId, body, btn) {
       busy(btn, true);
       return api(P + "&do=decide", { method: "POST", body: Object.assign({ client_id: clientId }, body) }).then(function () {
+        if (odlg && odlg.open) odlg.close();
         toast(body.action === "approve" ? T("Booked ✓ They were told.", "اتحجز ✓ واتبلّغ.") : body.action === "counter" ? T("Offer sent ✓", "العرض اتبعت ✓") : T("Declined — they were told.", "اترفض — واتبلّغ."));
         if (Go.play) Go.play("coin");
         reqHome(); inbox();
@@ -2368,6 +2371,114 @@
         toast(e.message, true);
       });
     }
+    /* one request card, the same on the clients home and inside the client (owner, 2026-12-02) */
+    function rhCard(r, client, showWho) {
+      var mine = myZone(), rp = r.repeat;
+      var kind = r.kind === "reschedule" ? "🔁 " + T("Move a lesson", "تغيير ميعاد") : rp ? "🔁 " + T("Repeating", "متكرر") + " · " + (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("weekly", "كل أسبوع")) : "📅 " + T("New lesson", "درس جديد");
+      var age = Math.round((Date.now() - new Date(r.created_at)) / 60000), ago = age < 60 ? T(age + " min ago", "من " + age + " دقيقة") : age < 1440 ? T(Math.round(age / 60) + "h ago", "من " + Math.round(age / 60) + " ساعة") : T(Math.round(age / 1440) + " days ago", "من " + Math.round(age / 1440) + " يوم");
+      return '<div class="rh">' +
+        '<div class="rh__who">' + (showWho ? '<button type="button" class="rh__name" data-rh-open="' + client.id + '">' + avatarHtml(client, "avatar--sm") + "<b>" + esc(client.name) + "</b></button>" : "") +
+        '<span class="rh__kind">' + esc(kind) + " · " + r.duration_min + T(" min", " د") + '</span><small class="muted">' + esc(ago) + "</small></div>" +
+        (r.kind === "reschedule" && r.current ? '<div class="areq__ba"><span class="areq__was">' + esc(T("Now", "دلوقتي")) + " <b>" + esc(when(r.current.starts_at, mine)) + '</b></span><span class="areq__arrow">→</span><span>' + esc(T("wants:", "عايز:")) + "</span></div>" : "") +
+        (r.note ? '<p class="rh__note">💬 ' + esc(r.note) + "</p>" : "") +
+        '<div class="rh__slots">' + r.slots.map(function (x) {
+          var bad = x.clashes && x.clashes.length;
+          return '<div class="rh__slot' + (bad ? " is-bad" : "") + (x.past ? " is-past" : "") + '"><span><b>' + esc(when(x.starts_at, mine)) + "</b><small>" + esc(T("their time ", "توقيته ") + Meet.fmtTime(new Date(x.starts_at), r.tz)) + (bad ? " · ⚠️ " + esc(x.clashes[0].title) : " · ✓ " + esc(T("you're free", "إنت فاضي"))) + "</small></span>" +
+            (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm rh__ok" data-rh-ok="' + r.id + '" data-cid="' + client.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? " data-bad" : "") + ">✓ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>";
+        }).join("") + "</div>" +
+        '<div class="rh__acts">' + (rp && r.slots.length > 1 ? '<button type="button" class="btn btn--primary btn--sm" data-rh-all="' + r.id + '" data-cid="' + client.id + '">✓ ' + esc(T("Confirm all weekly", "أكّد الكل أسبوعي")) + "</button>" : "") +
+        '<button type="button" class="btn btn--ghost btn--sm" data-rh-offer="' + r.id + '" data-cid="' + client.id + '">🗓 ' + esc(T("Offer another time", "اعرض وقت تاني")) + '</button><button type="button" class="btn btn--ghost btn--sm rh__no" data-rh-no="' + r.id + '" data-cid="' + client.id + '">✕ ' + esc(T("Decline", "ارفض")) + "</button></div></div>";
+    }
+    function findReq(id) { return homeReqs.concat(ov ? ov.requests : []).filter(function (x) { return x.id === id; })[0]; }
+    /* clicks on a request card, wherever it is */
+    function rhClick(ev) {
+      var b = ev.target.closest("button"); if (!b) return false; var v;
+      if ((v = b.getAttribute("data-rh-open"))) { view = "req"; openClient(Number(v)).then(function () { card.scrollIntoView({ behavior: "smooth", block: "start" }); }); return true; }
+      var cid = Number(b.getAttribute("data-cid"));
+      if ((v = b.getAttribute("data-rh-ok"))) { if (b.hasAttribute("data-bad") && !confirm(T("This time overlaps your schedule. Book anyway?", "الوقت ده متداخل مع جدولك. تحجز برضه؟"))) return true; decideFor(cid, { request_id: Number(v), action: "approve", starts_at: b.getAttribute("data-at"), allow_overlap: b.hasAttribute("data-bad") }, b); return true; }
+      if ((v = b.getAttribute("data-rh-all"))) { decideFor(cid, { request_id: Number(v), action: "approve", all: true, allow_overlap: true }, b); return true; }
+      if ((v = b.getAttribute("data-rh-no"))) { if (confirm(T("Decline this request?", "ترفض الطلب ده؟"))) decideFor(cid, { request_id: Number(v), action: "decline" }, b); return true; }
+      if ((v = b.getAttribute("data-rh-offer"))) { var r = findReq(Number(v)); if (r) offerTime(r, cid); return true; }
+      return false;
+    }
+
+    /* 🗓 offer another time: a calendar → times (your busy ones marked) → a preview to confirm (owner, 2026-12-02) */
+    var odlg = document.createElement("dialog"); odlg.className = "dialog offerdlg"; document.body.appendChild(odlg);
+    function offerTime(r, cid) {
+      var mine = myZone(), now = new Date();
+      var st = { step: "day", m: new Date(now.getFullYear(), now.getMonth(), 1), date: "", time: "", zone: "mine", busy: {}, loading: false, note: "" };
+      var z = function () { return st.zone === "mine" ? mine : r.tz; };
+      var ymd = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+      var asked = {}; r.slots.forEach(function (x) { asked[Meet.localFields(new Date(x.starts_at), mine).date] = true; });
+      function slotsOf(date) { var out = []; for (var m = 7 * 60; m < 24 * 60; m += 30) out.push(String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0")); return out; }
+      function loadBusy() {
+        st.loading = true; st.busy = {}; draw();
+        var list = slotsOf(st.date).map(function (hm) { var d = Meet.zonedToUtc(st.date + "T" + hm, z()); return d ? d.toISOString() : null; });
+        api(P + "&do=clashcheck", { method: "POST", body: { starts: list.filter(Boolean), duration_min: r.duration_min, skip_meeting: r.meeting_id } }).then(function (d) {
+          var k = 0; list.forEach(function (iso, i) { if (iso) { st.busy[i] = (d.clashes || [])[k] || []; k++; } });
+          st.loading = false; draw();
+        }).catch(function () { st.loading = false; draw(); });
+      }
+      function head(title, n) { return '<div class="od__head"><div class="od__steps">' + [1, 2, 3].map(function (i) { return '<i class="' + (i < n ? "done" : i === n ? "on" : "") + '"></i>'; }).join("") + '</div><h2>' + title + '</h2><button type="button" class="od__x" data-od="x" aria-label="Close">✕</button></div>' +
+        '<p class="muted od__for">' + esc(T("For ", "لـ ")) + "<b>" + esc((r.client && r.client.name) || (cur && cur.name) || "") + "</b> · " + r.duration_min + T(" min", " دقيقة") + (r.kind === "reschedule" && r.current ? " · " + esc(T("now ", "دلوقتي ")) + esc(when(r.current.starts_at, mine)) : "") + "</p>"; }
+      function draw() {
+        var h = "";
+        if (st.step === "day") {
+          var y = st.m.getFullYear(), mo = st.m.getMonth(), first = new Date(y, mo, 1), lead = (first.getDay() + 6) % 7, dim = new Date(y, mo + 1, 0).getDate(), today = ymd(now);
+          var cells = ""; for (var i = 0; i < lead; i++) cells += "<span></span>";
+          for (var d = 1; d <= dim; d++) {
+            var key = ymd(new Date(y, mo, d)), past = key < today;
+            cells += '<button type="button" class="od__day' + (key === today ? " is-today" : "") + (key === st.date ? " is-on" : "") + (asked[key] ? " is-asked" : "") + '" data-od-day="' + key + '"' + (past ? " disabled" : "") + ">" + d + "</button>";
+          }
+          h = head("🗓 " + esc(T("Pick a day", "اختار اليوم")), 1) +
+            '<div class="od__mon"><button type="button" class="iconbtn" data-od="prev">‹</button><b>' + esc(st.m.toLocaleDateString(T("en-GB", "ar-EG"), { month: "long", year: "numeric" })) + '</b><button type="button" class="iconbtn" data-od="next">›</button></div>' +
+            '<div class="od__wk">' + (T("Mo Tu We Th Fr Sa Su", "ن ث ر خ ج س ح").split(" ").map(function (w) { return "<span>" + w + "</span>"; }).join("")) + '</div><div class="od__grid">' + cells + "</div>" +
+            '<p class="muted od__legend"><i class="od__dot"></i> ' + esc(T("days they asked for", "الأيام اللي طلبها")) + "</p>";
+        } else if (st.step === "time") {
+          var list = slotsOf(st.date), nowMs = Date.now();
+          h = head("🕐 " + esc(T("Pick a time", "اختار الوقت")), 2) +
+            '<div class="od__bar"><button type="button" class="pt-link od__back" data-od="toDay">‹ ' + esc(new Date(st.date + "T12:00:00").toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "long", day: "numeric", month: "short" })) + "</button>" +
+            '<span class="od__zone"><button type="button" class="' + (st.zone === "mine" ? "is-on" : "") + '" data-od-zone="mine">🏠 ' + esc(T("My time", "توقيتي")) + '</button><button type="button" class="' + (st.zone === "theirs" ? "is-on" : "") + '" data-od-zone="theirs">🧑 ' + esc(T("Their time", "توقيته")) + "</button></span></div>" +
+            (st.loading ? '<p class="muted">⏳ ' + esc(T("Checking your schedule…", "بشيّك على جدولك…")) + "</p>" : "") +
+            '<div class="od__times">' + list.map(function (hm, i) {
+              var at = Meet.zonedToUtc(st.date + "T" + hm, z()); if (!at) return "";
+              var past = at.getTime() < nowMs + 30 * 60000, busy = st.busy[i] && st.busy[i].length, other = Meet.fmtTime(at, st.zone === "mine" ? r.tz : mine);
+              return '<button type="button" class="od__t' + (busy ? " is-busy" : "") + (st.time === hm ? " is-on" : "") + '" data-od-time="' + hm + '"' + (past ? " disabled" : "") + (busy ? ' title="' + esc(st.busy[i].map(function (c) { return c.title + " " + c.from + "–" + c.to; }).join(", ")) + '"' : "") + ">" +
+                "<b>" + esc(Meet.fmtTime(at, z())) + "</b><small>" + esc((st.zone === "mine" ? T("them ", "هو ") : T("you ", "إنت ")) + other) + "</small>" + (busy ? "<em>" + esc(T("busy", "مشغول")) + "</em>" : "") + "</button>";
+            }).join("") + "</div>";
+        } else {
+          var at2 = Meet.zonedToUtc(st.date + "T" + st.time, z()), i2 = slotsOf(st.date).indexOf(st.time), cl = st.busy[i2] || [];
+          h = head("👀 " + esc(T("Check and send", "راجع وابعت")), 3) +
+            '<div class="od__pv"><div><span>🏠 ' + esc(T("You", "إنت")) + "</span><b>" + esc(when(at2.toISOString(), mine)) + "</b><small>" + esc(Meet.zoneLabel(mine)) + "</small></div>" +
+            "<div><span>🧑 " + esc((r.client && r.client.name) || (cur && cur.name) || T("Them", "هو")) + "</span><b>" + esc(when(at2.toISOString(), r.tz)) + "</b><small>" + esc(Meet.zoneLabel(r.tz)) + "</small></div>" +
+            "<div><span>⏳ " + esc(T("Length", "المدة")) + "</span><b>" + r.duration_min + T(" min", " دقيقة") + "</b>" + (r.repeat ? "<small>🔁 " + esc(T("repeats as they asked", "بيتكرر زي ما طلب")) + "</small>" : "") + "</div></div>" +
+            (cl.length ? '<p class="od__warn">⚠️ ' + esc(T("Overlaps: ", "متداخل مع: ")) + esc(cl.map(function (c) { return c.title + " " + c.from + "–" + c.to; }).join(", ")) + "</p>" : '<p class="od__ok">✓ ' + esc(T("You're free then", "إنت فاضي الوقت ده")) + "</p>") +
+            '<textarea class="od__note" rows="2" placeholder="' + esc(T("A note for them (optional)", "ملاحظة ليه (اختياري)")) + '">' + esc(st.note) + "</textarea>" +
+            '<div class="dialog__actions"><button type="button" class="btn btn--ghost" data-od="toTime">← ' + esc(T("Back", "رجوع")) + '</button><button type="button" class="btn btn--primary" data-od="send">' + esc(cl.length ? T("Send anyway", "ابعت برضه") : T("Send this time ✓", "ابعت الوقت ده ✓")) + "</button></div>";
+        }
+        odlg.innerHTML = h;
+        var nt = odlg.querySelector(".od__note"); if (nt) nt.oninput = function () { st.note = this.value; };
+      }
+      odlg.onclick = function (ev) {
+        if (ev.target === odlg) return odlg.close();
+        var b = ev.target.closest("button"); if (!b) return; var v;
+        if ((v = b.getAttribute("data-od-day"))) { st.date = v; st.time = ""; st.step = "time"; return loadBusy(); }
+        if ((v = b.getAttribute("data-od-zone"))) { st.zone = v; st.time = ""; return loadBusy(); }
+        if ((v = b.getAttribute("data-od-time"))) { st.time = v; st.step = "preview"; return draw(); }
+        v = b.getAttribute("data-od");
+        if (v === "x") return odlg.close();
+        if (v === "prev") { st.m = new Date(st.m.getFullYear(), st.m.getMonth() - 1, 1); return draw(); }
+        if (v === "next") { st.m = new Date(st.m.getFullYear(), st.m.getMonth() + 1, 1); return draw(); }
+        if (v === "toDay") { st.step = "day"; return draw(); }
+        if (v === "toTime") { st.step = "time"; return draw(); }
+        if (v === "send") {
+          var at3 = Meet.zonedToUtc(st.date + "T" + st.time, z()), i3 = slotsOf(st.date).indexOf(st.time), busy3 = (st.busy[i3] || []).length > 0;
+          decideFor(cid, { request_id: r.id, action: "counter", counter: { starts_at: at3.toISOString() }, note: st.note, allow_overlap: busy3 }, b).then(function () { if (odlg.open) odlg.close(); });
+        }
+      };
+      draw(); odlg.showModal();
+    }
+
     function reqHome() {
       return api(P + "&requests=1").then(function (d) {
         homeReqs = d.requests || [];
@@ -2375,25 +2486,11 @@
         if (!homeReqs.length) { reqHomeEl.innerHTML = ""; return; }
         var mine = myZone();
         reqHomeEl.innerHTML = '<div class="card__head"><h2>📥 ' + esc(T("Requests waiting for you", "طلبات مستنياك")) + ' <span class="count">' + homeReqs.length + "</span></h2></div>" +
-          '<div class="rh-list">' + homeReqs.map(function (r) {
-            var rp = r.repeat, kind = r.kind === "reschedule" ? "🔁 " + T("Move a lesson", "تغيير ميعاد") : rp ? "🔁 " + T("Repeating", "متكرر") + " · " + (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("weekly", "كل أسبوع")) : "📅 " + T("New lesson", "درس جديد");
-            var age = Math.round((Date.now() - new Date(r.created_at)) / 60000), ago = age < 60 ? T(age + " min ago", "من " + age + " دقيقة") : age < 1440 ? T(Math.round(age / 60) + "h ago", "من " + Math.round(age / 60) + " ساعة") : T(Math.round(age / 1440) + " days ago", "من " + Math.round(age / 1440) + " يوم");
-            return '<div class="rh">' +
-              '<div class="rh__who"><button type="button" class="rh__name" data-rh-open="' + r.client.id + '">' + avatarHtml(r.client, "avatar--sm") + "<b>" + esc(r.client.name) + "</b></button>" +
-              '<span class="rh__kind">' + esc(kind) + " · " + r.duration_min + T(" min", " د") + '</span><small class="muted">' + esc(ago) + "</small></div>" +
-              (r.kind === "reschedule" && r.current ? '<div class="areq__ba"><span class="areq__was">' + esc(T("Now", "دلوقتي")) + " <b>" + esc(when(r.current.starts_at, mine)) + '</b></span><span class="areq__arrow">→</span></div>' : "") +
-              (r.note ? '<p class="rh__note">💬 ' + esc(r.note) + "</p>" : "") +
-              '<div class="rh__slots">' + r.slots.map(function (x) {
-                var bad = x.clashes && x.clashes.length;
-                return '<div class="rh__slot' + (bad ? " is-bad" : "") + (x.past ? " is-past" : "") + '"><span><b>' + esc(when(x.starts_at, mine)) + "</b><small>" + esc(T("their time ", "توقيته ") + Meet.fmtTime(new Date(x.starts_at), r.tz)) + (bad ? " · ⚠️ " + esc(x.clashes[0].title) : " · ✓ " + esc(T("free", "فاضي"))) + "</small></span>" +
-                  (x.past ? "" : '<button type="button" class="btn btn--primary btn--sm" data-rh-ok="' + r.id + '" data-cid="' + r.client.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? " data-bad" : "") + ">✅</button>") + "</div>";
-              }).join("") + "</div>" +
-              '<div class="rh__acts">' + (rp && r.slots.length > 1 ? '<button type="button" class="btn btn--primary btn--sm" data-rh-all="' + r.id + '" data-cid="' + r.client.id + '">✅ ' + esc(T("Confirm all weekly", "أكّد الكل أسبوعي")) + "</button>" : "") +
-              '<button type="button" class="btn btn--ghost btn--sm" data-rh-open="' + r.client.id + '">🕐 ' + esc(T("Offer another time", "اعرض وقت تاني")) + '</button><button type="button" class="btn btn--ghost btn--sm rh__no" data-rh-no="' + r.id + '" data-cid="' + r.client.id + '">❌ ' + esc(T("Decline", "ارفض")) + "</button></div></div>";
-          }).join("") + "</div>";
+          '<div class="rh-list">' + homeReqs.map(function (r) { return rhCard(r, r.client, true); }).join("") + "</div>";
       }).catch(function () {});
     }
     reqHomeEl.addEventListener("click", function (ev) {
+      if (rhClick(ev)) return;
       var b = ev.target.closest("button"); if (!b) return; var v;
       if ((v = b.getAttribute("data-rh-open"))) { view = "req"; return openClient(Number(v)).then(function () { card.scrollIntoView({ behavior: "smooth", block: "start" }); }); }
       var cid = Number(b.getAttribute("data-cid"));
