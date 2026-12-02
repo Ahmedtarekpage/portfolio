@@ -329,7 +329,7 @@ async function invoiceOf(sql, p) {
     item: { hours: Number(p.hours), months: p.months, expires_on: p.expires_on },
     currency: p.currency, list, discount: Number(p.discount || 0), code: promo ? promo.code : null,
     subtotal: Number(p.subtotal != null ? p.subtotal : list), vat: Number(p.vat || 0), vat_rate: Number(p.vat_rate || 0), total: Number(p.amount),
-    ref: String(p.intent_id || "").startsWith("free-") ? null : p.intent_id, method: String(p.intent_id || "").startsWith("free-") ? "Promo code" : "Ziina",
+    ref: /^(free|test)-/.test(String(p.intent_id || "")) ? null : p.intent_id, method: String(p.intent_id || "").startsWith("free-") ? "Promo code" : String(p.intent_id || "").startsWith("test-") ? "Test (no money)" : "Ziina",
   };
 }
 
@@ -633,6 +633,18 @@ export async function clientPortal(req, res, sql, client) {
     const todayP = todayIn(adminZone(await getSettings(sql)));
     const expiresOn = addMonths(todayP, p.months);
     await log(sql, client.id, "policy_ok", { expires_on: expiresOn, hours: Number(p.hours) });
+    // 🧪 a test purchase acts paid and confirmed at once — no Ziina page (owner, 2026-12-02)
+    if (testBuy) {
+      const [pkg] = await sql`INSERT INTO hour_packages (client_id, hours, amount_paid, currency, purchased_at, expires_at, note)
+        VALUES (${client.id}, ${p.hours}, ${price}, ${p.currency || "AED"}, ${todayP}::date, ${expiresOn}::date, ${"🧪 TEST (no money)"}) RETURNING id`;
+      const [pay] = await sql`INSERT INTO portal_payments (client_id, pack_id, intent_id, amount, currency, hours, months, status, package_id, promo_id, list_price, paid_at,
+          discount, subtotal, vat, vat_rate, agreed_at, expires_on, is_test)
+        VALUES (${client.id}, ${p.id}, ${"test-" + crypto.randomBytes(8).toString("hex")}, ${price}, ${p.currency || "AED"}, ${p.hours}, ${p.months}, 'completed', ${pkg.id}, ${promo ? promo.id : null}, ${Number(p.price)}, now(),
+          ${q.discount}, ${q.subtotal}, ${q.vat}, ${q.vat_rate}, now(), ${expiresOn}::date, true) RETURNING id`;
+      await log(sql, client.id, "paid", { hours: Number(p.hours), amount: price, test: true });
+      await addMessage(sql, client.id, "admin", `🧪 Test payment confirmed: ${Number(p.hours)}h added (no money moved).`, null, "system");
+      return json(res, 200, { test: true, hours: Number(p.hours), payment_id: pay.id, total: price, currency: p.currency || "AED" });
+    }
     // a code that makes it free: no payment page, the hours land straight away
     if (price <= 0 && promo) {
       const today = todayIn(adminZone(await getSettings(sql)));

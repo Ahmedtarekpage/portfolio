@@ -645,7 +645,7 @@
     var win = (D.portal && D.portal.cancel_hours) || 24;
     function drawPay(err) {
       var q = promo ? promo.quote : quoteOf(p.price, 0);
-      modal(X + "<h2>" + (test ? "🧪 " : "") + t("Buy " + fmtH(p.hours), "اشتري " + hrs(p.hours)) + "</h2>" + (test ? '<p class="pt-fb pt-fb--warn">🧪 ' + t("Test purchase: Ziina test mode — use any card number, no money moves. The hours are added and marked TEST.", "شراء تجريبي: Ziina في وضع التجربة — استخدم أي رقم كارت، ومفيش فلوس بتتحرك. الساعات بتتضاف ومتعلّم عليها تجربة.") + "</p>" : "") + '<div class="pt-sum">' +
+      modal(X + "<h2>" + (test ? "🧪 " : "") + t("Buy " + fmtH(p.hours), "اشتري " + hrs(p.hours)) + "</h2>" + (test ? '<p class="pt-fb pt-fb--warn">🧪 ' + t("Test purchase: it acts paid and confirmed straight away — no Ziina page, no money. The hours are added and marked TEST.", "شراء تجريبي: بيتأكد على طول كأنه اتدفع — من غير صفحة Ziina ومن غير فلوس. الساعات بتتضاف ومتعلّم عليها تجربة.") + "</p>" : "") + '<div class="pt-sum">' +
         "<div><span>" + t("Package", "الباقة") + "</span><b>" + esc(p.title || hrs(p.hours)) + "</b></div>" +
         "<div><span>" + t("Price", "السعر") + "</span><b>" + money(q.list, p.currency) + "</b></div>" +
         (q.discount > 0 ? '<div class="pt-sum__off"><span>🏷 ' + esc(promo.code) + " (" + (promo.kind === "percent" ? promo.value + "%" : money(promo.value, p.currency)) + ")</span><b>−" + money(q.discount, p.currency) + "</b></div>" : "") +
@@ -671,9 +671,13 @@
       if ($("#promoX")) $("#promoX").onclick = function () { promo = null; saved = ""; sessionStorage.removeItem("pt-code"); drawPay(); };
       $("#payGo").onclick = function () {
         if (!agree) return;
-        var g = this; g.disabled = true; g.textContent = q.total > 0 ? t("Opening Ziina…", "بيفتح Ziina…") : t("Adding…", "بيضيف…");
+        var g = this; g.disabled = true; g.textContent = test ? t("Confirming…", "بيأكّد…") : q.total > 0 ? t("Opening Ziina…", "بيفتح Ziina…") : t("Adding…", "بيضيف…");
         api("pay", { pack_id: p.id, code: promo ? promo.code : "", agree: true, test: test }).then(function (r) {
           sessionStorage.removeItem("pt-code");
+          if (r.test) {
+            modal('<div class="pt-center"><div class="pt-big pt-pop">🧪✅</div><h2>' + t("Test payment confirmed", "الدفع التجريبي اتأكد") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " added · " + money(r.total, r.currency) + " (no money moved). This is exactly what a client sees after paying.", "اتضافت " + hrs(r.hours) + " · " + money(r.total, r.currency) + " (من غير فلوس). ده بالظبط اللي العميل بيشوفه بعد ما يدفع.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See the invoice", "شوف الفاتورة") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+            return load();
+          }
           if (r.free) {
             modal('<div class="pt-center"><div class="pt-big pt-pop">🎁</div><h2>' + t(fmtH(r.hours) + " added!", "اتضافلك " + hrs(r.hours) + "!") + '</h2><p class="pt-muted">' + t("Your code covered it all. Time to book!", "الكود غطّى كل حاجة. يلا احجز!") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
             return load();
