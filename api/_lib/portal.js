@@ -26,7 +26,7 @@
 import crypto from "node:crypto";
 import { json, safeEqual, sign, verifyToken } from "./util.js";
 import { computeClient } from "./hours.js";
-import { getSettings, adminZone, todayIn, isZone, shape, clashesFor, zonedToUtc, tombstone, planSeries, creditFor } from "./meetings.js";
+import { getSettings, adminZone, todayIn, isZone, shape, clashesFor, busyBetween, zonedToUtc, tombstone, planSeries, creditFor } from "./meetings.js";
 import { toBuf } from "./files.js";
 import { mailConfig, renderEmail, renderText, sendBatch, parseFrom } from "./mail.js";
 import { push, savePush, pushKey } from "./push.js";
@@ -918,6 +918,20 @@ export async function adminPortal(req, res, sql) {
   const q = req.query, b = req.body || {};
   const act = String(q.do || "");
 
+  // the admin's diary between two instants, for planning (owner, 2026-12-02: "while planning a client I must see what I have then")
+  if (req.method === "GET" && act === "busy") {
+    const lo = Date.parse(q.from), hi = Date.parse(q.to);
+    if (!(lo < hi) || hi - lo > 62 * 864e5) return json(res, 400, { error: "Bad range" });
+    const skip = String(q.skip || "").split(",").map(Number).filter(Boolean);
+    const { busy, tz } = await busyBetween(sql, lo, hi, skip);
+    const seen = new Set(), out = [];
+    for (const x of busy) {
+      if (!(x.win[0] < hi && lo < x.win[1])) continue;
+      const key = `${x.title}|${x.win[0]}|${x.win[1]}`; if (seen.has(key)) continue; seen.add(key);
+      out.push({ kind: x.kind, title: x.title, who: x.who || null, from_at: new Date(x.win[0]).toISOString(), to_at: new Date(x.win[1]).toISOString() });
+    }
+    return json(res, 200, { busy: out, tz });
+  }
   // everything that wants an answer, across clients
   if (req.method === "GET" && q.inbox) {
     const rows = await sql`SELECT c.id, c.name, c.photo, c.gender, c.last_seen_at,

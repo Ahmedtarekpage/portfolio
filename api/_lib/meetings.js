@@ -275,11 +275,9 @@ function span(date, from, to, tz, fallbackMin = 30) {
  * skip: meeting ids that are this one (an edit does not clash with itself).
  * Returns an array (same order) of [{ kind, title, date, from, to }] in the admin's zone.
  */
-export async function clashesFor(sql, candidates, durationMin, skip = []) {
-  if (!candidates.length) return [];
+/** everything on the admin's diary between two instants: lessons (with who), Time-page tasks and routines */
+export async function busyBetween(sql, lo, hi, skip = []) {
   const tz = adminZone(await getSettings(sql));
-  const wins = candidates.map((c) => { const s = new Date(c.starts_at).getTime(); return [s, s + durationMin * 60000]; });
-  const lo = Math.min(...wins.map((w) => w[0])), hi = Math.max(...wins.map((w) => w[1]));
   const d1 = addDays(ymd(new Date(lo), tz), -1), d2 = ymd(new Date(hi), tz);
   const busy = [];
 
@@ -317,6 +315,14 @@ export async function clashesFor(sql, candidates, durationMin, skip = []) {
       }
     }
   } catch { /* no Time page tables yet: only meetings are checked */ }
+  return { busy, tz };
+}
+
+export async function clashesFor(sql, candidates, durationMin, skip = []) {
+  if (!candidates.length) return [];
+  const wins = candidates.map((c) => { const s = new Date(c.starts_at).getTime(); return [s, s + durationMin * 60000]; });
+  const lo = Math.min(...wins.map((w) => w[0])), hi = Math.max(...wins.map((w) => w[1]));
+  const { busy, tz } = await busyBetween(sql, lo, hi, skip);
 
   return wins.map(([a, b]) => {
     const seen = new Set(), out = [];
@@ -531,14 +537,26 @@ function readExam(b, tz) {
   if (from == null || to == null) return { error: "Pick the hours they are free." };
   if (to <= from) return { error: "The free time has to end after it starts." };
   const chunk = [30, 45, 60, 90, 120].includes(Number(e.chunk)) ? Number(e.chunk) : 60;
-  if (to - from < chunk) return { error: `Their free time is shorter than one ${chunk}-minute session.` };
+  // optional: a window of its own for some weekdays ({ "4": { from, to } }); the rest use from–to
+  const wins = {};
+  const raw = e.wins && typeof e.wins === "object" ? e.wins : {};
+  for (const d of days) {
+    const w = raw[d] || raw[String(d)];
+    if (!w) continue;
+    const a = toMin(w.from), z = toMin(w.to);
+    if (a == null || z == null || z <= a) return { error: "Each day's free time has to end after it starts." };
+    if (z - a < chunk) return { error: `One day's free time is shorter than one ${chunk}-minute session.` };
+    wins[d] = [a, z];
+  }
+  if (days.every((d) => !wins[d]) && to - from < chunk) return { error: `Their free time is shorter than one ${chunk}-minute session.` };
   const hours = Math.round(Number(e.hours) * 4) / 4;
   if (!(hours > 0 && hours <= 200)) return { error: "How many hours should the plan cover?" };
   const today = todayIn(tz);
   let start = String(e.start || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start < today) start = today;
   if (start >= date) return { error: "The exam is too close: there is no day left before it." };
-  return { date, days, from, to, chunk, hours, start };
+  const winOf = (d) => wins[d] || [from, to];
+  return { date, days, from, to, chunk, hours, start, wins, winOf };
 }
 
 async function planExam(sql, clientId, tz, x, skip = []) {
@@ -548,20 +566,26 @@ async function planExam(sql, clientId, tz, x, skip = []) {
   }
   if (!dates.length) return { error: "None of those days comes before the exam." };
   const n = Math.ceil((x.hours * 60) / x.chunk);
-  const cap = Math.floor((x.to - x.from) / x.chunk);
-  if (n > dates.length * cap) {
-    return { error: `Not enough time: ${dates.length} day${dates.length === 1 ? "" : "s"} × ${hoursWord((cap * x.chunk) / 60)} fits ${hoursWord((dates.length * cap * x.chunk) / 60)} at most before the exam.` };
+  const dow = (d) => new Date(`${d}T00:00:00Z`).getUTCDay();
+  const caps = dates.map((d) => { const [a, z] = x.winOf(dow(d)); return Math.floor((z - a) / x.chunk); });
+  const total = caps.reduce((s, c) => s + c, 0);
+  if (n > total) {
+    return { error: `Not enough time: ${dates.length} day${dates.length === 1 ? "" : "s"} fit ${hoursWord((total * x.chunk) / 60)} at most before the exam.` };
   }
   if (n > MAX_SERIES) return { error: `That is ${n} sessions — a plan stops at ${MAX_SERIES}. Pick longer sessions.` };
 
-  // how many slots each day gets: as even as it goes, the extra ones spread out, not bunched
-  const per = dates.map((_, i) => Math.floor(((i + 1) * n) / dates.length) - Math.floor((i * n) / dates.length));
+  // how many slots each day gets: as even as it goes, the extra ones spread out, not bunched —
+  // then a day with less room hands its extra to the days that have some
+  const per = dates.map((_, i) => Math.min(caps[i], Math.floor(((i + 1) * n) / dates.length) - Math.floor((i * n) / dates.length)));
+  let left = n - per.reduce((s, c) => s + c, 0);
+  for (let round = 0; left > 0 && round < 20; round++) for (let i = 0; i < dates.length && left > 0; i++) if (per[i] < caps[i]) { per[i]++; left--; }
   const now = Date.now();
   // every start time in the window, every half hour, read on the client's clock
   const cands = [];
   dates.forEach((d, i) => {
     if (!per[i]) return;
-    for (let t = x.from; t + x.chunk <= x.to; t += 30) {
+    const [wa, wz] = x.winOf(dow(d));
+    for (let t = wa; t + x.chunk <= wz; t += 30) {
       const s = zonedToUtc(`${d}T${toHM(t)}`, tz);
       if (s && s.getTime() > now) cands.push({ day: i, date: d, t, starts_at: s.toISOString() });
     }
@@ -617,7 +641,8 @@ export async function handleMeetings(req, res, sql) {
       const skip = oldSeries ? (await sql`SELECT id FROM meetings WHERE series_id = ${oldSeries} AND starts_at > now()`).map((r) => Number(r.id)) : [];
       const plan = await planExam(sql, clientId, m.tz, x, skip);
       if (plan.error) return fail(plan.error);
-      const saved = { date: x.date, days: x.days, from: toHM(x.from), to: toHM(x.to), chunk: x.chunk, hours: x.hours, tz: m.tz, start: x.start };
+      const savedWins = {}; for (const d of Object.keys(x.wins)) savedWins[d] = { from: toHM(x.wins[d][0]), to: toHM(x.wins[d][1]) };
+      const saved = { date: x.date, days: x.days, from: toHM(x.from), to: toHM(x.to), chunk: x.chunk, hours: x.hours, tz: m.tz, start: x.start, wins: Object.keys(savedWins).length ? savedWins : undefined };
       if (b.preview) return json(res, 200, { preview: true, ...plan });
       if (plan.series.clashes && !b.allow_overlap) return json(res, 409, { error: `${plan.series.clashes} of these sessions overlap your schedule. Confirm to book anyway.`, overlap: true, occurrences: plan.occurrences });
       if (skip.length) {

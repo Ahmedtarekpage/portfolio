@@ -1909,6 +1909,8 @@
     var dayDate = function (iso) { return new Date(iso + "T12:00:00"); };
     var nice = function (iso) { return dayDate(iso).toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "short", day: "numeric", month: "short" }); };
     var ampm = function (v) { var H = Number(v.slice(0, 2)); return ((H % 12) || 12) + ":" + v.slice(3) + " " + (H < 12 ? T("AM", "ص") : T("PM", "م")); };
+    var toM = function (v) { return Number(String(v).slice(0, 2)) * 60 + Number(String(v).slice(3, 5)); };
+    function winFor(dow) { var w = st.per && st.wins[dow]; return w ? w : { from: st.from, to: st.to }; }
     function daysLeft(iso) { var t = new Date(); t.setHours(12, 0, 0, 0); return Math.round((dayDate(iso) - t) / 864e5); }
 
     function load(data) {
@@ -1918,6 +1920,7 @@
         days: e ? e.days.slice() : [], from: e ? e.from : "16:00", to: e ? e.to : "20:00",
         hours: e ? e.hours : (avail || 10), chunk: e ? e.chunk : 60, tz: (e && e.tz) || c.timezone || myZone(),
         topic: "", saved: e, avail: avail, start: "", replace: false, link: "meet",
+        wins: e && e.wins ? JSON.parse(JSON.stringify(e.wins)) : {}, per: !!(e && e.wins && Object.keys(e.wins).length),
       };
       open = false; plan = null; render();
     }
@@ -1946,7 +1949,17 @@
       var hq = [st.avail, 5, 10, 20].filter(function (v, i, a) { return v > 0 && a.indexOf(v) === i; });
       card.innerHTML = head() +
         (st.replace ? '<p class="exam__replace">✏️ ' + esc(T("Editing the plan: the sessions still to come will be replaced by the new ones. Done sessions stay.", "بتعدّل الخطة: الجلسات الجاية هتتبدّل بالجديدة. اللي اتعمل خلاص هيفضل.")) + "</p>" : "") +
-        '<div class="exam__form">' +
+        (function () {
+          var fit = studyDays().reduce(function (s2, d) { var w = winFor(dayDate(d).getDay()), r = toM(w.to) - toM(w.from); return s2 + Math.max(0, Math.floor(r / st.chunk)) * st.chunk / 60; }, 0);
+          var need = Number(st.hours) || 0, max = Math.max(need, st.avail, fit, 1);
+          var cell = function (v, lbl, cls) { return '<div class="xh__c ' + cls + '"><b>' + esc(fmtH(v)) + "</b><small>" + esc(lbl) + '</small><i style="width:' + Math.round(v / max * 100) + '%"></i></div>'; };
+          return '<div class="xh">' + cell(st.avail, T("their balance", "رصيده"), "bal") + cell(need, T("this plan", "الخطة دي"), need > st.avail ? "plan over" : "plan") + cell(fit, T("fits before the exam", "يكفي قبل الامتحان"), fit < need ? "fit short" : "fit") +
+            '<p class="xh__say">' + esc(!st.date || !st.days.length ? T("Pick the exam day and days to see if it fits.", "اختار يوم الامتحان والأيام عشان تشوف هيكفّي ولا لأ.")
+              : fit < need ? T("Needs " + fmtH(need - fit) + " more room — add days, widen the time, or plan fewer hours.", "محتاج " + fmtH(need - fit) + " كمان — زوّد أيام أو وسّع الوقت أو قلّل الساعات.")
+              : need > st.avail ? T("Fits — but it's " + fmtH(need - st.avail) + " more than their balance.", "هيكفّي — بس أكتر من رصيده بـ" + fmtH(need - st.avail) + ".")
+              : T("Fits, and their balance covers it ✓", "هيكفّي، ورصيده مغطّيه ✓")) + "</p></div>";
+        })() +
+        '<div class="exam__wrap"><div class="exam__form">' +
         '<div class="exam__row"><span class="exam__n">1</span><div class="exam__f"><b>🎯 ' + esc(T("Exam day", "يوم الامتحان")) + '</b><div class="exam__line"><input type="date" data-ex-in="date" value="' + esc(st.date) + '" min="' + ymd(new Date()) + '" />' + quickD + "</div></div></div>" +
         '<div class="exam__row"><span class="exam__n">↳</span><div class="exam__f"><b>🚀 ' + esc(T("Start studying from", "يبدأ المذاكرة من")) + '</b><div class="exam__line"><input type="date" data-ex-in="start" value="' + esc(st.start) + '" min="' + ymd(new Date()) + '"' + (st.date ? ' max="' + esc(st.date) + '"' : "") + " />" +
           [[0, T("Today", "النهارده")], [1, T("Tomorrow", "بكرة")], [2, T("After tomorrow", "بعد بكرة")]].map(function (q) { var d = new Date(); d.setDate(d.getDate() + q[0]); var v = q[0] ? ymd(d) : ""; return '<button type="button" class="chip" data-ex-start="' + (v || "now") + '" aria-pressed="' + (st.start === v) + '">' + esc(q[1]) + "</button>"; }).join("") +
@@ -1954,12 +1967,20 @@
         '<div class="exam__row"><span class="exam__n">2</span><div class="exam__f"><b>📅 ' + esc(T("Days " + name + " can study", "الأيام اللي " + name + " فاضي فيها")) + '</b><div class="daychips">' +
           DAYS.map(function (d) { return '<button type="button" class="chip" data-ex-day="' + d[0] + '" aria-pressed="' + (st.days.indexOf(d[0]) >= 0) + '">' + esc(T(d[1], d[2])) + "</button>"; }).join("") +
           '<button type="button" class="chip chip--soft" data-ex-all>' + esc(T("Every day", "كل يوم")) + "</button></div></div></div>" +
-        '<div class="exam__row"><span class="exam__n">3</span><div class="exam__f"><b>🕐 ' + esc(T("Free time — " + name + "'s clock", "الوقت الفاضي — بتوقيت " + name)) + '</b><div class="exam__line">' +
+        '<div class="exam__row"><span class="exam__n">3</span><div class="exam__f"><b>🕐 ' + esc(T("Free time — " + name + "'s clock", "الوقت الفاضي — بتوقيت " + name)) + "</b>" +
+          '<div class="seg"><button type="button" data-ex-per="0" aria-pressed="' + !st.per + '">' + esc(T("Same time every day", "نفس الوقت كل يوم")) + '</button><button type="button" data-ex-per="1" aria-pressed="' + !!st.per + '"' + (st.days.length < 2 ? " disabled" : "") + ">" + esc(T("Different time per day", "وقت مختلف لكل يوم")) + "</button></div>" +
+          (st.per && st.days.length ? '<div class="exam__wins">' + DAYS.filter(function (d) { return st.days.indexOf(d[0]) >= 0; }).map(function (d) {
+            var w = st.wins[d[0]] || { from: st.from, to: st.to };
+            return '<div class="exam__win"><b>' + esc(T(d[1], d[2])) + '</b><input type="time" step="1800" data-ex-wd="' + d[0] + '" data-k="from" value="' + esc(w.from) + '" /><span>→</span><input type="time" step="1800" data-ex-wd="' + d[0] + '" data-k="to" value="' + esc(w.to) + '" />' +
+              '<span class="exam__wq">' + [["09:00", "12:00", "☀️"], ["13:00", "17:00", "🌤"], ["17:00", "21:00", "🌙"]].map(function (q) { return '<button type="button" class="chip chip--xs" data-ex-wq="' + d[0] + "|" + q[0] + "-" + q[1] + '" aria-pressed="' + (w.from === q[0] && w.to === q[1]) + '" title="' + esc(ampm(q[0]) + "–" + ampm(q[1])) + '">' + q[2] + "</button>"; }).join("") + "</span>" +
+              '<small class="muted">' + esc(fmtH(Math.max(0, (toM(w.to) - toM(w.from)) / 60))) + "</small></div>";
+          }).join("") + "</div>" : "") +
+          '<div class="exam__line">' + (st.per ? "" :
           '<label class="exam__t"><span>' + esc(T("From", "من")) + '</span><input type="time" step="1800" data-ex-in="from" value="' + esc(st.from) + '" /></label>' +
-          '<label class="exam__t"><span>' + esc(T("To", "لحد")) + '</span><input type="time" step="1800" data-ex-in="to" value="' + esc(st.to) + '" /></label>' +
+          '<label class="exam__t"><span>' + esc(T("To", "لحد")) + '</span><input type="time" step="1800" data-ex-in="to" value="' + esc(st.to) + '" /></label>') +
           '<label class="exam__t exam__tz"><span>' + esc(T("Their time zone", "منطقته الزمنية")) + '</span><select data-ex-in="tz"></select></label></div>' +
-          '<div class="exam__line">' + [["09:00", "12:00", T("Morning", "الصبح")], ["13:00", "17:00", T("Afternoon", "الضهر")], ["17:00", "21:00", T("Evening", "بالليل")], ["20:00", "23:00", T("Late", "متأخر")]].map(function (q) {
-            return '<button type="button" class="chip" data-ex-win="' + q[0] + "-" + q[1] + '" aria-pressed="' + (st.from === q[0] && st.to === q[1]) + '">' + esc(q[2]) + ' <small dir="ltr">' + esc(ampm(q[0]) + "–" + ampm(q[1])) + "</small></button>"; }).join("") + "</div></div></div>" +
+          (st.per ? "" : '<div class="exam__line">' + [["09:00", "12:00", T("Morning", "الصبح")], ["13:00", "17:00", T("Afternoon", "الضهر")], ["17:00", "21:00", T("Evening", "بالليل")], ["20:00", "23:00", T("Late", "متأخر")]].map(function (q) {
+            return '<button type="button" class="chip" data-ex-win="' + q[0] + "-" + q[1] + '" aria-pressed="' + (st.from === q[0] && st.to === q[1]) + '">' + esc(q[2]) + ' <small dir="ltr">' + esc(ampm(q[0]) + "–" + ampm(q[1])) + "</small></button>"; }).join("") + "</div>") + "</div></div>" +
         '<div class="exam__row"><span class="exam__n">4</span><div class="exam__f"><b>⏳ ' + esc(T("Hours to cover", "عدد الساعات")) + '</b><div class="exam__line"><input type="number" min="0.5" max="200" step="0.5" data-ex-in="hours" value="' + esc(st.hours) + '" class="exam__num" />' +
           hq.map(function (v) { return '<button type="button" class="chip" data-ex-hours="' + v + '" aria-pressed="' + (Number(st.hours) === v) + '">' + esc(v === st.avail ? T("Their balance: " + fmtH(v), "رصيده: " + fmtH(v)) : fmtH(v)) + "</button>"; }).join("") + "</div></div></div>" +
         '<div class="exam__row"><span class="exam__n">5</span><div class="exam__f"><b>✂️ ' + esc(T("Split into sessions of", "قسّمها جلسات كل واحدة")) + '</b><div class="daychips">' +
@@ -1968,16 +1989,89 @@
           '<button type="button" class="chip" data-ex-link="meet" aria-pressed="' + (st.link === "meet") + '">🎥 ' + esc(T("Google Meet — a new link for each session", "Google Meet — لينك لكل جلسة لوحده")) + "</button>" +
           ((state.settings || {}).default_link ? '<button type="button" class="chip" data-ex-link="default" aria-pressed="' + (st.link === "default") + '">🔗 ' + esc(T("My usual link", "اللينك بتاعي المعتاد")) + ' <small dir="ltr">' + esc(String(state.settings.default_link).replace(/^https:\/\//, "").slice(0, 28)) + "</small></button>" : "") + "</div></div></div>" +
         '<div class="exam__row"><span class="exam__n">6</span><div class="exam__f"><b>📚 ' + esc(T("Subject (optional)", "المادة (اختياري)")) + '</b><input data-ex-in="topic" maxlength="120" placeholder="' + esc(T("e.g. Math final", "مثلاً: فاينل رياضة")) + '" value="' + esc(st.topic) + '" /></div></div>' +
-        '</div><div class="exam__plan" id="examPlan" aria-live="polite"></div>';
+        '</div><aside class="exam__side"><div class="xb" id="examBusy"></div><div class="exam__plan" id="examPlan" aria-live="polite"></div></aside></div>';
       Meet.fillZoneSelect(card.querySelector('[data-ex-in="tz"]'), st.tz, [state.detail.client.timezone, myZone(), Meet.deviceZone()]);
-      drawPlan(); later(0);
+      drawPlan(); later(0); loadBusy();
     }
+
+    /* 👀 your diary inside their free window, day by day (owner, 2026-12-02: "while planning I must see what I have
+       at that time — Abdallah's lesson, a routine"): each study day is a bar of their free time, with your lessons
+       (their photo), routines and tasks laid on it, the free gaps in green, and the planned sessions outlined. */
+    var busyData = null, busyKey = "", busyAsk = 0;
+    function studyDays() {
+      if (!st.date || !st.days.length) return [];
+      var out = [], d = st.start ? dayDate(st.start) : (function () { var x = new Date(); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() + 1); return x; })();
+      var end = dayDate(st.date);
+      while (d < end && out.length < 21) { if (st.days.indexOf(d.getDay()) >= 0) out.push(ymd(d)); d.setDate(d.getDate() + 1); }
+      return out;
+    }
+    function winOf(day) {
+      var w = winFor(dayDate(day).getDay()), a = Meet.zonedToUtc(day + "T" + w.from, st.tz).getTime(), z = Meet.zonedToUtc(day + "T" + w.to, st.tz).getTime();
+      if (z <= a) z += 864e5;
+      return [a, z];
+    }
+    function loadBusy() {
+      var days = studyDays(); if (!days.length) { busyData = null; return drawBusy(); }
+      var w0 = winOf(days[0]), w1 = winOf(days[days.length - 1]), PAD = 90 * 60000;
+      var key = days.join(",") + "|" + st.from + st.to + st.tz + JSON.stringify(st.per ? st.wins : 0);
+      if (key === busyKey && busyData) return drawBusy();
+      busyKey = key; var n = ++busyAsk;
+      api("/api/sessions?resource=portal&do=busy&from=" + new Date(w0[0] - PAD).toISOString() + "&to=" + new Date(w1[1] + PAD).toISOString() + "&skip=" + (st.replace ? (state.detail.meetings || []).filter(function (m) { return m.exam; }).map(function (m) { return m.id; }).join(",") : ""))
+        .then(function (r) { if (n === busyAsk) { busyData = r.busy || []; drawBusy(); } })
+        .catch(function () { if (n === busyAsk) { busyData = []; drawBusy(); } });
+    }
+    function drawBusy() {
+      var box = card.querySelector("#examBusy"); if (!box) return;
+      var days = studyDays(), me = myZone(), name = firstName(state.detail.client.name) || T("Client", "العميل");
+      if (!days.length) { box.innerHTML = '<div class="xb__empty">📅 ' + esc(T("Pick the exam day and study days — your schedule for those times shows here.", "اختار يوم الامتحان وأيام المذاكرة — جدولك في الأوقات دي هيظهر هنا.")) + "</div>"; return; }
+      if (!busyData) { box.innerHTML = '<div class="xb__empty">⏳ ' + esc(T("Checking your schedule…", "بشيّك على جدولك…")) + "</div>"; return; }
+      var PAD = 60 * 60000, planned = (plan && plan.occurrences) || [], tm = function (ms, z) { return Meet.fmtTime(new Date(ms), z); };
+      var freeMin = 0, busyCount = 0;
+      var rows = days.map(function (d) {
+        var w = winOf(d), lo = w[0] - PAD, hi = w[1] + PAD, span = hi - lo, pct = function (x) { return Math.max(0, Math.min(100, (x - lo) / span * 100)); };
+        var mine = busyData.filter(function (b) { var a = Date.parse(b.from_at), z = Date.parse(b.to_at); return a < hi && lo < z; });
+        // free minutes inside their window
+        var cuts = mine.map(function (b) { return [Math.max(w[0], Date.parse(b.from_at)), Math.min(w[1], Date.parse(b.to_at))]; }).filter(function (c) { return c[1] > c[0]; }).sort(function (a, b) { return a[0] - b[0]; });
+        var used = 0, at = w[0]; cuts.forEach(function (c) { if (c[1] > at) { used += c[1] - Math.max(c[0], at); at = Math.max(at, c[1]); } });
+        var free = Math.max(0, (w[1] - w[0] - used) / 60000); freeMin += free; if (cuts.length) busyCount++;
+        var blocks = mine.map(function (b) {
+          var a = Date.parse(b.from_at), z = Date.parse(b.to_at), L = pct(a), W = Math.max(2.5, pct(z) - L);
+          var ic = b.who ? avatarHtml(b.who, "avatar--xs") : '<span class="xb__ic">' + (b.kind === "routine" ? "🔁" : "📌") + "</span>";
+          return '<div class="xb__blk xb__blk--' + b.kind + '" style="left:' + L + "%;width:" + W + '%" title="' + esc((b.who ? b.who.name : b.title) + " · " + tm(a, me) + "–" + tm(z, me)) + '">' + ic + '<span class="xb__bt"><b>' + esc(b.who ? b.who.name.split(" ")[0] : b.title) + "</b><small>" + esc(tm(a, me) + "–" + tm(z, me)) + "</small></span></div>";
+        }).join("");
+        var plans = planned.filter(function (o) { return o.date === d || Meet.localFields(new Date(o.starts_at), st.tz).date === d; }).map(function (o) {
+          var a = Date.parse(o.starts_at), z = a + st.chunk * 60000, L = pct(a), W = Math.max(2.5, pct(z) - L), bad = o.clashes && o.clashes.length;
+          return '<div class="xb__plan' + (bad ? " is-bad" : "") + '" style="left:' + L + "%;width:" + W + '%"><span>' + (bad ? "⚠️" : "📝") + " " + esc(tm(a, me)) + "</span></div>";
+        }).join("");
+        var wl = pct(w[0]), ww = pct(w[1]) - wl;
+        return '<div class="xb__row"><div class="xb__day"><b>' + esc(nice(d)) + "</b><small>" + (free >= st.chunk ? '<span class="ok">' + esc(T(fmtH(free / 60) + " free", fmtH(free / 60) + " فاضي")) + "</span>" : '<span class="no">' + esc(free ? T("only " + Math.round(free) + " min free", Math.round(free) + " دقيقة بس") : T("fully busy", "مشغول كله")) + "</span>") + "</small></div>" +
+          '<div class="xb__bar"><div class="xb__win" style="left:' + wl + "%;width:" + ww + '%"></div>' + blocks + plans +
+          '<span class="xb__tk" style="left:' + wl + '%">' + esc(tm(w[0], me)) + '</span><span class="xb__tk xb__tk--end" style="left:' + (wl + ww) + '%">' + esc(tm(w[1], me)) + "</span></div></div>";
+      }).join("");
+      box.innerHTML = '<div class="xb__head"><b>👀 ' + esc(T("Your schedule in " + name + "'s free time", "جدولك في وقت " + name + " الفاضي")) + "</b><small>" + esc(T("your time · " + Meet.zoneLabel(me), "بتوقيتك · " + Meet.zoneLabel(me))) + "</small></div>" +
+        '<div class="xb__legend"><span><i class="win"></i>' + esc(T(name + " is free", name + " فاضي")) + '</span><span><i class="meeting"></i>' + esc(T("your lessons", "دروسك")) + '</span><span><i class="routine"></i>' + esc(T("routines", "روتين")) + '</span><span><i class="task"></i>' + esc(T("tasks", "مهام")) + '</span><span><i class="plan"></i>' + esc(T("this plan", "الخطة دي")) + "</span></div>" +
+        '<div class="xb__sum">' + (busyCount ? "⚠️ " + esc(T("You have something on " + busyCount + " of " + days.length + " days in this window.", "عندك حاجة في " + busyCount + " من " + days.length + " أيام في الوقت ده.")) : "✅ " + esc(T("You're free in this window on all " + days.length + " days.", "إنت فاضي في الوقت ده كل الـ" + days.length + " أيام."))) + " · " + esc(T(fmtH(freeMin / 60) + " free in total", fmtH(freeMin / 60) + " فاضي إجمالي")) + "</div>" +
+        '<div class="xb__rows">' + rows + "</div>";
+    }
+
+    /* "not enough time" → ways to fix it, one tap each */
+    function fixes() {
+      var days = studyDays().length, a = Number(st.from.slice(0, 2)) * 60 + Number(st.from.slice(3)), z = Number(st.to.slice(0, 2)) * 60 + Number(st.to.slice(3)); if (z <= a) z += 1440;
+      var fit = studyDays().reduce(function (s2, d) { var w = winFor(dayDate(d).getDay()), r = toM(w.to) - toM(w.from); return s2 + Math.max(0, Math.floor(r / st.chunk)) * st.chunk / 60; }, 0), need = Number(st.hours) || 0, out = [];
+      if (fit > 0 && fit < need) out.push(["hours", String(fit), T("Plan " + fmtH(fit) + " instead", "خليها " + fmtH(fit))]);
+      if (days && need > fit && !st.per) { var mins = Math.ceil(need / days * 60 / st.chunk) * st.chunk, nz = Math.min(a + mins, 23 * 60 + 30); var hm = String(Math.floor(nz / 60)).padStart(2, "0") + ":" + String(nz % 60).padStart(2, "0"); if (nz > z) out.push(["to", hm, T("Free until " + ampm(hm), "فاضي لحد " + ampm(hm))]); }
+      if (st.days.length < 7) out.push(["all", "", T("Study every day", "مذاكرة كل يوم")]);
+      if (st.date) { var later2 = new Date(dayDate(st.date)); out.push(["early", "", T("Start today", "ابدأ النهارده")]); }
+      return out;
+    }
+
 
     function body(preview) {
       var s = state.settings || {};
       return { client_id: state.clientId, timezone: st.tz, local: (st.start || st.date || ymd(new Date())) + "T" + st.from, duration_min: st.chunk,
         link: st.link === "meet" ? "" : (s.default_link || ""), topic: st.topic, preview: !!preview,
-        exam: { date: st.date, days: st.days, from: st.from, to: st.to, hours: Number(st.hours), chunk: st.chunk, start: st.start || "", replace: st.replace } };
+        exam: { date: st.date, days: st.days, from: st.from, to: st.to, hours: Number(st.hours), chunk: st.chunk, start: st.start || "", replace: st.replace,
+          wins: st.per ? st.days.reduce(function (o, d) { o[d] = winFor(d); return o; }, {}) : null } };
     }
     function missing() {
       if (!st.date) return T("Pick the exam day.", "اختار يوم الامتحان.");
@@ -1992,15 +2086,20 @@
       timer = setTimeout(function () {
         var n = ++ask;
         api("/api/sessions?resource=meetings", { method: "POST", body: body(true) })
-          .then(function (r) { if (n === ask) { plan = r; drawPlan(); } })
-          .catch(function (e) { if (n === ask) { plan = { error: e.message }; drawPlan(); } });
+          .then(function (r) { if (n === ask) { plan = r; drawPlan(); drawBusy(); } })
+          .catch(function (e) { if (n === ask) { plan = { error: e.message }; drawPlan(); drawBusy(); } });
       }, ms == null ? 350 : ms);
     }
 
     function drawPlan() {
       var box = card.querySelector("#examPlan"); if (!box) return;
       if (!plan || plan.loading) { box.innerHTML = '<p class="muted">⏳ ' + esc(T("Working out the plan and checking your schedule…", "بحسب الخطة وبشيّك على جدولك…")) + "</p>"; return; }
-      if (plan.error) { box.innerHTML = '<p class="' + (plan.soft ? "muted" : "series series--error") + '">' + (plan.soft ? "👉 " : "⚠️ ") + esc(plan.error) + "</p>"; return; }
+      if (plan.error) {
+        var fx = plan.soft ? [] : fixes();
+        box.innerHTML = '<div class="' + (plan.soft ? "exam__soft" : "exam__err") + '"><p>' + (plan.soft ? "👉 " : "⚠️ ") + esc(plan.error) + "</p>" +
+          (fx.length ? '<div class="exam__fixes"><small>' + esc(T("Fix it:", "الحل:")) + "</small>" + fx.map(function (f) { return '<button type="button" class="chip" data-ex-fix="' + f[0] + '" data-v="' + esc(f[1]) + '">' + esc(f[2]) + "</button>"; }).join("") + "</div>" : "") + "</div>";
+        return;
+      }
       var occ = plan.occurrences || [], s = plan.series || {}, me = myZone(), name = firstName(state.detail.client.name) || T("Client", "العميل");
       var byDay = {}, order = [];
       occ.forEach(function (o, i) { o.i = i; if (!byDay[o.date]) { byDay[o.date] = []; order.push(o.date); } byDay[o.date].push(o); });
@@ -2061,14 +2160,23 @@
       if (b.getAttribute("data-ex") === "toggle") { open = !open; st.replace = false; if (open && st.saved && daysLeft(st.saved.date) <= 0) st.date = ""; return render(); }
       if (b.getAttribute("data-ex") === "book") return book(b);
       if (b.getAttribute("data-ex") === "edit") {
-        var e = st.saved; st.date = e.date; st.days = e.days.slice(); st.from = e.from; st.to = e.to; st.hours = e.hours; st.chunk = e.chunk; st.tz = e.tz || st.tz;
+        var e = st.saved; st.date = e.date; st.days = e.days.slice(); st.from = e.from; st.to = e.to; st.hours = e.hours; st.chunk = e.chunk; st.tz = e.tz || st.tz; st.wins = e.wins ? JSON.parse(JSON.stringify(e.wins)) : {}; st.per = !!(e.wins && Object.keys(e.wins).length);
         st.start = ""; st.replace = true; open = true; return render();
       }
       if (b.getAttribute("data-ex") === "reset") return reset(b);
+      if ((v = b.getAttribute("data-ex-fix"))) {
+        if (v === "hours") st.hours = Number(b.getAttribute("data-v"));
+        else if (v === "to") st.to = b.getAttribute("data-v");
+        else if (v === "all") st.days = [0, 1, 2, 3, 4, 5, 6];
+        else if (v === "early") st.start = ymd(new Date());
+        toast("✓ " + b.textContent); return render();
+      }
       if ((v = b.getAttribute("data-ex-start"))) {
         if (v === "pick") { var inp = card.querySelector('[data-ex-in="start"]'); if (inp) { try { inp.showPicker(); } catch (er) { inp.focus(); } } return; }
         st.start = v === "now" ? "" : v; return render();
       }
+      if ((v = b.getAttribute("data-ex-per")) != null) { st.per = v === "1"; if (st.per) st.days.forEach(function (d) { if (!st.wins[d]) st.wins[d] = { from: st.from, to: st.to }; }); return render(); }
+      if ((v = b.getAttribute("data-ex-wq"))) { var p = v.split("|"); st.wins[p[0]] = { from: p[1].slice(0, 5), to: p[1].slice(6) }; return render(); }
       if ((v = b.getAttribute("data-ex-date"))) st.date = v;
       else if ((v = b.getAttribute("data-ex-day")) != null) { v = Number(v); var i = st.days.indexOf(v); if (i >= 0) st.days.splice(i, 1); else st.days.push(v); }
       else if (b.hasAttribute("data-ex-all")) st.days = st.days.length === 7 ? [] : [0, 1, 2, 3, 4, 5, 6];
@@ -2080,6 +2188,8 @@
       render();
     });
     card.addEventListener("change", function (ev) {
+      var wd = ev.target.getAttribute && ev.target.getAttribute("data-ex-wd");
+      if (wd != null) { var cur2 = winFor(Number(wd)); st.wins[wd] = { from: cur2.from, to: cur2.to }; st.wins[wd][ev.target.getAttribute("data-k")] = ev.target.value; return render(); }
       var k = ev.target.getAttribute && ev.target.getAttribute("data-ex-in"); if (!k) return;
       st[k] = ev.target.value;
       if (k === "topic") return later();
