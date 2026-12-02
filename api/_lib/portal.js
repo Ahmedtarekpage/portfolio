@@ -513,7 +513,7 @@ export async function clientPortal(req, res, sql, client) {
     return res.status(200).send(JSON.stringify({
       name: "Lessons with Ahmed", short_name: "Lessons", start_url: `/c/${client.share_token}`, scope: "/", display: "standalone",
       background_color: "#ffffff", theme_color: "#ff2e7e",
-      icons: [{ src: "/assets/ahmed-icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/assets/ahmed-icon-512.png", sizes: "512x512", type: "image/png" }],
+      icons: [{ src: "/assets/ahmed-app-192.png", sizes: "192x192", type: "image/png" }, { src: "/assets/ahmed-app-512.png", sizes: "512x512", type: "image/png" }],
     }));
   }
   if (act === "invoice" && req.method === "GET") {
