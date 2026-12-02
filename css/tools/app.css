@@ -1438,3 +1438,10 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 @keyframes ex-tick { from { transform: scale(0) rotate(-45deg); } }
 @keyframes ex-shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
 @media (prefers-reduced-motion: reduce) { .exam__row.is-cur, .exam__done.is-new, .exam__done.is-new i, .exam__ready { animation: none; } }
+
+.ko__list { display: grid; gap: 6px; width: 100%; max-height: 320px; overflow-y: auto; }
+.ko__o { display: grid; grid-template-columns: 24px 1fr auto auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; border: 1.5px solid var(--glass-brd); background: transparent; color: var(--card-ink, var(--ink)); font-family: var(--font-ui); text-align: start; cursor: pointer; transition: border-color .15s, background .15s; }
+.ko__o i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--glass-brd); display: grid; place-items: center; font-style: normal; font-size: .72rem; font-weight: 800; color: #fff; }
+.ko__o.is-on { border-color: #22c55e; background: rgba(34, 197, 94, .1); }
+.ko__o.is-on i { background: #22c55e; border-color: #22c55e; animation: pl-pop2 .35s cubic-bezier(.2, 1.8, .4, 1); }
+.ko__o span { font-weight: 700; color: var(--blue); } .ko__o small { color: var(--muted); }

@@ -1933,7 +1933,8 @@
         : '<span class="exam__badge exam__badge--done">✅ ' + esc(T("Exam was " + nice(e.date), "الامتحان كان " + nice(e.date))) + "</span>";
       return '<div class="card__head"><h2>📝 ' + esc(T("Exam plan", "خطة الامتحان")) + "</h2>" + badge +
         '<div class="card__tools">' +
-        (e && !open ? '<button type="button" class="btn btn--ghost btn--sm" data-ex="reset">↺ ' + esc(T("Reset plan", "امسح الخطة")) + "</button>" +
+        (e && !open ? (aheadList().length > 1 ? '<button type="button" class="btn btn--ghost btn--sm" data-ex="keep">☝️ ' + esc(T("Keep only one", "سيب جلسة واحدة")) + "</button>" : "") +
+          '<button type="button" class="btn btn--ghost btn--sm" data-ex="reset">↺ ' + esc(T("Reset plan", "امسح الخطة")) + "</button>" +
           '<button type="button" class="btn btn--ghost btn--sm" data-ex="edit">✏️ ' + esc(T("Edit plan", "عدّل الخطة")) + "</button>" : "") +
         '<button type="button" class="btn ' + (open ? "btn--ghost" : "btn--primary") + ' btn--sm" data-ex="toggle">' +
         esc(open ? T("Close", "اقفل") : e ? T("📝 New exam plan", "📝 خطة امتحان جديدة") : T("📝 Plan for an exam", "📝 خطّط لامتحان")) + "</button></div></div>" +
@@ -2210,6 +2211,36 @@
       }).catch(function (e) { toast(e.message, true); busy(btn, false); });
     }
 
+    function aheadList() { return (state.detail.meetings || []).filter(function (m) { return st.saved && st.saved.series_id && m.series_id === st.saved.series_id && new Date(m.starts_at) > new Date(); }).sort(function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); }); }
+    /* ☝️ keep one session of the plan, cancel the rest still to come (owner, 2026-12-02: "Fatma asked to delete all, just one session") */
+    function keepOne() {
+      var list = aheadList(), me = myZone(), pick = list[0] && list[0].id;
+      var box = document.createElement("div"); box.className = "pw-dlg";
+      var draw = function () {
+        box.innerHTML = '<div class="pw-dlg__card ko"><div class="pw-dlg__ic">☝️</div><h3>' + esc(T("Which session stays?", "أنهي جلسة تفضل؟")) + '</h3><p class="muted">' + esc(T("The other " + (list.length - 1) + " still to come will be cancelled. Done sessions stay.", "الـ" + (list.length - 1) + " التانيين الجايين هيتلغوا. اللي اتعمل خلاص هيفضل.")) + "</p>" +
+          '<div class="ko__list">' + list.map(function (m) { var d = new Date(m.starts_at);
+            return '<button type="button" class="ko__o' + (m.id === pick ? " is-on" : "") + '" data-ko="' + m.id + '"><i>' + (m.id === pick ? "✓" : "") + "</i><b>" + esc(d.toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "short", day: "numeric", month: "short", timeZone: me })) + "</b><span>" + esc(Meet.fmtTime(d, me)) + "</span><small>" + esc(fmtH(m.duration_min / 60)) + "</small></button>"; }).join("") + "</div>" +
+          '<div class="pw-dlg__acts"><button type="button" class="btn btn--ghost btn--sm" data-ko-x>' + esc(T("Cancel", "إلغاء")) + '</button><button type="button" class="btn btn--primary btn--sm" data-ko-go>' + esc(T("Keep this one · cancel " + (list.length - 1), "سيب دي · الغي " + (list.length - 1))) + "</button></div></div>";
+      };
+      draw(); document.body.appendChild(box); requestAnimationFrame(function () { box.classList.add("is-on"); });
+      var close = function () { box.classList.remove("is-on"); setTimeout(function () { box.remove(); }, 200); };
+      box.addEventListener("click", function (ev) {
+        if (ev.target === box) return close();
+        var b = ev.target.closest("button"); if (!b) return;
+        if (b.hasAttribute("data-ko")) { pick = Number(b.getAttribute("data-ko")); return draw(); }
+        if (b.hasAttribute("data-ko-x")) return close();
+        if (b.hasAttribute("data-ko-go")) {
+          b.disabled = true; b.textContent = T("Cancelling…", "بيتلغي…");
+          api("/api/sessions?resource=meetings&client_id=" + state.clientId + "&exam=1&keep=" + pick, { method: "DELETE" }).then(function (r) {
+            var gone = r.removed || [];
+            state.detail.meetings = (state.detail.meetings || []).filter(function (m) { return gone.indexOf(m.id) === -1; });
+            close(); toast("✓ " + T("Kept 1 session · cancelled " + gone.length, "فضلت جلسة واحدة · اتلغى " + gone.length));
+            if (Go.play) Go.play("coin");
+            render(); renderMeetings();
+          }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+        }
+      });
+    }
     function reset(btn) {
       var ahead = (state.detail.meetings || []).filter(function (m) { return st.saved && m.series_id === st.saved.series_id && new Date(m.starts_at) > new Date(); }).length;
       if (!confirm(T("Reset the exam plan? " + ahead + " session(s) still to come will be cancelled. Sessions already done stay.", "تمسح خطة الامتحان؟ " + ahead + " جلسة جاية هتتلغي. اللي اتعمل خلاص هيفضل."))) return;
@@ -2234,6 +2265,7 @@
         st.start = ""; st.replace = true; open = true; st.step = GROUPS.length; return render();
       }
       if (b.getAttribute("data-ex") === "reset") return reset(b);
+      if (b.getAttribute("data-ex") === "keep") return keepOne();
       if ((v = b.getAttribute("data-ex-step"))) return goStep(v === "next" ? st.step + 1 : Math.max(0, st.step - 1), v === "next");
       if ((v = b.getAttribute("data-ex-goto")) != null) return goStep(Number(v));
       if ((v = b.getAttribute("data-ex-fix"))) {

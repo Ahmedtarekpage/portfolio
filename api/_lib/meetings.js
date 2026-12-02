@@ -727,14 +727,17 @@ export async function handleMeetings(req, res, sql) {
     if (!clientId) return json(res, 400, { error: "client_id is required" });
     const [c] = await sql`SELECT exam FROM clients WHERE id = ${clientId}`;
     const sid = c && c.exam && c.exam.series_id;
-    const ids = sid ? (await sql`SELECT id FROM meetings WHERE series_id = ${sid} AND starts_at > now()`).map((r) => Number(r.id)) : [];
+    // keep=<id>: keep that one session, cancel the rest still to come (owner, 2026-12-02); the plan itself stays
+    const keep = Number(req.query.keep) || 0;
+    const ids = sid ? (await sql`SELECT id FROM meetings WHERE series_id = ${sid} AND starts_at > now()`).map((r) => Number(r.id)).filter((id) => id !== keep) : [];
+    if (keep && sid && !(await sql`SELECT 1 FROM meetings WHERE id = ${keep} AND series_id = ${sid}`).length) return json(res, 404, { error: "That session is not part of this plan." });
     if (ids.length) {
       await tombstone(sql, ids.map((id) => ({ id })));
       await sql`DELETE FROM meeting_files WHERE meeting_id = ANY(${ids}::int[])`;
       await sql`DELETE FROM meetings WHERE id = ANY(${ids}::int[])`;
     }
-    await sql`UPDATE clients SET exam = NULL WHERE id = ${clientId}`;
-    return json(res, 200, { removed: ids });
+    if (!keep) await sql`UPDATE clients SET exam = NULL WHERE id = ${clientId}`;
+    return json(res, 200, { removed: ids, kept: keep || null });
   }
 
   const id = Number(req.query.id);
