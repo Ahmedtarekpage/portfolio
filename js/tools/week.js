@@ -3067,6 +3067,8 @@
       if (gq) { note(gq === "ok" ? T("Google Calendar connected ✓", "جوجل كالندر اتربط ✓") : T("Google Calendar was not connected (" + gq + ")", "جوجل كالندر ما اتربطش (" + gq + ")")); history.replaceState(null, "", location.pathname); }
     } catch (e) {}
     checkAlert();
-    setInterval(loadMeetings, 10 * 60000);
+    setInterval(function () { if (!document.hidden) loadMeetings(); }, 60000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) loadMeetings(); });
+    window.addEventListener("focus", loadMeetings);
   });
 })();

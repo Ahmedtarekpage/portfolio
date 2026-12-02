@@ -647,11 +647,15 @@
   function linkify(s) { return esc(s).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; }).replace(/\n/g, "<br>"); }
   function tm(iso) { return new Date(iso).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" }); }
   function drawChat(scroll) {
-    var body = $("#chatBody"), near = body.scrollHeight - body.scrollTop - body.clientHeight < 120, last = "";
+    var body = $("#chatBody"), near = body.scrollHeight - body.scrollTop - body.clientHeight < 120, last = "", prev = "";
     var html = msgs.map(function (m) {
       var d = dayLabel(m.at), sep = d !== last ? '<div class="chat__day"><span>' + d + "</span></div>" : ""; last = d;
       if (m.kind === "system") return sep + '<div class="chat__sys" dir="auto">' + linkify(m.body || "") + "<small>" + tm(m.at) + "</small></div>";
       var mine = m.sender === "client";
+      var firstOfRun = !mine && (prev !== "admin" || sep); prev = m.sender;
+      if (!mine) return sep + '<div class="chat__row' + (firstOfRun ? " is-first" : "") + '"><span class="chat__pic">' + (firstOfRun ? '<img src="/assets/ahmed-logo-192.png" alt="Ahmed" />' : "") + "</span>" +
+        '<div class="chat__msg is-them">' + bubbleFile(m) + (m.body ? '<div class="chat__txt" dir="auto">' + linkify(m.body) + "</div>" : "") +
+        '<div class="chat__meta">' + tm(m.at) + "</div></div></div>";
       return sep + '<div class="chat__msg ' + (mine ? "is-me" : "is-them") + (m.pending ? " is-pending" : "") + '">' + bubbleFile(m) + (m.body ? '<div class="chat__txt" dir="auto">' + linkify(m.body) + "</div>" : "") +
         '<div class="chat__meta">' + tm(m.at) + (mine ? ' <i class="chat__tick' + (m.id <= seenId ? " is-read" : "") + '">' + (m.pending ? "🕓" : "✓✓") + "</i>" : "") + "</div></div>";
     }).join("");

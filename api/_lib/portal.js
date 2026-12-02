@@ -315,6 +315,7 @@ async function settleSeries(sql, r, starts) {
     SELECT ${r.client_id}, t.s::timestamptz, ${r.duration_min}, ${r.tz}, ${settings.default_link || null}, ${r.note ? clean(r.note, 120) : null}, ${seriesId}
     FROM unnest(${all.map((o) => o.starts_at)}::text[]) AS t(s) RETURNING *`;
   await sql`UPDATE portal_requests SET series_id = ${seriesId} WHERE id = ${r.id}`;
+  await resyncDays(sql, rows.map((x) => x.starts_at).slice(0, 14));
   await sql`UPDATE clients SET timezone = ${r.tz} WHERE id = ${r.client_id}`;
   return { rows: rows.sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)) };
 }

@@ -2089,19 +2089,48 @@
     fab.innerHTML = '<span class="achat-fab__ic">💬</span><i class="achat-fab__n" hidden></i>';
     pop.className = "achat-pop"; pop.hidden = true; pop.setAttribute("role", "dialog");
     document.body.appendChild(fab); document.body.appendChild(pop);
-    new MutationObserver(function () { var on = !$("#view-client").hidden && !!cur; fab.hidden = !on; if (!on) closePop(); }).observe($("#view-client"), { attributes: true, attributeFilter: ["hidden"] });
-    function fabCount(n) { var b = fab.querySelector(".achat-fab__n"); b.hidden = !n; b.textContent = n > 9 ? "9+" : n; }
-    function openPop() {
-      if (!cur) return;
-      popOpen = true; pop.hidden = false; fab.classList.add("is-open"); fabCount(0);
-      pop.innerHTML = '<div class="achat-pop__head"><span class="ib-av">' + esc((cur.name || "?").charAt(0)) + '</span><div><b>' + esc(cur.name) + '</b><small data-pop-seen></small></div><button type="button" class="achat-pop__x" data-pop-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
+    var chat = null, popMode = "list", inboxData = null;
+    function fabCount(n) { var b = fab.querySelector(".achat-fab__n"); b.hidden = !n; b.textContent = n > 9 ? "9+" : n; fab.classList.toggle("has-new", !!n); }
+    function showPop() { popOpen = true; pop.hidden = false; fab.classList.add("is-open"); requestAnimationFrame(function () { pop.classList.add("is-on"); }); }
+    function openPop(client) {
+      // on a client's page the bubble opens their chat; anywhere else, the list of conversations
+      if (client) return openChat(client);
+      if (state.route === "client" && cur && !popOpen) return openChat(cur);
+      popMode = "list"; showPop(); drawList(); inbox();
+    }
+    function openChat(client) {
+      if (!chat || chat.id !== client.id) { msgs = []; lastId = 0; seenId = 0; }
+      chat = { id: client.id, name: client.name, photo: client.photo, gender: client.gender, last_seen_at: client.last_seen_at };
+      popMode = "chat"; showPop();
+      pop.innerHTML = '<div class="achat-pop__head"><button type="button" class="achat-pop__back" data-pop-list aria-label="' + esc(T("All chats", "كل المحادثات")) + '">‹</button><span class="achat-pop__pic">' + avatarHtml(chat, "avatar--sm") + '</span><div><b>' + esc(chat.name) + '</b><small data-pop-seen></small></div>' +
+        (state.route === "client" && cur && cur.id === chat.id ? "" : '<button type="button" class="achat-pop__page" data-pop-page="' + chat.id + '" title="' + esc(T("Open their page", "افتح صفحته")) + '">↗</button>') +
+        '<button type="button" class="achat-pop__x" data-pop-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
         '<div class="achat"><div class="achat__body"></div><form class="achat__bar" data-ap-send><label class="achat__ico" title="' + esc(T("Send a file", "ابعت ملف")) + '"><input type="file" data-ap-file hidden />📎</label><textarea rows="1" data-ap-text placeholder="' + esc(T("Write a message", "اكتب رسالة")) + '"></textarea><button type="submit" class="achat__send">➤</button></form></div>';
       drawChat(true); fetchChat(true);
-      requestAnimationFrame(function () { pop.classList.add("is-on"); var t2 = pop.querySelector("[data-ap-text]"); if (t2 && window.innerWidth > 700) t2.focus(); });
+      var t2 = pop.querySelector("[data-ap-text]"); if (t2 && window.innerWidth > 700) setTimeout(function () { t2.focus(); }, 60);
+    }
+    function drawList() {
+      if (!popOpen || popMode !== "list") return;
+      var d = inboxData || { inbox: [] }, total = (d.unread || 0) + (d.pending || 0);
+      pop.innerHTML = '<div class="achat-pop__head"><span class="achat-pop__ic">💬</span><div><b>' + esc(T("Chats", "المحادثات")) + "</b><small>" + esc(total ? T(total + " new", total + " جديد") : T("all caught up", "مفيش جديد")) + '</small></div><button type="button" class="achat-pop__x" data-pop-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
+        ("PushManager" in window && !pushed ? '<button type="button" class="achat-pop__notif" data-ib-notif>🔔 ' + esc(T("Notify me on this device", "نبّهني على الجهاز ده")) + "</button>" : "") +
+        '<div class="achat-list">' + ((d.inbox || []).map(function (x) {
+          var l = x.last || {}, at = l.created_at ? new Date(l.created_at) : null;
+          return '<button type="button" class="achat-li' + (x.unread || x.pending ? " is-new" : "") + '" data-chat="' + x.id + '"><span class="ib-pic">' + avatarHtml(x, "avatar--sm") + '</span><span class="achat-li__t"><b>' + esc(x.name) + "</b><small>" + esc((l.sender === "admin" ? T("You: ", "إنت: ") : "") + (l.body || (l.file_name ? "📎 " + l.file_name : "")).slice(0, 70)) + "</small></span>" +
+            '<span class="achat-li__end">' + (at ? "<small>" + esc(at.toDateString() === new Date().toDateString() ? tm(at.toISOString()) : at.toLocaleDateString(T("en-GB", "ar-EG"), { day: "numeric", month: "short" })) + "</small>" : "") +
+            (x.pending ? '<span class="ib-chip">📅 ' + x.pending + "</span>" : "") + (x.unread ? '<span class="ib-badge">' + x.unread + "</span>" : "") + "</span></button>";
+        }).join("") || '<p class="muted achat-list__empty">' + esc(T("No conversations yet. When a client writes or asks for a lesson, it shows here.", "مفيش محادثات لسه. لما عميل يكتب أو يطلب درس، هيظهر هنا.")) + "</p>") + "</div>";
     }
     function closePop() { if (!popOpen) return; popOpen = false; pop.classList.remove("is-on"); fab.classList.remove("is-open"); setTimeout(function () { if (!popOpen) pop.hidden = true; }, 200); }
     fab.addEventListener("click", function () { popOpen ? closePop() : openPop(); });
-    pop.addEventListener("click", function (ev) { if (ev.target.closest("[data-pop-x]")) closePop(); });
+    pop.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-pop-x]")) return closePop();
+      if (ev.target.closest("[data-pop-list]")) { popMode = "list"; drawList(); return inbox(); }
+      var pg = ev.target.closest("[data-pop-page]"); if (pg) { closePop(); return openClient(Number(pg.getAttribute("data-pop-page"))); }
+      if (ev.target.closest("[data-ib-notif]")) return pushOn().then(function () { toast("🔔 " + T("Notifications on — even with the admin closed.", "التنبيهات اشتغلت — حتى والأدمن مقفول.")); drawList(); }).catch(function (e) { toast(e.message, true); });
+      var li = ev.target.closest("[data-chat]");
+      if (li) { var x = ((inboxData && inboxData.inbox) || []).filter(function (i) { return i.id === Number(li.getAttribute("data-chat")); })[0]; if (x) openChat(x); }
+    });
     document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && popOpen) closePop(); });
     var tm = function (iso) { return new Date(iso).toLocaleTimeString(T("en-GB", "ar-EG"), { hour: "numeric", minute: "2-digit" }); };
     var when = function (iso, z) { return Meet.fmt(new Date(iso), z, { weekday: "short", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(new Date(iso), z); };
@@ -2111,12 +2140,10 @@
     function load(data) {
       var same = cur && cur.id === data.client.id;
       cur = data.client; ov = null;
-      if (!same) { msgs = []; lastId = 0; seenId = 0; closePop(); }
       if (view === "chat") view = "req";
-      fab.hidden = false;
       draw(); fetchOverview(); if (popOpen) fetchChat(false);
       clearInterval(timer);
-      timer = setInterval(function () { if (state.route === "client" && cur && !document.hidden && popOpen) fetchChat(false); }, 4000);
+      timer = setInterval(function () { if (!document.hidden && popOpen && popMode === "chat") fetchChat(false); }, 4000);
     }
     function head() {
       var nReq = ov ? ov.requests.filter(function (r) { return r.status === "pending"; }).length : 0, nSig = ov ? ov.signals.length : 0;
@@ -2146,14 +2173,18 @@
       body.innerHTML = listHtml();
       if (scroll || near) body.scrollTop = body.scrollHeight;
       var sn = pop.querySelector("[data-pop-seen]");
-      if (sn) sn.textContent = ov && ov.last_seen_at ? T("On their page " + rel(ov.last_seen_at), "فتح صفحته " + rel(ov.last_seen_at)) : "";
+      var seenAt = chat && chat.last_seen_at ? chat.last_seen_at : ov && cur && chat && cur.id === chat.id ? ov.last_seen_at : null;
+      if (sn) sn.textContent = seenAt ? T("On their page " + rel(seenAt), "فتح صفحته " + rel(seenAt)) : "";
     }
     function listHtml() {
-      var last = "";
-      var list = msgs.map(function (m) {
+      var last = "", prevSender = "";
+      var list = msgs.map(function (m, i) {
         var d = new Date(m.at).toDateString(), sep = d !== last ? '<div class="achat__day"><span>' + esc(new Date(m.at).toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "short", day: "numeric", month: "short" })) + "</span></div>" : ""; last = d;
         if (m.kind === "system") return sep + '<div class="achat__sys">' + linkify(m.body || "") + "<small>" + tm(m.at) + "</small></div>";
         var mine = m.sender === "admin";
+        var firstOfRun = !mine && (prevSender !== "client" || sep); prevSender = m.sender;
+        if (!mine) return sep + '<div class="achat__row' + (firstOfRun ? " is-first" : "") + '">' + (firstOfRun ? '<span class="achat__pic">' + avatarHtml(chat || cur, "avatar--xs") + "</span>" : '<span class="achat__pic"></span>') +
+          '<div class="achat__msg is-them">' + fileHtml(m) + (m.body ? '<div class="achat__txt" dir="auto">' + linkify(m.body) + "</div>" : "") + '<span class="achat__meta">' + tm(m.at) + "</span></div></div>";
         return sep + '<div class="achat__msg ' + (mine ? "is-me" : "is-them") + '">' + fileHtml(m) + (m.body ? '<div class="achat__txt" dir="auto">' + linkify(m.body) + "</div>" : "") +
           '<span class="achat__meta">' + tm(m.at) + (mine ? ' <i class="' + (m.id <= seenId ? "is-read" : "") + '">✓✓</i>' : "") + "</span></div>";
       }).join("");
@@ -2168,26 +2199,28 @@
       return '<a class="achat__file" href="' + url + '" target="_blank" rel="noopener">📄 <b>' + esc(f.name) + "</b> <small>" + (f.size ? Files.size(f.size) : "") + "</small></a>";
     }
     function fetchChat(first) {
-      if (!cur) return;
-      var id = cur.id;
+      if (!chat) return;
+      var id = chat.id;
       return api(P + "&do=chat&client_id=" + id + "&after=" + lastId).then(function (d) {
-        if (!cur || cur.id !== id) return;
+        if (!chat || chat.id !== id) return;
+        if (d.last_seen_at) chat.last_seen_at = d.last_seen_at;
         var fresh = (d.messages || []).filter(function (m) { return m.id > lastId; });
         var changed = fresh.length || d.seen !== seenId;
         if (fresh.length) { msgs = msgs.concat(fresh); lastId = fresh[fresh.length - 1].id; }
         seenId = d.seen;
-        if (changed && popOpen) drawChat(fresh.length > 0 || first);
+        if (changed && popOpen && popMode === "chat") drawChat(fresh.length > 0 || first);
         if (fresh.some(function (m) { return m.sender === "client"; })) inbox();
       }).catch(function () {});
     }
     function send(text, file) {
       if (sending) return; sending = true;
-      var go = function (extra) { return api(P + "&do=chat", { method: "POST", body: Object.assign({ client_id: cur.id, text: text || "" }, extra || {}) }); };
+      var to = chat ? chat.id : cur.id;
+      var go = function (extra) { return api(P + "&do=chat", { method: "POST", body: Object.assign({ client_id: to, text: text || "" }, extra || {}) }); };
       var p;
       if (file) {
         toast(T("Uploading " + file.name + "…", "بيرفع " + file.name + "…"));
         p = (ov && ov.settings && ov.settings.r2
-          ? api(P + "&do=r2", { method: "POST", body: { client_id: cur.id, name: file.name, size: file.size } }).then(function (r) {
+          ? api(P + "&do=r2", { method: "POST", body: { client_id: to, name: file.name, size: file.size } }).then(function (r) {
               return fetch(r.url, { method: "PUT", body: file }).then(function (x) { if (!x.ok) throw new Error(T("Upload failed", "الرفع فشل")); return go({ r2_key: r.key, file_name: file.name, file_size: file.size }); });
             })
           : Files.upload(file).then(function (uid) { return go({ upload_id: uid, file_name: file.name }); }));
@@ -2539,9 +2572,9 @@
         }
         lastUnread = total;
         lastInbox = d.inbox || []; paintFlags();
-        if (cur && !popOpen) { var mine = (d.inbox || []).filter(function (x) { return x.id === cur.id; })[0]; fabCount(mine ? mine.unread : 0); }
+        inboxData = d; fab.hidden = false; fabCount(total); drawList();
         document.title = (total ? "(" + total + ") " : "") + document.title.replace(/^\(\d+\) /, "");
-        ibTab.hidden = false;
+        ibTab.hidden = true;
         var tn = ibTab.querySelector(".ib-tab__n"); tn.hidden = !total; tn.textContent = total > 99 ? "99+" : total;
         ibTab.classList.toggle("has-new", !!total);
         inboxEl.innerHTML = '<div class="ib-side__head"><h2>📥 ' + esc(T("Inbox", "الوارد")) + (total ? ' <span class="count">' + total + "</span>" : "") + '</h2><button type="button" class="ib-side__x" data-ib-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
@@ -2549,7 +2582,7 @@
           '<div class="ib-side__list">' +
           ((d.inbox || []).slice(0, 40).map(function (x) {
             var l = x.last || {};
-            return '<button type="button" class="ib-row' + (x.unread || x.pending ? " is-new" : "") + '" data-ib="' + x.id + '"><span class="ib-av">' + esc((x.name || "?").charAt(0)) + '</span><span class="ib-t"><b>' + esc(x.name) + "</b><small>" + esc((l.sender === "admin" ? T("You: ", "إنت: ") : "") + (l.body || (l.file_name ? "📎 " + l.file_name : "")).slice(0, 90)) + "</small></span>" +
+            return '<button type="button" class="ib-row' + (x.unread || x.pending ? " is-new" : "") + '" data-ib="' + x.id + '"><span class="ib-pic">' + avatarHtml(x, "avatar--sm") + "</span>" + '<span class="ib-t"><b>' + esc(x.name) + "</b><small>" + esc((l.sender === "admin" ? T("You: ", "إنت: ") : "") + (l.body || (l.file_name ? "📎 " + l.file_name : "")).slice(0, 90)) + "</small></span>" +
               (x.pending ? '<span class="ib-chip">📅 ' + x.pending + "</span>" : "") + (x.unread ? '<span class="ib-badge">' + x.unread + "</span>" : "") + "</button>";
           }).join("") || '<p class="muted ib-side__empty">' + esc(T("No conversations yet. When a client writes or asks for a lesson, it shows here.", "مفيش محادثات لسه. لما عميل يكتب أو يطلب درس، هيظهر هنا.")) + "</p>") + "</div>";
       }).catch(function () {});
@@ -2560,9 +2593,10 @@
       var b = ev.target.closest("[data-ib]"); if (!b) return;
       var id = Number(b.getAttribute("data-ib")), hasReq = b.querySelector(".ib-chip");
       sideOpen(false);
-      view = "req"; openClient(id).then(function () { if (hasReq) card.scrollIntoView({ behavior: "smooth", block: "start" }); openPop(); });
+      var x = ((inboxData && inboxData.inbox) || []).filter(function (i) { return i.id === id; })[0]; if (x) openChat(x);
     });
     setInterval(function () { if (!document.hidden && state.loaded) { inbox(); if (state.route !== "client") reqHome(); } }, 25000);
+    setInterval(function () { if (!document.hidden && state.loaded && popOpen && popMode === "list") inbox(); }, 8000);
 
     /* notifications with the admin closed: this device subscribes once (Web Push via /portal-sw.js) */
     var pushed = false;

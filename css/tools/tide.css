@@ -28,6 +28,7 @@
   --night-navy: #14213D; --ice: #14213D; --border: rgba(244, 237, 224, 0.16); --dot: rgba(244, 237, 224, 0.1);
   /* desk.css */
   --tk-body: #1B2A4B; --tex: rgba(244, 237, 224, 0.04);
+  --card: #1B2A4B; --card-ink: #F4EDE0;
   --flute: rgba(244, 237, 224, 0.028);
   --ground:
     repeating-linear-gradient(90deg, var(--flute) 0 1px, transparent 1px 8px),
@@ -44,7 +45,8 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --navy: #14213D; --cream: #F4EDE0; --coral: #FF6B5B;
-  --bg: #F4EDE0; --bg-2: #ECE3D3; --glass: #FFFBF4; --glass-brd: #DDD2BF;
+  --bg: #FFFFFF; --bg-2: #F4F5F8; --glass: #FFFFFF; --glass-brd: #E2E4EA;
+  --card: #FFFFFF; --card-ink: #14213D;
   --ink: #14213D; --muted: #4C5670; --faint: #636A7E;
   --blue: #BF3A2A; --blue-2: #A33022; --accent-rgb: 255, 107, 91; --accent-2-rgb: 191, 58, 42;
   --grad: linear-gradient(180deg, #FF8172 0%, #FF6B5B 100%); --btn-ink: #14213D;
@@ -54,13 +56,14 @@
   --chart-grid: rgba(20, 33, 61, 0.09); --chart-marker: rgba(20, 33, 61, 0.24);
   --chart-line: #BF3A2A; --c-line: #BF3A2A; --c-session: #BF3A2A;
   --go-blue: #FF6B5B; --go-blue-dark: #A33022; --go-blue-tint: #FBDCD5;
-  --night-navy: #14213D; --ice: #F4EDE0; --border: #DDD2BF; --dot: rgba(20, 33, 61, 0.12);
-  --tk-body: #FFFBF4; --tex: rgba(20, 33, 61, 0.035);
-  --flute: rgba(20, 33, 61, 0.022);
+  --night-navy: #14213D; --ice: #FFFFFF; --border: #E2E4EA; --dot: rgba(20, 33, 61, 0.09);
+  --tk-body: #FFFFFF; --tex: rgba(20, 33, 61, 0.03);
+  --flute: rgba(20, 33, 61, 0.03);
   --ground:
     repeating-linear-gradient(90deg, var(--flute) 0 1px, transparent 1px 8px),
-    radial-gradient(900px 440px at 82% -120px, rgba(255, 107, 91, 0.22), transparent 70%),
-    #F4EDE0;
+    radial-gradient(900px 440px at 82% -120px, rgba(255, 107, 91, 0.16), transparent 70%),
+    radial-gradient(700px 380px at 6% 105%, rgba(255, 107, 91, 0.07), transparent 70%),
+    #FFFFFF;
   --hero:
     repeating-linear-gradient(90deg, rgba(244, 237, 224, 0.045) 0 1px, transparent 1px 7px),
     radial-gradient(120% 150% at 62% 118%, rgba(255, 107, 91, 0.85), rgba(255, 107, 91, 0) 58%),

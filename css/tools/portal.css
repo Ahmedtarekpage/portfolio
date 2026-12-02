@@ -491,3 +491,10 @@ img.pt-brand__mark { background: none !important; } /* the old black square behi
 .scope__o small { color: var(--mut); font-size: .76rem; }
 .scope__o.is-on { border-color: var(--pk); box-shadow: 0 8px 18px -12px rgba(255,46,126,.7); }
 @media (max-width: 520px) { .scope__opts { grid-template-columns: 1fr; } }
+/* Ahmed beside his messages (owner, 2026-12-02) */
+.chat__row { display: flex; align-items: flex-end; gap: 6px; align-self: flex-start; max-width: min(84%, 560px); }
+.chat__row .chat__msg { max-width: 100%; }
+.chat__pic { width: 30px; height: 30px; flex: none; }
+.chat__pic img { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; background: var(--pk-soft); box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+.chat__row:not(.is-first) .chat__msg { border-top-left-radius: 10px; }
+[dir="rtl"] .chat__row:not(.is-first) .chat__msg { border-top-right-radius: 10px; }

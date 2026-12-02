@@ -1230,3 +1230,43 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 .rh__slots { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
 .rh__slot > span { min-width: 0; }
 .rh__ok { flex: none; }
+/* photos in the chat (owner, 2026-12-02): the client beside their messages, in the header and the inbox */
+.achat-pop__pic { display: grid; place-items: center; }
+.achat-pop__pic .avatar { width: 38px; height: 38px; box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
+.achat__row { display: flex; align-items: flex-end; gap: 6px; align-self: flex-start; max-width: 86%; }
+.achat__row .achat__msg { max-width: 100%; }
+.achat__pic { width: 28px; flex: none; }
+.achat__pic .avatar { width: 28px; height: 28px; font-size: .7rem; }
+.achat__row:not(.is-first) .achat__msg { border-top-left-radius: 10px; }
+.ib-pic { flex: none; }
+.ib-pic .avatar { width: 38px; height: 38px; }
+
+
+/* cards follow the theme (were white in dark mode with light text — owner, 2026-12-02) */
+.pkc, .tk, .rh__slot, .od__day, .od__t, .od__dur button, .sx-f input, .sx-f select, .od__note { color: var(--card-ink, var(--ink)); }
+:root:not([data-theme="light"]) .pkc__meta .ok { color: #4ade80; }
+:root:not([data-theme="light"]) .pkc__hid { color: #fbbf24; }
+
+/* the chat bubble: every conversation, list → chat, on the same page */
+.achat-fab.has-new { animation: achat-nudge 2.4s ease-in-out infinite; }
+@keyframes achat-nudge { 0%, 88%, 100% { transform: none; } 92% { transform: rotate(-10deg) scale(1.06); } 96% { transform: rotate(8deg) scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .achat-fab.has-new { animation: none; } }
+.achat-pop__ic { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.2); font-size: 1.1rem; }
+.achat-pop__back, .achat-pop__page { border: 0; background: transparent; color: #fff; width: 30px; height: 32px; border-radius: 50%; cursor: pointer; font: 700 1.5rem/1 var(--font-ui); display: grid; place-items: center; flex: none; }
+.achat-pop__page { font-size: 1rem; background: rgba(255,255,255,.18); width: 32px; }
+.achat-pop__back:hover, .achat-pop__page:hover { background: rgba(255,255,255,.26); }
+:root[dir="rtl"] .achat-pop__back { transform: scaleX(-1); }
+.achat-pop__notif { margin: 8px 10px 0; padding: 8px 12px; border-radius: 12px; border: 1.5px dashed var(--glass-brd); background: transparent; color: var(--ink); font: 700 .82rem var(--font-ui); cursor: pointer; }
+.achat-list { flex: 1; overflow-y: auto; padding: 6px 0; background: var(--card, #fff); }
+.achat-li { width: 100%; display: flex; align-items: center; gap: 11px; padding: 10px 14px; border: 0; background: transparent; color: var(--card-ink, var(--ink)); text-align: start; cursor: pointer; font-family: var(--font-ui); transition: background .15s; }
+.achat-li + .achat-li { border-top: 1px solid var(--glass-brd); }
+.achat-li:hover { background: var(--wash); }
+.achat-li__t { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
+.achat-li__t b { font-size: .95rem; }
+.achat-li__t small { color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.achat-li.is-new .achat-li__t b, .achat-li.is-new .achat-li__t small { color: var(--card-ink, var(--ink)); font-weight: 700; }
+.achat-li__end { display: grid; justify-items: end; gap: 4px; flex: none; }
+.achat-li__end small { font-size: .72rem; color: var(--muted); }
+.achat-li.is-new .achat-li__end small { color: #25d366; font-weight: 700; }
+.achat-list__empty { padding: 28px 20px; text-align: center; font-size: .88rem; }
+.achat-pop { display: flex; flex-direction: column; }
