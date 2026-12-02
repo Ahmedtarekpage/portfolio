@@ -461,3 +461,14 @@ img.pt-brand__mark { background: none !important; } /* the old black square behi
 .sc--r .sc__txt { width: 46%; }
 [dir="rtl"] .sc--r video { left: -22%; }
 .pt-x { z-index: 3; }
+.sc .wv__sound { z-index: 2; }
+.sc--banner .wv__sound { bottom: 8px; padding: 5px 10px; font-size: .74rem; }
+/* the short banner: the whole head in frame, words in the free space beside him */
+.sc--banner.sc--l video { left: 18%; width: 100%; object-position: center 14%; }
+.sc--banner.sc--l .sc__txt { width: 50%; }
+/* ▶ Meet Ahmed (owner, 2026-12-02) */
+.pt-meet { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 14px 6px 6px; border: 0; border-radius: 99px; background: var(--pk-soft); color: var(--pk-2); font: 700 .86rem Inter, Cairo, sans-serif; cursor: pointer; transition: transform .15s; }
+.pt-meet:hover { transform: translateY(-1px); }
+.pt-meet span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--pk); color: #fff; font-size: .7rem; box-shadow: 0 0 0 0 rgba(255,46,126,.5); animation: pt-pulse 2s infinite; }
+@keyframes pt-pulse { 70% { box-shadow: 0 0 0 10px rgba(255,46,126,0); } 100% { box-shadow: 0 0 0 0 rgba(255,46,126,0); } }
+@media (prefers-reduced-motion: reduce) { .pt-meet span { animation: none; } }

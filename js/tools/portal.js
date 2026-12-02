@@ -49,14 +49,17 @@
 
   /* 🎬 Ahmed's welcome video (owner, 2026-12-02): plays muted by itself (browsers allow nothing louder), 🔊 for sound */
   function welcomeVideo(loop, cls) {
-    return '<div class="wv' + (cls ? " " + cls : "") + '"><video src="/assets/ahmed-welcome.mp4" poster="/assets/ahmed-welcome.jpg" autoplay muted playsinline preload="auto"' + (loop ? " loop" : "") + "></video>" +
+    // owner, 2026-12-02: the intro where Ahmed talks about himself
+    return '<div class="wv' + (cls ? " " + cls : "") + '"><video src="/assets/ahmed-intro.mp4" poster="/assets/ahmed-intro.jpg" autoplay muted playsinline preload="auto"' + (loop ? " loop" : "") + "></video>" +
       '<button type="button" class="wv__sound" data-vsound>🔊 ' + t("Tap for sound", "دوس للصوت") + "</button></div>";
   }
   /* 🎞 a scene: a silent clip of Ahmed + text that animates in beside him (owner, 2026-12-02: "text motion graphics,
      not only video"). side = where the text goes: "l" or "r" (Ahmed stands on the other side in each clip). */
-  var CLIP_SIDE = { wave: "r", ipad: "l", thumbs: "r", think: "l" };
+  var CLIP_SIDE = { wave: "r", ipad: "l", thumbs: "r", think: "l", how: "l", done: "r" };
+  var VOICED = { how: 1, done: 1 }; // the clips made with Ahmed's voice: 🔊 plays it
   function scene(clip, lines, cls) {
     return '<div class="sc sc--' + CLIP_SIDE[clip] + (cls ? " " + cls : "") + '"><video src="/assets/ahmed-' + clip + '.mp4" poster="/assets/ahmed-' + clip + '.jpg" autoplay muted loop playsinline preload="auto"></video>' +
+      (VOICED[clip] ? '<button type="button" class="wv__sound" data-vsound>🔊 ' + t("Tap for sound", "دوس للصوت") + "</button>" : "") +
       '<div class="sc__txt">' + lines.map(function (l, i) { return '<span class="sc__l ' + (l[1] || "") + '" style="animation-delay:' + (0.2 + i * 0.5).toFixed(2) + 's">' + l[0] + "</span>"; }).join("") + "</div></div>";
   }
   function factsStrip() {
@@ -126,6 +129,7 @@
     $("#helloSub").textContent = up.length ? t(up.length + " lesson" + (up.length === 1 ? "" : "s") + " coming up", up.length === 1 ? "عندك درس جاي" : "عندك " + up.length + " دروس جاية") + " · " + t("times in ", "المواعيد بتوقيت ") + Meet.zoneLabel(tz)
       : t("Nothing booked yet — pick a time that suits you.", "مفيش حاجة محجوزة لسه — اختار وقت يناسبك.");
     $("#topBal").textContent = t(fmtH(tt.available) + " left", "فاضلك " + hrs(tt.available));
+    if (!$("#meetAhmed")) $("#helloSub").insertAdjacentHTML("afterend", '<button type="button" class="pt-meet" id="meetAhmed"><span>▶</span>' + t("Meet Ahmed", "اتعرّف على أحمد") + "</button>");
     avatar($("#meBtn"));
     renderAlerts(); renderNext(); renderRequests(); renderBalance(); renderCalCard(); renderLessons(); renderPacks(); renderProgress();
     badge(D.unread || 0);
@@ -260,7 +264,7 @@
     if (seg === "up") {
       var up = upcoming();
       el.innerHTML = up.length ? '<div class="pt-list">' + up.map(function (m) { return '<div class="pt-card">' + card(m) + "</div>"; }).join("") + "</div>"
-        : '<div class="pt-card pt-empty"><div class="pt-big">📭</div><h3>' + t("Nothing coming up", "مفيش دروس جاية") + '</h3><button type="button" class="pt-btn pt-btn--main" data-book>' + t("Book a lesson", "احجز درس") + "</button></div>";
+        : '<div class="pt-card pt-empty">' + scene("ipad", [[t("Your calendar", "الكالندر بتاعك"), "sc__big"], [t("is empty", "فاضي"), "sc__hl"], [t("let's fill it", "يلا نملاه")]], "sc--home") + "<h3>" + t("Nothing coming up", "مفيش دروس جاية") + '</h3><button type="button" class="pt-btn pt-btn--main" data-book>' + t("Book a lesson", "احجز درس") + "</button></div>";
       return;
     }
     var past = D.sessions || [];
@@ -312,7 +316,7 @@
     function chip(on, attr, label) { return '<button type="button" class="bk-chip' + (on ? " is-on" : "") + '" ' + attr + ">" + label + "</button>"; }
     function draw() {
       var rep = st.rep.interval, nowLocal = Meet.localFields(new Date(Date.now() + 60 * 60000), st.tz);
-      var head = scene("ipad", move ? [[t("Pick new times", "اختار أوقات جديدة"), "sc__big"], [t("it stays until I confirm", "بيفضل لحد ما أأكّد")]] : [[t("Pick 2–3 times", "اختار 2–3 أوقات"), "sc__big"], [t("I confirm one ✓", "وأنا أأكّد واحد ✓"), "sc__hl"], [t("free cancel " + ((D.portal && D.portal.cancel_hours) || 24) + "h before", "إلغاء مجاني قبلها بـ" + ((D.portal && D.portal.cancel_hours) || 24) + " ساعة")]], "sc--banner") +
+      var head = scene("how", move ? [[t("Pick new times", "اختار أوقات جديدة"), "sc__big"], [t("it stays until I confirm", "بيفضل لحد ما أأكّد")]] : [[t("Pick 2–3 times", "اختار 2–3 أوقات"), "sc__big"], [t("I confirm one ✓", "وأنا أأكّد واحد ✓"), "sc__hl"], [t("free cancel " + ((D.portal && D.portal.cancel_hours) || 24) + "h before", "إلغاء مجاني قبلها بـ" + ((D.portal && D.portal.cancel_hours) || 24) + " ساعة")]], "sc--banner") +
         "<h2>" + (move ? t("Move this lesson", "غيّر ميعاد الدرس") : t("Book a lesson", "احجز درس")) + "</h2>" +
         '<p class="bk-tz">🕐 ' + t("Times in ", "المواعيد بتوقيت ") + "<b>" + esc(Meet.zoneLabel(st.tz)) + '</b> · <button type="button" class="pt-link" data-bk-tz>' + t("change", "غيّر") + "</button>" +
         (move ? " · " + t("now: ", "دلوقتي: ") + "<b>" + esc(when(move.starts_at, st.tz)) + "</b>" : " · " + t(fmtH(free) + " free", hrs(free) + " متاحة")) + "</p>";
@@ -373,7 +377,7 @@
             repeat: !move && st.rep.interval ? { interval: st.rep.interval, until: st.rep.until, count: st.rep.count, until_date: st.rep.until_date } : null })
             .then(function () {
               track(move ? "move_send" : "book_send", { slots: st.picks.length, repeat: st.rep.interval });
-              modal(scene("thumbs", [[t("Sent! 📨", "اتبعت! 📨"), "sc__big sc__pop"], [t("I'll confirm soon", "هأكّد قريب"), "sc__hl"], [t("you'll get a notification", "هيوصلك تنبيه")]]) + '<div class="pt-center"><h2>' + t("Sent to Ahmed", "اتبعت لأحمد") + '</h2><p class="pt-muted">' + t("You'll see the answer here, by notification and by email. Usually within a few hours.", "هتلاقي الرد هنا، وفي التنبيهات والإيميل. عادةً خلال كام ساعة.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Done", "تمام") + "</button></div></div>");
+              modal(scene("done", [[t("Sent! 📨", "اتبعت! 📨"), "sc__big sc__pop"], [t("I'll confirm soon", "هأكّد قريب"), "sc__hl"], [t("you'll get a notification", "هيوصلك تنبيه")]]) + '<div class="pt-center"><h2>' + t("Sent to Ahmed", "اتبعت لأحمد") + '</h2><p class="pt-muted">' + t("You'll see the answer here, by notification and by email. Usually within a few hours.", "هتلاقي الرد هنا، وفي التنبيهات والإيميل. عادةً خلال كام ساعة.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Done", "تمام") + "</button></div></div>");
               load();
             }).catch(function (er) { toast(er.message, true); b.disabled = false; b.textContent = t("Send", "ابعت"); if (er.data && er.data.buy) { shut(); go("buy"); } });
         }
@@ -497,12 +501,18 @@
       var code = (CODES.filter(function (c) { return c[0] === st.cc; })[0] || CODES[0])[2];
       api("profile", { name: st.name, email: st.email, phone: st.num ? code + " " + st.num : p.phone, timezone: st.tz, calendar: st.cal, currency: st.cur, photo: st.photo || undefined }).then(function () {
         $("#modal").classList.remove("is-locked"); tz = st.tz; try { localStorage.setItem("pt-tz", tz); } catch (e) {}
-        modal('<div class="pt-center">' + (st.photo ? '<img class="pt-avatar pt-avatar--lg pt-pop" src="' + st.photo + '" alt="" />' : '<div class="pt-big pt-pop">🎉</div>') + "<h2>" + t("All set, " + esc(first(st.name)) + "!", "كله جاهز يا " + esc(first(st.name)) + "!") + '</h2><p class="pt-muted">' + t("Book your first lesson whenever you like.", "احجز أول درس وقت ما تحب.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Look around", "اتفرّج") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+        modal(scene("thumbs", [[t("All set! 🎉", "كله جاهز! 🎉"), "sc__big sc__pop"], [t("your page is ready", "صفحتك جاهزة"), "sc__hl"], [t("book your first lesson", "احجز أول درس")]]) + '<div class="pt-center">' + (st.photo ? '<img class="pt-avatar pt-avatar--lg pt-pop" src="' + st.photo + '" alt="" />' : "") + "<h2>" + t("All set, " + esc(first(st.name)) + "!", "كله جاهز يا " + esc(first(st.name)) + "!") + '</h2><p class="pt-muted">' + t("Book your first lesson whenever you like.", "احجز أول درس وقت ما تحب.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Look around", "اتفرّج") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
         load();
       }).catch(function (er) { if (er.data && er.data.photo) { st.step = STEPS.indexOf("photo") >= 0 ? STEPS.indexOf("photo") : st.step; } draw(er.message); });
     }
     draw();
   }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("#meetAhmed")) return;
+    track("intro_open");
+    modal(X + welcomeVideo(false, "wv--ob") + factsStrip() + "<h2>" + t("Hi, I'm Ahmed 👋", "أهلاً، أنا أحمد 👋") + '</h2><p class="pt-muted">' + t("Computer science teacher — Python, AI and robotics. Book a time that suits you and let's start.", "مدرّس علوم كمبيوتر — بايثون وذكاء اصطناعي وروبوتات. احجز وقت يناسبك ويلا نبدأ.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div>");
+    var v = $("#modalBox video"); if (v) { v.muted = false; v.play().catch(function () { v.muted = true; v.play().catch(function () {}); }); var sb = $("#modalBox [data-vsound]"); if (sb && !v.muted) sb.textContent = "🔇 " + t("Mute", "اكتم"); }
+  });
   $("#meBtn").addEventListener("click", function () {
     var p = D.profile;
     modal(X + '<div class="pt-center"><div class="pt-avatar pt-avatar--lg" id="meAv"></div><h2>' + esc(p.name || D.name) + "</h2></div>" +
@@ -720,7 +730,7 @@
           sessionStorage.removeItem("pt-code");
           if (r.test || r.free) autoInvoice(r.payment_id);
           if (r.test) {
-            modal(scene("thumbs", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("test · no money", "تجربة · من غير فلوس")]]) + '<div class="pt-center"><h2>' + t("Test payment confirmed", "الدفع التجريبي اتأكد") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " added · " + money(r.total, r.currency) + " (no money moved). This is exactly what a client sees after paying.", "اتضافت " + hrs(r.hours) + " · " + money(r.total, r.currency) + " (من غير فلوس). ده بالظبط اللي العميل بيشوفه بعد ما يدفع.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See the invoice", "شوف الفاتورة") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+            modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("test · no money", "تجربة · من غير فلوس")]]) + '<div class="pt-center"><h2>' + t("Test payment confirmed", "الدفع التجريبي اتأكد") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " added · " + money(r.total, r.currency) + " (no money moved). This is exactly what a client sees after paying.", "اتضافت " + hrs(r.hours) + " · " + money(r.total, r.currency) + " (من غير فلوس). ده بالظبط اللي العميل بيشوفه بعد ما يدفع.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See the invoice", "شوف الفاتورة") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
             return load();
           }
           if (r.free) {
@@ -753,7 +763,7 @@
       api("paid", { intent: id }).then(function (r) {
         if (r.status === "completed") {
           track("paid_back"); autoInvoice(r.payment_id);
-          modal(scene("thumbs", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("time to book", "يلا احجز")]]) + '<div class="pt-center"><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+          modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("time to book", "يلا احجز")]]) + '<div class="pt-center"><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
           load();
         } else if (++tries < 8) setTimeout(check, 2500);
         else modal('<div class="pt-center"><div class="pt-big">⏳</div><h2>' + t("Still processing", "لسه بيتعالج") + '</h2><p class="pt-muted">' + t("Ziina hasn't confirmed it yet. Your hours will appear as soon as it does — no need to pay again.", "Ziina لسه مأكّدش. ساعاتك هتظهر أول ما يأكّد — متدفعش تاني.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("OK", "تمام") + "</button></div></div>");
