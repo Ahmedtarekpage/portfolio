@@ -81,6 +81,7 @@
     $$(".pt-tab").forEach(function (p) { p.hidden = p.getAttribute("data-panel") !== x; });
     $$("[data-tab]").forEach(function (a) { a.classList.toggle("is-on", a.getAttribute("data-tab") === x); });
     if (!quiet) { track("tab:" + x); if (x === "buy") track("pack_view"); }
+    closeChatPop(true);
     if (x === "messages") chatOpen(); else chatStop();
     // the floating "message Ahmed" button sits on every tab except the chat itself
     $("#chatFab").hidden = x === "messages";
@@ -479,16 +480,33 @@
     if (window.innerWidth > 700) setTimeout(function () { $("#chatText").focus(); }, 50);
   }
   function chatStop() { clearInterval(poll); poll = null; }
+  /* the floating button opens the chat as a popup over whatever tab they are on (owner, 2026-12-02: "not the full page, a popup — easy contact") */
+  var popOn = false, panel = $('[data-panel="messages"]');
+  function openChatPop() {
+    if (tab === "messages") return;
+    popOn = true; panel.hidden = false; panel.classList.add("is-pop"); $("#chatClose").hidden = false; $("#chatFab").hidden = true;
+    document.body.classList.add("pt-chatpop");
+    requestAnimationFrame(function () { panel.classList.add("is-on"); });
+    chatOpen(); track("chat_pop");
+  }
+  function closeChatPop(quiet) {
+    if (!popOn) return;
+    popOn = false; panel.classList.remove("is-on", "is-pop"); $("#chatClose").hidden = true; document.body.classList.remove("pt-chatpop");
+    if (tab !== "messages") { panel.hidden = true; chatStop(); $("#chatFab").hidden = false; }
+  }
+  $("#chatFab").addEventListener("click", function (e) { e.preventDefault(); openChatPop(); });
+  $("#chatClose").addEventListener("click", function () { closeChatPop(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && popOn && $("#modal").hidden) closeChatPop(); });
   function chatFetch(peek) {
     return api("chat&after=" + lastId + (peek ? "&peek=1" : "")).then(function (d) {
       // two checks can cross in flight: only what is newer than what is already shown is added
       var fresh = (d.messages || []).filter(function (m) { return m.id > lastId; });
       if (fresh.length) { msgs = msgs.concat(fresh); lastId = fresh[fresh.length - 1].id; }
-      if (d.seen !== seenId || fresh.length) { seenId = d.seen; if (tab === "messages") drawChat(fresh.length > 0); }
+      if (d.seen !== seenId || fresh.length) { seenId = d.seen; if (tab === "messages" || popOn) drawChat(fresh.length > 0); }
       badge(peek ? d.unread : 0);
     }).catch(function () {});
   }
-  setInterval(function () { if (D && tab !== "messages" && !document.hidden) chatFetch(true); }, 20000);
+  setInterval(function () { if (D && tab !== "messages" && !popOn && !document.hidden) chatFetch(true); }, 20000);
   function dayLabel(iso) { var d = new Date(iso), n = new Date(); var k = function (x) { return x.toDateString(); }; if (k(d) === k(n)) return t("Today", "النهارده"); if (k(d) === k(new Date(n.getTime() - 864e5))) return t("Yesterday", "امبارح"); return d.toLocaleDateString(LOC, { weekday: "long", day: "numeric", month: "short" }); }
   function fileUrl(m) { return base + "&do=file&id=" + m.id; }
   function bubbleFile(m) {
