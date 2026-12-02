@@ -217,7 +217,7 @@ async function serveFile(sql, res, msg) {
 
 /* 🧪 test buyers (owner, 2026-12-02: "only for this account add a test button to buy"): the emails live in the
    TEST_BUYER_EMAILS setting in Vercel, never in this code. Their test purchases go through Ziina test mode. */
-const isTestBuyer = (c) => !!(c && c.email) && String(process.env.TEST_BUYER_EMAILS || "").toLowerCase().split(/[,\s]+/).filter(Boolean).includes(String(c.email).toLowerCase());
+const isTestBuyer = (c) => !!(c && c.test_buyer) || !!(c && c.email) && String(process.env.TEST_BUYER_EMAILS || "").toLowerCase().split(/[,\s]+/).filter(Boolean).includes(String(c.email).toLowerCase());
 
 /* ---------------- exchange rates (owner, 2026-12-02: "choose a currency to see the pricing") ----------------
    Prices are set and paid in AED; a client can see them in their own currency. Rates from AED, kept for 12 hours. */
@@ -859,7 +859,7 @@ export async function adminPortal(req, res, sql) {
     const sig = await signalsOf(sql, c);
     return json(res, 200, {
       requests: out, payments: payments.map((p) => ({ ...p, hours: Number(p.hours), amount: Number(p.amount) })),
-      events, stats: visits, ...sig, profile: { onboarded: !!c.onboarded_at, email: c.email, phone: c.phone },
+      events, stats: visits, ...sig, profile: { onboarded: !!c.onboarded_at, email: c.email, phone: c.phone, test_buyer: isTestBuyer(c) },
       settings: await portalSettings(sql),
       offers: Object.fromEntries(Object.entries(OFFERS).map(([k, f]) => [k, f(c, sig)])),
     });
@@ -897,6 +897,10 @@ export async function adminPortal(req, res, sql) {
     return json(res, 200, { meeting: shape(m, { admin: true }) });
   }
 
+  if (req.method === "POST" && act === "test_buyer") {
+    await sql`UPDATE clients SET test_buyer = ${!!b.on} WHERE id = ${c.id}`;
+    return json(res, 200, { ok: true, on: !!b.on });
+  }
   if (req.method === "POST" && act === "offer") {
     const subject = clean(b.subject, 160), text = clean(b.text, 3000);
     if (!text) return json(res, 400, { error: "Write the offer first." });

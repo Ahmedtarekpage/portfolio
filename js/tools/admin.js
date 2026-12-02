@@ -2249,6 +2249,7 @@
         ((ov.payments || []).length ? ov.payments.map(function (p) { return '<div class="aact__row"><span>' + esc(fmtDate(p.created_at)) + " · " + fmtH(p.hours) + " · " + Number(p.amount) + " " + esc(p.currency) + (Number(p.vat) ? ' <small class="muted">(' + esc(T("incl. VAT ", "شامل ضريبة ")) + Number(p.vat) + ")</small>" : "") + '</span><b class="' + (p.status === "completed" ? "ok" : "") + '">' + esc(p.status) + (p.status === "completed" ? ' <button type="button" class="btn btn--ghost btn--sm" data-ap-inv="' + p.id + '">🧾</button>' : "") + "</b></div>"; }).join("") : '<p class="muted">' + esc(T("No online payments yet.", "مفيش مدفوعات أونلاين لسه.")) + "</p>") +
         '<h3 class="aact__h">' + esc(T("Recent activity", "آخر نشاط")) + "</h3>" +
         (evs.length ? '<ul class="aact__tl">' + evs.map(function (e) { return "<li><span>" + esc(KIND[e.kind]) + "</span><small>" + esc(rel(e.at)) + "</small></li>"; }).join("") + "</ul>" : '<p class="muted">' + esc(T("Nothing yet.", "لسه مفيش.")) + "</p>") +
+        '<div class="aact__test"><label class="sx-chk"><input type="checkbox" data-ap-testbuyer' + (ov.profile.test_buyer ? " checked" : "") + " /> 🧪 " + esc(T("Test buyer — show a “Test buy (no money)” button on their page (Ziina test mode)", "مشتري تجريبي — يظهر زرار «شراء تجريبي (من غير فلوس)» في صفحته (Ziina وضع التجربة)")) + "</label></div>" +
         '<p class="muted aact__prof">' + (ov.profile.onboarded ? "✅ " + esc(T("Filled in their details", "كتب بياناته")) : "⏳ " + esc(T("Hasn't filled in their details yet", "لسه مكتبش بياناته"))) + "</p>";
     }
     function stat(n, label) { return '<div class="aact__stat"><b>' + n + "</b><small>" + esc(label) + "</small></div>"; }
@@ -2314,6 +2315,13 @@
         return api(P + "&do=recheck", { method: "POST", body: { client_id: cur.id } }).then(function (r) { toast(r.credited ? T(r.credited + " payment(s) added ✓", "اتضاف " + r.credited + " دفع ✓") : T("Nothing new from Ziina", "مفيش جديد من Ziina")); if (r.credited) openClient(cur.id); else fetchOverview(); })
           .catch(function (e) { toast(e.message, true); }).then(function () { busy(b, false); });
       }
+    });
+    card.addEventListener("change", function (ev) {
+      if (!ev.target.hasAttribute || !ev.target.hasAttribute("data-ap-testbuyer") || !cur) return;
+      var on = ev.target.checked;
+      api(P + "&do=test_buyer", { method: "POST", body: { client_id: cur.id, on: on } })
+        .then(function () { toast(on ? T("🧪 Test buy is on for " + cur.name, "🧪 الشراء التجريبي اشتغل لـ " + cur.name) : T("Test buy is off", "الشراء التجريبي اتقفل")); if (ov) ov.profile.test_buyer = on; })
+        .catch(function (e) { toast(e.message, true); ev.target.checked = !on; });
     });
     pop.addEventListener("submit", function (ev) {
       if (!ev.target.hasAttribute("data-ap-send")) return;
