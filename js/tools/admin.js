@@ -2332,7 +2332,17 @@
     pop.addEventListener("keydown", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-text") && ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); ev.target.form.requestSubmit(); } });
     pop.addEventListener("change", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-file")) { var f = ev.target.files[0]; ev.target.value = ""; if (f) send("", f); } });
 
-    /* ---------- inbox across clients, polled; a browser notification when something new comes in ---------- */
+    /* ---------- inbox across clients, polled; a browser notification when something new comes in ----------
+       owner, 2026-12-02: "the inbox for me must be at the side" — a tab on the edge of every admin page opens a side panel */
+    var ibTab = document.createElement("button"), ibSide = document.createElement("aside"), ibShade = document.createElement("div");
+    ibTab.type = "button"; ibTab.className = "ib-tab"; ibTab.hidden = true; ibTab.innerHTML = '<span>📥</span><b>' + esc(T("Inbox", "الوارد")) + '</b><i class="ib-tab__n" hidden></i>';
+    ibSide.className = "ib-side"; ibSide.setAttribute("aria-label", T("Inbox", "الوارد")); ibShade.className = "ib-shade";
+    document.body.appendChild(ibShade); document.body.appendChild(ibSide); document.body.appendChild(ibTab);
+    function sideOpen(on) { document.body.classList.toggle("ib-open", on); if (on) inbox(); }
+    ibTab.addEventListener("click", function () { sideOpen(!document.body.classList.contains("ib-open")); });
+    ibShade.addEventListener("click", function () { sideOpen(false); });
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && document.body.classList.contains("ib-open")) sideOpen(false); });
+    inboxEl.hidden = true; inboxEl = ibSide;
     function inbox() {
       return api(P + "&inbox=1").then(function (d) {
         var items = (d.inbox || []).filter(function (x) { return x.unread || x.pending; });
@@ -2343,20 +2353,25 @@
         lastUnread = total;
         if (cur && !popOpen) { var mine = (d.inbox || []).filter(function (x) { return x.id === cur.id; })[0]; fabCount(mine ? mine.unread : 0); }
         document.title = (total ? "(" + total + ") " : "") + document.title.replace(/^\(\d+\) /, "");
-        inboxEl.hidden = !items.length && !(d.inbox || []).length;
-        inboxEl.innerHTML = '<div class="card__head"><h2>📥 ' + esc(T("Inbox", "الوارد")) + (total ? ' <span class="count">' + total + "</span>" : "") + "</h2>" +
-          ("PushManager" in window && !pushed ? '<button type="button" class="btn btn--ghost btn--sm" data-ib-notif>🔔 ' + esc(T("Notify me on this device", "نبّهني على الجهاز ده")) + "</button>" : "") + "</div>" +
-          ((d.inbox || []).slice(0, 8).map(function (x) {
+        ibTab.hidden = false;
+        var tn = ibTab.querySelector(".ib-tab__n"); tn.hidden = !total; tn.textContent = total > 99 ? "99+" : total;
+        ibTab.classList.toggle("has-new", !!total);
+        inboxEl.innerHTML = '<div class="ib-side__head"><h2>📥 ' + esc(T("Inbox", "الوارد")) + (total ? ' <span class="count">' + total + "</span>" : "") + '</h2><button type="button" class="ib-side__x" data-ib-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
+          ("PushManager" in window && !pushed ? '<button type="button" class="btn btn--ghost btn--sm ib-side__notif" data-ib-notif>🔔 ' + esc(T("Notify me on this device", "نبّهني على الجهاز ده")) + "</button>" : "") +
+          '<div class="ib-side__list">' +
+          ((d.inbox || []).slice(0, 40).map(function (x) {
             var l = x.last || {};
             return '<button type="button" class="ib-row' + (x.unread || x.pending ? " is-new" : "") + '" data-ib="' + x.id + '"><span class="ib-av">' + esc((x.name || "?").charAt(0)) + '</span><span class="ib-t"><b>' + esc(x.name) + "</b><small>" + esc((l.sender === "admin" ? T("You: ", "إنت: ") : "") + (l.body || (l.file_name ? "📎 " + l.file_name : "")).slice(0, 90)) + "</small></span>" +
               (x.pending ? '<span class="ib-chip">📅 ' + x.pending + "</span>" : "") + (x.unread ? '<span class="ib-badge">' + x.unread + "</span>" : "") + "</button>";
-          }).join("") || '<p class="muted">' + esc(T("Nothing new.", "مفيش جديد.")) + "</p>");
+          }).join("") || '<p class="muted ib-side__empty">' + esc(T("No conversations yet. When a client writes or asks for a lesson, it shows here.", "مفيش محادثات لسه. لما عميل يكتب أو يطلب درس، هيظهر هنا.")) + "</p>") + "</div>";
       }).catch(function () {});
     }
     inboxEl.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-ib-x]")) return sideOpen(false);
       if (ev.target.closest("[data-ib-notif]")) return pushOn().then(function () { toast("🔔 " + T("Notifications on — even with the admin closed.", "التنبيهات اشتغلت — حتى والأدمن مقفول.")); inbox(); }).catch(function (e) { toast(e.message, true); });
       var b = ev.target.closest("[data-ib]"); if (!b) return;
       var id = Number(b.getAttribute("data-ib")), hasReq = b.querySelector(".ib-chip");
+      sideOpen(false);
       view = "req"; openClient(id).then(function () { if (hasReq) card.scrollIntoView({ behavior: "smooth", block: "start" }); openPop(); });
     });
     setInterval(function () { if (!document.hidden && state.loaded) inbox(); }, 25000);
