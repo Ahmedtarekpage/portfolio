@@ -789,6 +789,24 @@ export async function adminPortal(req, res, sql) {
     return json(res, 200, { inbox: list, unread: rows.reduce((s, r) => s + r.unread, 0), pending: rows.reduce((s, r) => s + r.pending, 0) });
   }
 
+  // every open request across clients, ready to act on from the clients home (owner, 2026-12-02)
+  if (req.method === "GET" && q.requests) {
+    const rows = await sql`SELECT r.*, c.name AS client_name, c.photo AS client_photo, c.gender AS client_gender, c.timezone AS client_tz,
+        m.starts_at AS current_starts_at, m.duration_min AS current_duration
+      FROM portal_requests r JOIN clients c ON c.id = r.client_id LEFT JOIN meetings m ON m.id = r.meeting_id
+      WHERE r.status = 'pending' ORDER BY r.created_at`;
+    const out = [];
+    for (const r of rows) {
+      const x = reqShape(r);
+      const cl = await clashesFor(sql, r.slots, r.duration_min, r.meeting_id ? [r.meeting_id] : []);
+      x.slots = r.slots.map((s2, i) => ({ ...s2, clashes: cl[i], past: new Date(s2.starts_at).getTime() < Date.now() }));
+      x.client = { id: r.client_id, name: r.client_name, photo: r.client_photo, gender: r.client_gender };
+      x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), duration_min: r.current_duration } : null;
+      out.push(x);
+    }
+    return json(res, 200, { requests: out });
+  }
+
   if (req.method === "GET" && q.packs) {
     const packs = await sql`SELECT * FROM portal_packs ORDER BY position, hours`;
     const promos = await sql`SELECT p.*, c.name AS client_name FROM portal_promos p LEFT JOIN clients c ON c.id = p.client_id ORDER BY p.active DESC, p.created_at DESC`;
@@ -902,11 +920,13 @@ export async function adminPortal(req, res, sql) {
 
   // the client page's side panel: requests, payments, activity and signals
   if (req.method === "GET" && act === "overview") {
-    const reqs = await sql`SELECT * FROM portal_requests WHERE client_id = ${c.id} ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 30`;
+    const reqs = await sql`SELECT r.*, m.starts_at AS current_starts_at FROM portal_requests r LEFT JOIN meetings m ON m.id = r.meeting_id
+      WHERE r.client_id = ${c.id} ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 30`;
     // each open request's times, checked against your diary
     const out = [];
     for (const r of reqs) {
       const x = reqShape(r);
+      x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString() } : null;
       if (r.status === "pending") {
         const cl = await clashesFor(sql, r.slots, r.duration_min, r.meeting_id ? [r.meeting_id] : []);
         x.slots = r.slots.map((s, i) => ({ ...s, clashes: cl[i], past: new Date(s.starts_at).getTime() < Date.now() }));
