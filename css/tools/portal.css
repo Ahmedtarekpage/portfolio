@@ -481,3 +481,5 @@ img.pt-brand__mark { background: none !important; } /* the old black square behi
 .dc-when span { font-size: .84rem; color: var(--ink-2); font-weight: 600; }
 .dc-note { margin: 12px auto 0; max-width: 420px; padding: 10px 14px; border-radius: 12px; background: var(--wash); font-size: .9rem; animation: rp-in .45s .45s ease both; }
 .dc .pt-modal__acts { animation: rp-in .45s .5s ease both; }
+.pt-modal__acts--done { justify-content: center; }
+.pt-modal__acts--done .pt-btn { min-width: 160px; }

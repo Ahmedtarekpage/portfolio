@@ -50,7 +50,7 @@
   /* 🎬 Ahmed's welcome video (owner, 2026-12-02): plays muted by itself (browsers allow nothing louder), 🔊 for sound */
   function welcomeVideo(loop, cls) {
     // owner, 2026-12-02: the intro where Ahmed talks about himself
-    return '<div class="wv' + (cls ? " " + cls : "") + '"><video src="/assets/ahmed-intro.mp4" poster="/assets/ahmed-intro.jpg" autoplay muted playsinline preload="auto"' + (loop ? " loop" : "") + "></video>" +
+    return '<div class="wv' + (cls ? " " + cls : "") + '"><video data-voice src="/assets/ahmed-intro.mp4" poster="/assets/ahmed-intro.jpg" autoplay muted playsinline preload="auto"' + (loop ? " loop" : "") + "></video>" +
       '<button type="button" class="wv__sound" data-vsound>🔊 ' + t("Tap for sound", "دوس للصوت") + "</button></div>";
   }
   /* 🎞 a scene: a silent clip of Ahmed + text that animates in beside him (owner, 2026-12-02: "text motion graphics,
@@ -58,7 +58,7 @@
   var CLIP_SIDE = { wave: "r", ipad: "l", thumbs: "r", think: "l", how: "l", done: "r" };
   var VOICED = { how: 1, done: 1 }; // the clips made with Ahmed's voice: 🔊 plays it
   function scene(clip, lines, cls) {
-    return '<div class="sc sc--' + CLIP_SIDE[clip] + (cls ? " " + cls : "") + '"><video src="/assets/ahmed-' + clip + '.mp4" poster="/assets/ahmed-' + clip + '.jpg" autoplay muted loop playsinline preload="auto"></video>' +
+    return '<div class="sc sc--' + CLIP_SIDE[clip] + (cls ? " " + cls : "") + '"><video' + (VOICED[clip] ? " data-voice" : "") + ' src="/assets/ahmed-' + clip + '.mp4" poster="/assets/ahmed-' + clip + '.jpg" autoplay muted loop playsinline preload="auto"></video>' +
       (VOICED[clip] ? '<button type="button" class="wv__sound" data-vsound>🔊 ' + t("Tap for sound", "دوس للصوت") + "</button>" : "") +
       '<div class="sc__txt">' + lines.map(function (l, i) { return '<span class="sc__l ' + (l[1] || "") + '" style="animation-delay:' + (0.2 + i * 0.5).toFixed(2) + 's">' + l[0] + "</span>"; }).join("") + "</div></div>";
   }
@@ -66,17 +66,44 @@
     var f = [t("👋 Hi, I'm Ahmed", "👋 أهلاً، أنا أحمد"), t("💻 Python · AI · Robotics", "💻 بايثون · ذكاء اصطناعي · روبوتات"), t("⏱ 10 years teaching", "⏱ 10 سنين تدريس"), t("🎓 1,000+ hours 1-to-1", "🎓 +1000 ساعة فردي"), t("🌍 3,000+ students", "🌍 +3000 طالب"), t("🥇 RoboCup Egypt · Japan", "🥇 RoboCup مصر · اليابان")];
     return '<div class="facts"><div class="facts__run">' + f.concat(f).map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</div></div>";
   }
+  /* 🔊 sound by itself (owner, 2026-12-02: "the client shouldn't press unmute every time"): browsers only allow sound
+     after the person has touched the page once. From then on Ahmed's voice plays by itself in every popup, once,
+     then the clip keeps looping quietly. 🔇 turns it off for good (remembered). */
+  var touched = false;
+  ["pointerdown", "keydown", "touchstart"].forEach(function (ev) { document.addEventListener(ev, function () { touched = true; }, { capture: true, passive: true }); });
+  function soundOff() { try { return localStorage.getItem("pt-sound") === "off"; } catch (e) { return false; } }
+  function setSound(on) { try { localStorage.setItem("pt-sound", on ? "on" : "off"); } catch (e) {} }
+  function setLabel(b, v) { if (b) b.textContent = v.muted ? "🔊 " + t("Tap for sound", "دوس للصوت") : "🔇 " + t("Mute", "اكتم"); }
+  function voiceOnce(v) {
+    var keepLoop = v.loop;
+    v.muted = false; v.loop = false; v.currentTime = 0;
+    var b = v.parentNode.querySelector("[data-vsound]");
+    return v.play().then(function () {
+      setLabel(b, v);
+      v.onended = function () { v.muted = true; v.loop = keepLoop; setLabel(b, v); if (keepLoop) v.play().catch(function () {}); };
+    }).catch(function () { v.muted = true; v.loop = keepLoop; v.play().catch(function () {}); setLabel(b, v); });
+  }
+  function autoVoice(root) {
+    if (!touched || soundOff()) return;
+    var v = (root || document).querySelector("video[data-voice]"); if (v) voiceOnce(v);
+  }
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-vsound]"); if (!b) return;
     var v = b.parentNode.querySelector("video"); if (!v) return;
-    v.muted = !v.muted; if (!v.muted) { v.currentTime = 0; v.loop = false; v.play().catch(function () {}); track("video_sound"); }
-    b.textContent = v.muted ? "🔊 " + t("Tap for sound", "دوس للصوت") : "🔇 " + t("Mute", "اكتم");
+    if (v.muted) { setSound(true); voiceOnce(v); track("video_sound"); }
+    else { v.muted = true; setLabel(b, v); setSound(false); track("video_mute"); }
   });
 
   /* ---------------- modal ---------------- */
   var onClose = null;
-  function modal(html, close) { $("#modalBox").innerHTML = html; $("#modal").hidden = false; document.body.classList.add("pt-lock"); onClose = close || null; var f = $("#modalBox input:not([type=checkbox]), #modalBox textarea, #modalBox select"); if (f && window.innerWidth > 700) setTimeout(function () { f.focus(); }, 60); }
-  function shut() { $("#modal").hidden = true; document.body.classList.remove("pt-lock"); if (onClose) { var f = onClose; onClose = null; f(); } }
+  function modal(html, close) {
+    if (/<video/.test(html) && !/data-close>[^<]*(Done|تمام|Close|قفل)/.test(html) && !/data-bz=|data-bk-send|data-ob=|payGo|cnGo/.test(html)) {
+      html += '<div class="pt-modal__acts pt-modal__acts--done"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Done ✓", "تمام ✓") + "</button></div>";
+    }
+    if (/<video/.test(html) && !/class="pt-x"/.test(html) && !/data-ob=/.test(html)) html = X + html;
+    $("#modalBox").innerHTML = html; $("#modal").hidden = false; document.body.classList.add("pt-lock"); onClose = close || null; autoVoice($("#modalBox")); var f = $("#modalBox input:not([type=checkbox]), #modalBox textarea, #modalBox select"); if (f && window.innerWidth > 700) setTimeout(function () { f.focus(); }, 60); }
+  function stopVideos(root) { $$("video", root || document).forEach(function (v) { v.onended = null; v.pause(); v.muted = true; v.autoplay = false; }); }
+  function shut() { stopVideos($("#modalBox")); $$("#modalBox video").forEach(function (v) { v.src = ""; v.load(); }); $("#modalBox").innerHTML = ""; $("#modal").hidden = true; document.body.classList.remove("pt-lock"); if (onClose) { var f = onClose; onClose = null; f(); } }
   $("#modal").addEventListener("click", function (e) { if ((e.target.id === "modal" && !$("#modal").classList.contains("is-locked")) || e.target.closest("[data-close]")) shut(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("#modal").hidden && !$("#modal").classList.contains("is-locked")) shut(); });
   function steps(i, n) { var s = ""; for (var k = 0; k < n; k++) s += '<i class="' + (k < i ? "done" : k === i ? "on" : "") + '"></i>'; return '<div class="pt-steps">' + s + "</div>"; }
@@ -127,7 +154,7 @@
     } else {
       modal(scene("think", [[t("Not this time", "مش المرة دي"), "sc__big"], [t("those times don't work", "الأوقات دي مش مناسبة"), "sc__hl sc__hl--red"], [t("pick others →", "اختار غيرها ←")]], "sc--banner") +
         '<div class="pt-center dc"><h2>' + t("Ahmed can't make those times", "أحمد مش هيقدر في الأوقات دي") + '</h2><p class="pt-muted">' + t("Pick a few other times and he'll confirm one.", "اختار أوقات تانية وهو هيأكّد واحد.") + "</p>" + note +
-        '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("OK", "تمام") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Pick other times", "اختار أوقات تانية") + "</button></div></div>", checkDecisions);
+        '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Done ✓", "تمام ✓") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Pick other times", "اختار أوقات تانية") + "</button></div></div>", checkDecisions);
     }
   }
   // the page checks quietly for news every 40 seconds while it's open
@@ -137,7 +164,7 @@
   function go(x, quiet) {
     if (!document.querySelector('[data-panel="' + x + '"]')) x = "home";
     tab = x;
-    $$(".pt-tab").forEach(function (p) { p.hidden = p.getAttribute("data-panel") !== x; });
+    $$(".pt-tab").forEach(function (p) { if (p.getAttribute("data-panel") !== x) stopVideos(p); p.hidden = p.getAttribute("data-panel") !== x; });
     $$("[data-tab]").forEach(function (a) { a.classList.toggle("is-on", a.getAttribute("data-tab") === x); });
     if (!quiet) { track("tab:" + x); if (x === "buy") track("pack_view"); }
     closeChatPop(true);
@@ -545,8 +572,8 @@
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#meetAhmed")) return;
     track("intro_open");
-    modal(X + welcomeVideo(false, "wv--ob") + factsStrip() + "<h2>" + t("Hi, I'm Ahmed 👋", "أهلاً، أنا أحمد 👋") + '</h2><p class="pt-muted">' + t("Computer science teacher — Python, AI and robotics. Book a time that suits you and let's start.", "مدرّس علوم كمبيوتر — بايثون وذكاء اصطناعي وروبوتات. احجز وقت يناسبك ويلا نبدأ.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div>");
-    var v = $("#modalBox video"); if (v) { v.muted = false; v.play().catch(function () { v.muted = true; v.play().catch(function () {}); }); var sb = $("#modalBox [data-vsound]"); if (sb && !v.muted) sb.textContent = "🔇 " + t("Mute", "اكتم"); }
+    modal(X + welcomeVideo(false, "wv--ob") + factsStrip() + "<h2>" + t("Hi, I'm Ahmed 👋", "أهلاً، أنا أحمد 👋") + '</h2><p class="pt-muted">' + t("Computer science teacher — Python, AI and robotics. Book a time that suits you and let's start.", "مدرّس علوم كمبيوتر — بايثون وذكاء اصطناعي وروبوتات. احجز وقت يناسبك ويلا نبدأ.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Done ✓", "تمام ✓") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div>");
+    var v = $("#modalBox video"); if (v && v.muted && !soundOff()) voiceOnce(v); // a direct tap: with sound
   });
   $("#meBtn").addEventListener("click", function () {
     var p = D.profile;
@@ -763,13 +790,12 @@
         var g = this; g.disabled = true; g.textContent = test ? t("Confirming…", "بيأكّد…") : q.total > 0 ? t("Opening Ziina…", "بيفتح Ziina…") : t("Adding…", "بيضيف…");
         api("pay", { pack_id: p.id, code: promo ? promo.code : "", agree: true, test: test }).then(function (r) {
           sessionStorage.removeItem("pt-code");
-          if (r.test || r.free) autoInvoice(r.payment_id);
           if (r.test) {
             modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("test · no money", "تجربة · من غير فلوس")]]) + '<div class="pt-center"><h2>' + t("Test payment confirmed", "الدفع التجريبي اتأكد") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " added · " + money(r.total, r.currency) + " (no money moved). This is exactly what a client sees after paying.", "اتضافت " + hrs(r.hours) + " · " + money(r.total, r.currency) + " (من غير فلوس). ده بالظبط اللي العميل بيشوفه بعد ما يدفع.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See the invoice", "شوف الفاتورة") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
             return load();
           }
           if (r.free) {
-            modal('<div class="pt-center"><div class="pt-big pt-pop">🎁</div><h2>' + t(fmtH(r.hours) + " added!", "اتضافلك " + hrs(r.hours) + "!") + '</h2><p class="pt-muted">' + t("Your code covered it all. Time to book!", "الكود غطّى كل حاجة. يلا احجز!") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+            modal(scene("done", [[t(fmtH(r.hours) + " added! 🎁", "اتضافلك " + hrs(r.hours) + "! 🎁"), "sc__big sc__pop"], [t("your code covered it", "الكود غطّى كل حاجة"), "sc__hl"]]) + '<div class="pt-center"><h2>' + t(fmtH(r.hours) + " added!", "اتضافلك " + hrs(r.hours) + "!") + '</h2><p class="pt-muted">' + t("Your code covered it all. Time to book!", "الكود غطّى كل حاجة. يلا احجز!") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Done ✓", "تمام ✓") + '</button>' + (r.payment_id ? '<button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See invoice", "شوف الفاتورة") + "</button>" : "") + '<button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
             return load();
           }
           location.href = r.url;
@@ -797,8 +823,8 @@
     (function check() {
       api("paid", { intent: id }).then(function (r) {
         if (r.status === "completed") {
-          track("paid_back"); autoInvoice(r.payment_id);
-          modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("time to book", "يلا احجز")]]) + '<div class="pt-center"><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+          track("paid_back");
+          modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("time to book", "يلا احجز")]]) + '<div class="pt-center"><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Done ✓", "تمام ✓") + '</button>' + (r.payment_id ? '<button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See invoice", "شوف الفاتورة") + "</button>" : "") + '<button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
           load();
         } else if (++tries < 8) setTimeout(check, 2500);
         else modal('<div class="pt-center"><div class="pt-big">⏳</div><h2>' + t("Still processing", "لسه بيتعالج") + '</h2><p class="pt-muted">' + t("Ziina hasn't confirmed it yet. Your hours will appear as soon as it does — no need to pay again.", "Ziina لسه مأكّدش. ساعاتك هتظهر أول ما يأكّد — متدفعش تاني.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("OK", "تمام") + "</button></div></div>");
@@ -844,7 +870,11 @@
 
   /* ---------------- go ---------------- */
   setInterval(function () { if (D && !document.hidden && tab === "home") renderNext(); }, 60000);
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && D) load(); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { $$("video").forEach(function (v) { v.pause(); v.muted = true; }); return; }
+    $$(".pt-tab:not([hidden]) video[loop]").forEach(function (v) { v.play().catch(function () {}); });
+    if (D) load();
+  });
   load(true).then(function () { go((location.hash || "#home").slice(1), true); }).catch(function (e) {
     $("#view-loading").hidden = true; $("#errorMsg").textContent = e.message || t("This link is not valid anymore.", "اللينك ده مبقاش شغال."); $("#view-error").hidden = false;
   });
