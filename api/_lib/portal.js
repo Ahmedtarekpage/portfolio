@@ -619,6 +619,11 @@ export async function clientPortal(req, res, sql, client) {
       await mailAdmin(sql, `❌ ${client.name} said no to the time you offered`, "Open the chat to find another time.", client.id);
       return json(res, 200, { ok: true });
     }
+    if (r.counter.duration_min && Number(r.counter.duration_min) !== r.duration_min) {
+      r.duration_min = Number(r.counter.duration_min);
+      await sql`UPDATE portal_requests SET duration_min = ${r.duration_min} WHERE id = ${r.id}`;
+      if (r.kind === "reschedule" && r.meeting_id) await sql`UPDATE meetings SET duration_min = ${r.duration_min} WHERE id = ${r.meeting_id} AND client_id = ${client.id}`;
+    }
     let m;
     if (r.repeat) { const ss = await settleSeries(sql, r, [r.counter.starts_at]); if (ss.error) return json(res, 400, { error: ss.error }); m = ss.rows[0]; }
     else m = await settle(sql, r, r.counter.starts_at);
@@ -970,11 +975,14 @@ export async function adminPortal(req, res, sql) {
     if (b.action === "counter") {
       const d = b.counter && b.counter.starts_at ? new Date(b.counter.starts_at) : zonedToUtc(String(b.counter && b.counter.local || ""), isZone(b.counter && b.counter.tz) ? b.counter.tz : r.tz);
       if (!d || isNaN(d) || d < new Date()) return json(res, 400, { error: "Pick a time that is still ahead." });
-      const [cl] = await clashesFor(sql, [{ starts_at: d.toISOString() }], r.duration_min, r.meeting_id ? [r.meeting_id] : []);
+      // owner, 2026-12-02: the offer can change the length too
+      const dur = b.counter && Number(b.counter.duration_min) >= 15 && Number(b.counter.duration_min) <= 240 ? Math.round(Number(b.counter.duration_min)) : r.duration_min;
+      const [cl] = await clashesFor(sql, [{ starts_at: d.toISOString() }], dur, r.meeting_id ? [r.meeting_id] : []);
       if (cl.length && !b.allow_overlap) return json(res, 409, { error: "That time overlaps your schedule.", overlap: true, clashes: cl });
-      await sql`UPDATE portal_requests SET status = 'countered', counter = ${JSON.stringify({ starts_at: d.toISOString() })}::jsonb, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
-      await addMessage(sql, c.id, "admin", `🕐 How about ${whenIn(d.toISOString(), r.tz)} (your time)?${note ? "\n" + note : ""}\nAccept or decline it from your page.`, null, "system");
-      await mailClient(c, "A new time for your lesson", "How about this time?", `${whenIn(d.toISOString(), r.tz)} (your time).${note ? "\n\n" + note : ""}\n\nAccept or decline it from your page.`);
+      await sql`UPDATE portal_requests SET status = 'countered', counter = ${JSON.stringify({ starts_at: d.toISOString(), duration_min: dur })}::jsonb, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
+      const lenTxt = dur !== r.duration_min ? ` · ${dur} min (instead of ${r.duration_min})` : ` · ${dur} min`;
+      await addMessage(sql, c.id, "admin", `🕐 How about ${whenIn(d.toISOString(), r.tz)} (your time)${lenTxt}?${note ? "\n" + note : ""}\nAccept or decline it from your page.`, null, "system");
+      await mailClient(c, "A new time for your lesson", "How about this time?", `${whenIn(d.toISOString(), r.tz)} (your time)${lenTxt}.${note ? "\n\n" + note : ""}\n\nAccept or decline it from your page.`);
       return json(res, 200, { ok: true });
     }
     // approve one of their times — or, for a repeating request, all of them

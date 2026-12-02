@@ -2406,7 +2406,9 @@
     var odlg = document.createElement("dialog"); odlg.className = "dialog offerdlg"; document.body.appendChild(odlg);
     function offerTime(r, cid) {
       var mine = myZone(), now = new Date();
-      var st = { step: "day", m: new Date(now.getFullYear(), now.getMonth(), 1), date: "", time: "", zone: "mine", busy: {}, loading: false, note: "" };
+      var st = { step: "day", m: new Date(now.getFullYear(), now.getMonth(), 1), date: "", time: "", zone: "mine", busy: {}, loading: false, note: "", dur: r.duration_min };
+      var DURS = [30, 45, 60, 90, 120]; if (DURS.indexOf(r.duration_min) < 0) DURS.push(r.duration_min); DURS.sort(function (a, b) { return a - b; });
+      var durTxt = function (n) { return n < 60 ? n + T(" min", " د") : (n % 60 ? (n / 60).toFixed(1) : n / 60) + T("h", " س"); };
       var z = function () { return st.zone === "mine" ? mine : r.tz; };
       var ymd = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
       var asked = {}; r.slots.forEach(function (x) { asked[Meet.localFields(new Date(x.starts_at), mine).date] = true; });
@@ -2414,7 +2416,7 @@
       function loadBusy() {
         st.loading = true; st.busy = {}; draw();
         var list = slotsOf(st.date).map(function (hm) { var d = Meet.zonedToUtc(st.date + "T" + hm, z()); return d ? d.toISOString() : null; });
-        api(P + "&do=clashcheck", { method: "POST", body: { starts: list.filter(Boolean), duration_min: r.duration_min, skip_meeting: r.meeting_id } }).then(function (d) {
+        api(P + "&do=clashcheck", { method: "POST", body: { starts: list.filter(Boolean), duration_min: st.dur, skip_meeting: r.meeting_id } }).then(function (d) {
           var k = 0; list.forEach(function (iso, i) { if (iso) { st.busy[i] = (d.clashes || [])[k] || []; k++; } });
           st.loading = false; draw();
         }).catch(function () { st.loading = false; draw(); });
@@ -2439,6 +2441,7 @@
           h = head("🕐 " + esc(T("Pick a time", "اختار الوقت")), 2) +
             '<div class="od__bar"><button type="button" class="pt-link od__back" data-od="toDay">‹ ' + esc(new Date(st.date + "T12:00:00").toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "long", day: "numeric", month: "short" })) + "</button>" +
             '<span class="od__zone"><button type="button" class="' + (st.zone === "mine" ? "is-on" : "") + '" data-od-zone="mine">🏠 ' + esc(T("My time", "توقيتي")) + '</button><button type="button" class="' + (st.zone === "theirs" ? "is-on" : "") + '" data-od-zone="theirs">🧑 ' + esc(T("Their time", "توقيته")) + "</button></span></div>" +
+            '<div class="od__dur"><span>' + esc(T("Length", "المدة")) + "</span>" + DURS.map(function (n) { return '<button type="button" class="' + (st.dur === n ? "is-on" : "") + '" data-od-dur="' + n + '">' + esc(durTxt(n)) + (n === r.duration_min ? ' <small>' + esc(T("asked", "طلبه")) + "</small>" : "") + "</button>"; }).join("") + "</div>" +
             (st.loading ? '<p class="muted">⏳ ' + esc(T("Checking your schedule…", "بشيّك على جدولك…")) + "</p>" : "") +
             '<div class="od__times">' + list.map(function (hm, i) {
               var at = Meet.zonedToUtc(st.date + "T" + hm, z()); if (!at) return "";
@@ -2451,7 +2454,7 @@
           h = head("👀 " + esc(T("Check and send", "راجع وابعت")), 3) +
             '<div class="od__pv"><div><span>🏠 ' + esc(T("You", "إنت")) + "</span><b>" + esc(when(at2.toISOString(), mine)) + "</b><small>" + esc(Meet.zoneLabel(mine)) + "</small></div>" +
             "<div><span>🧑 " + esc((r.client && r.client.name) || (cur && cur.name) || T("Them", "هو")) + "</span><b>" + esc(when(at2.toISOString(), r.tz)) + "</b><small>" + esc(Meet.zoneLabel(r.tz)) + "</small></div>" +
-            "<div><span>⏳ " + esc(T("Length", "المدة")) + "</span><b>" + r.duration_min + T(" min", " دقيقة") + "</b>" + (r.repeat ? "<small>🔁 " + esc(T("repeats as they asked", "بيتكرر زي ما طلب")) + "</small>" : "") + "</div></div>" +
+            "<div><span>⏳ " + esc(T("Length", "المدة")) + "</span><b>" + esc(durTxt(st.dur)) + "</b>" + (st.dur !== r.duration_min ? "<small>" + esc(T("they asked for ", "طلب ") + durTxt(r.duration_min)) + "</small>" : "") + (r.repeat ? "<small>🔁 " + esc(T("repeats as they asked", "بيتكرر زي ما طلب")) + "</small>" : "") + "</div></div>" +
             (cl.length ? '<p class="od__warn">⚠️ ' + esc(T("Overlaps: ", "متداخل مع: ")) + esc(cl.map(function (c) { return c.title + " " + c.from + "–" + c.to; }).join(", ")) + "</p>" : '<p class="od__ok">✓ ' + esc(T("You're free then", "إنت فاضي الوقت ده")) + "</p>") +
             '<textarea class="od__note" rows="2" placeholder="' + esc(T("A note for them (optional)", "ملاحظة ليه (اختياري)")) + '">' + esc(st.note) + "</textarea>" +
             '<div class="dialog__actions"><button type="button" class="btn btn--ghost" data-od="toTime">← ' + esc(T("Back", "رجوع")) + '</button><button type="button" class="btn btn--primary" data-od="send">' + esc(cl.length ? T("Send anyway", "ابعت برضه") : T("Send this time ✓", "ابعت الوقت ده ✓")) + "</button></div>";
@@ -2464,6 +2467,7 @@
         var b = ev.target.closest("button"); if (!b) return; var v;
         if ((v = b.getAttribute("data-od-day"))) { st.date = v; st.time = ""; st.step = "time"; return loadBusy(); }
         if ((v = b.getAttribute("data-od-zone"))) { st.zone = v; st.time = ""; return loadBusy(); }
+        if ((v = b.getAttribute("data-od-dur"))) { st.dur = Number(v); st.time = ""; return loadBusy(); }
         if ((v = b.getAttribute("data-od-time"))) { st.time = v; st.step = "preview"; return draw(); }
         v = b.getAttribute("data-od");
         if (v === "x") return odlg.close();
@@ -2473,7 +2477,7 @@
         if (v === "toTime") { st.step = "time"; return draw(); }
         if (v === "send") {
           var at3 = Meet.zonedToUtc(st.date + "T" + st.time, z()), i3 = slotsOf(st.date).indexOf(st.time), busy3 = (st.busy[i3] || []).length > 0;
-          decideFor(cid, { request_id: r.id, action: "counter", counter: { starts_at: at3.toISOString() }, note: st.note, allow_overlap: busy3 }, b).then(function () { if (odlg.open) odlg.close(); });
+          decideFor(cid, { request_id: r.id, action: "counter", counter: { starts_at: at3.toISOString(), duration_min: st.dur }, note: st.note, allow_overlap: busy3 }, b).then(function () { if (odlg.open) odlg.close(); });
         }
       };
       draw(); odlg.showModal();

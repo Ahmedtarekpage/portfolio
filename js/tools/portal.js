@@ -145,7 +145,8 @@
   function renderAlerts() {
     var out = [], tt = D.totals;
     (D.requests || []).filter(function (r) { return r.status === "countered"; }).forEach(function (r) {
-      out.push('<div class="pt-alert pt-alert--offer"><b>🕐 ' + t("Ahmed offered a new time", "أحمد اقترح وقت تاني") + "</b><span>" + esc(when(r.counter.starts_at)) + (r.answer ? " — " + esc(r.answer) : "") +
+      var cd = r.counter.duration_min && r.counter.duration_min !== r.duration_min ? " · " + lenLabel(r.counter.duration_min) + t(" (you asked " + lenLabel(r.duration_min) + ")", " (طلبت " + lenLabel(r.duration_min) + ")") : "";
+      out.push('<div class="pt-alert pt-alert--offer"><b>🕐 ' + t("Ahmed offered a new time", "أحمد اقترح وقت تاني") + "</b><span>" + esc(when(r.counter.starts_at)) + esc(cd) + (r.answer ? " — " + esc(r.answer) : "") +
         '</span><div class="pt-alert__acts"><button type="button" class="pt-btn pt-btn--main pt-btn--sm" data-ans="' + r.id + '" data-yes="1">✅ ' + t("Accept", "موافق") + '</button><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-ans="' + r.id + '">' + t("Decline", "لا مش مناسب") + "</button></div></div>");
     });
     if (tt.nextExpiry && tt.nextExpiry.hours > 0 && daysTo(tt.nextExpiry.date) <= 14) {
@@ -180,7 +181,8 @@
   function renderNext() {
     var up = upcoming(), el = $("#nextCard");
     if (!up.length) {
-      el.innerHTML = '<div class="pt-empty">' + scene("wave", [[t("Hi! 👋", "أهلاً! 👋"), "sc__big"], [t("Book your first lesson", "احجز أول درس"), "sc__hl"], [t("at times that suit you", "في الأوقات اللي تناسبك")]], "sc--home") + '<h3>' + t("No lesson booked", "مفيش درس محجوز") + '</h3><p class="pt-muted">' + t("Tell Ahmed when you are free — he confirms one of your times.", "قول لأحمد إمتى إنت فاضي — وهو يأكّد وقت منهم.") + '</p><button type="button" class="pt-btn pt-btn--main" data-book>' + t("Book a lesson", "احجز درس") + "</button></div>";
+      // owner, 2026-12-02: nothing booked → Ahmed's intro (Meet Ahmed), with sound on a tap
+      el.innerHTML = '<div class="pt-empty">' + welcomeVideo(true, "wv--home") + '<h3>' + t("No lesson booked", "مفيش درس محجوز") + '</h3><p class="pt-muted">' + t("Tell Ahmed when you are free — he confirms one of your times.", "قول لأحمد إمتى إنت فاضي — وهو يأكّد وقت منهم.") + '</p><button type="button" class="pt-btn pt-btn--main" data-book>' + t("Book a lesson", "احجز درس") + "</button></div>";
       return;
     }
     el.innerHTML = '<div class="pt-card__head"><h3>' + t("Next lesson", "الدرس الجاي") + "</h3>" + (up.length > 1 ? '<a href="#lessons" data-tab="lessons">' + t("All " + up.length + " →", "الكل (" + up.length + ") ←") + "</a>" : "") + "</div>" + card(up[0], true) +

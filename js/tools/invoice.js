@@ -11,7 +11,7 @@ window.Invoice = (function () {
     var T = function (en, a) { return ar ? a : en; };
     var tax = inv.vat > 0;
     return '<div class="inv" dir="' + (ar ? "rtl" : "ltr") + '">' +
-      '<div class="inv__top"><div class="inv__brand"><img class="inv__mark" src="https://ahmedtarek.tech/assets/ahmed-icon-192.png" alt="" /><div><b>' + esc(inv.seller.name) + "</b><small>" + esc(inv.seller.address) + "<br>" + esc(inv.seller.web) + (inv.seller.trn ? "<br>TRN " + esc(inv.seller.trn) : "") + "</small></div></div>" +
+      '<div class="inv__top"><div class="inv__brand"><img class="inv__mark" src="https://ahmedtarek.tech/assets/ahmed-logo-192.png" alt="" /><div><b>' + esc(inv.seller.name) + "</b><small>" + esc(inv.seller.address) + "<br>" + esc(inv.seller.web) + (inv.seller.trn ? "<br>TRN " + esc(inv.seller.trn) : "") + "</small></div></div>" +
       '<div class="inv__title"><h2>' + (tax && inv.seller.trn ? T("Tax invoice", "فاتورة ضريبية") : T("Invoice", "فاتورة")) + "</h2><small>#" + esc(inv.no) + "</small>" +
       '<span class="inv__paid">' + (inv.status === "completed" ? "✓ " + T("PAID", "مدفوعة") : esc(inv.status)) + "</span>" + (inv.test ? '<span class="inv__test">🧪 ' + T("TEST — no money moved", "تجربة — مفيش فلوس اتحركت") + "</span>" : "") + "</div></div>" +
       '<div class="inv__meta"><div><span>' + T("Billed to", "إلى") + "</span><b>" + esc(inv.buyer.name) + "</b><small>" + esc([inv.buyer.email, inv.buyer.phone].filter(Boolean).join(" · ")) + "</small></div>" +

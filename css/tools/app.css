@@ -1217,3 +1217,8 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 .od__note { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--glass-brd); font: 500 .9rem var(--font-ui); background: var(--card, #fff); color: var(--ink); }
 .offerdlg .dialog__actions { margin: 14px 20px 20px; }
 @media (max-width: 560px) { .od__pv { grid-template-columns: 1fr; } }
+.od__dur { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.od__dur > span { font-size: .76rem; font-weight: 800; color: var(--muted); text-transform: uppercase; margin-inline-end: 4px; }
+.od__dur button { border: 1.5px solid var(--glass-brd); background: var(--card, #fff); border-radius: 99px; padding: 6px 12px; font: 700 .82rem var(--font-ui); cursor: pointer; color: var(--ink); }
+.od__dur button.is-on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.od__dur small { font-size: .66rem; opacity: .7; }

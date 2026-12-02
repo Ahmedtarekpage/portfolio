@@ -11,7 +11,7 @@ let mine = null, icon = null;
 const asData = async (path) => "data:image/png;base64," + Buffer.from(await (await fetch(`${SITE()}${path}`)).arrayBuffer()).toString("base64");
 // Ahmed's illustrated portrait, cut out on transparent, and the pink app icon made from it
 async function ahmedPhoto() { return mine || (mine = await asData("/assets/ahmed-avatar-cut.png")); }
-async function ahmedIcon() { return icon || (icon = await asData("/assets/ahmed-icon-192.png")); }
+async function ahmedIcon() { return icon || (icon = await asData("/assets/ahmed-logo-192.png")); }
 
 let fonts = null;
 async function loadFonts() {
