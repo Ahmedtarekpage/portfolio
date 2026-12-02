@@ -1922,7 +1922,7 @@
         topic: "", saved: e, avail: avail, start: "", replace: false, link: "meet",
         wins: e && e.wins ? JSON.parse(JSON.stringify(e.wins)) : {}, per: !!(e && e.wins && Object.keys(e.wins).length),
       };
-      open = false; plan = null; render();
+      st.step = 0; open = false; plan = null; render();
     }
 
     function head() {
@@ -1991,8 +1991,77 @@
         '<div class="exam__row"><span class="exam__n">6</span><div class="exam__f"><b>📚 ' + esc(T("Subject (optional)", "المادة (اختياري)")) + '</b><input data-ex-in="topic" maxlength="120" placeholder="' + esc(T("e.g. Math final", "مثلاً: فاينل رياضة")) + '" value="' + esc(st.topic) + '" /></div></div>' +
         '</div><aside class="exam__side"><div class="xb" id="examBusy"></div><div class="exam__plan" id="examPlan" aria-live="polite"></div></aside></div>';
       Meet.fillZoneSelect(card.querySelector('[data-ex-in="tz"]'), st.tz, [state.detail.client.timezone, myZone(), Meet.deviceZone()]);
-      drawPlan(); later(0); loadBusy();
+      stepify(); drawPlan(); later(0); loadBusy();
     }
+
+    /* 🪜 one step at a time (owner, 2026-12-02: "step by step with feedback"): the current step is open, done ones
+       fold into a ✓ line you can tap to change, the next ones wait. Next checks the step and says what was saved. */
+    var GROUPS = [[0, 1], [2], [3], [4, 5], [6, 7]];
+    var STEP_NAMES = [T("Exam day", "يوم الامتحان"), T("Study days", "أيام المذاكرة"), T("Free time", "الوقت الفاضي"), T("Hours", "الساعات"), T("Where", "فين"), T("Review & book", "راجع واحجز")];
+    function stepSay(k) {
+      var name = firstName(state.detail.client.name) || T("they", "هو");
+      if (k === 0) return "🎯 " + (st.date ? nice(st.date) + " · " + T("in " + daysLeft(st.date) + " days", "بعد " + daysLeft(st.date) + " يوم") : "—") + " · " + T("start ", "البداية ") + (st.start ? nice(st.start) : T("today", "النهارده"));
+      if (k === 1) return "📅 " + DAYS.filter(function (d) { return st.days.indexOf(d[0]) >= 0; }).map(function (d) { return T(d[1], d[2]); }).join(", ") + " · " + T(studyDays().length + " study days", studyDays().length + " يوم مذاكرة");
+      if (k === 2) return "🕐 " + (st.per ? DAYS.filter(function (d) { return st.days.indexOf(d[0]) >= 0; }).map(function (d) { var w = winFor(d[0]); return T(d[1], d[2]) + " " + ampm(w.from) + "–" + ampm(w.to); }).join(" · ") : ampm(st.from) + "–" + ampm(st.to)) + " " + T(name + "'s time", "بتوقيت " + name);
+      if (k === 3) return "⏳ " + fmtH(Number(st.hours) || 0) + " · " + T(fmtH(st.chunk / 60) + " sessions", "جلسات " + fmtH(st.chunk / 60));
+      if (k === 4) return "🔗 " + (st.link === "meet" ? "Google Meet" : T("your usual link", "لينكك المعتاد")) + (st.topic ? " · " + st.topic : "");
+      return "";
+    }
+    function stepWhy(k) {
+      if (k === 0 && !st.date) return T("Pick the exam day first.", "اختار يوم الامتحان الأول.");
+      if (k === 1 && !st.days.length) return T("Pick at least one day.", "اختار يوم واحد على الأقل.");
+      if (k === 1 && !studyDays().length) return T("None of those days comes before the exam.", "ولا يوم من دول قبل الامتحان.");
+      if (k === 2) { var bad = (st.per ? st.days.map(winFor) : [{ from: st.from, to: st.to }]).some(function (w) { return toM(w.to) <= toM(w.from); }); if (bad) return T("The free time has to end after it starts.", "الوقت الفاضي لازم يخلص بعد ما يبدأ."); }
+      if (k === 3 && !(Number(st.hours) > 0)) return T("How many hours?", "كام ساعة؟");
+      return "";
+    }
+    function stepify() {
+      if (st.step == null) st.step = 0;
+      var rows = card.querySelectorAll(".exam__form > .exam__row"), last = GROUPS.length;
+      card.classList.toggle("exam--review", st.step >= last);
+      GROUPS.forEach(function (g, k) {
+        g.forEach(function (ri, j) {
+          var r = rows[ri]; if (!r) return;
+          r.classList.toggle("is-cur", k === st.step); r.classList.toggle("is-todo", k > st.step); r.classList.toggle("is-done", k < st.step);
+          if (k < st.step && j === 0) {
+            var sum = document.createElement("button"); sum.type = "button"; sum.className = "exam__done" + (k === st.just ? " is-new" : ""); sum.setAttribute("data-ex-goto", k);
+            sum.innerHTML = '<i>✓</i><span><small>' + esc(STEP_NAMES[k]) + "</small><b>" + esc(stepSay(k)) + '</b></span><em>' + esc(T("change", "غيّر")) + "</em>";
+            r.parentNode.insertBefore(sum, r);
+          }
+        });
+        if (k === st.step) {
+          var lastRow = rows[g[g.length - 1]];
+          var nav = document.createElement("div"); nav.className = "exam__nav";
+          nav.innerHTML = (k > 0 ? '<button type="button" class="btn btn--ghost btn--sm" data-ex-step="back">‹ ' + esc(T("Back", "رجوع")) + "</button>" : "<span></span>") +
+            '<span class="exam__pos">' + esc(T("Step " + (k + 1) + " of " + (last + 1), "خطوة " + (k + 1) + " من " + (last + 1))) + "</span>" +
+            '<button type="button" class="btn btn--primary btn--sm" data-ex-step="next">' + esc(k === last - 1 ? T("See the plan →", "شوف الخطة ←") : T("Next →", "التالي ←")) + "</button>";
+          lastRow.parentNode.insertBefore(nav, lastRow.nextSibling);
+        }
+      });
+      // the progress line on top
+      var form = card.querySelector(".exam__form"), bar = document.createElement("div"); bar.className = "exam__prog";
+      bar.innerHTML = STEP_NAMES.map(function (n, k) { return '<span class="' + (k < st.step ? "done" : k === st.step ? "on" : "") + '"' + (k < st.step ? ' data-ex-goto="' + k + '"' : "") + "><i>" + (k < st.step ? "✓" : k + 1) + "</i><b>" + esc(n) + "</b></span>"; }).join("");
+      form.parentNode.parentNode.insertBefore(bar, form.parentNode);
+      if (st.step >= last) {
+        var rv = document.createElement("div"); rv.className = "exam__ready";
+        rv.innerHTML = "🎉 " + esc(T("All set — check the plan and your schedule, then book.", "كله جاهز — راجع الخطة وجدولك، وبعدين احجز."));
+        form.appendChild(rv);
+      }
+      st.just = null;
+      var cur = card.querySelector(".exam__row.is-cur input, .exam__row.is-cur button.chip");
+      if (cur && st.focus) { cur.focus({ preventScroll: true }); st.focus = false; }
+    }
+    function goStep(k, say) {
+      if (k > st.step) {
+        var why = stepWhy(st.step);
+        if (why) { toast(why, true); var r = card.querySelector(".exam__row.is-cur"); if (r) { r.classList.remove("is-shake"); void r.offsetWidth; r.classList.add("is-shake"); } return; }
+        if (say) toast("✓ " + stepSay(st.step));
+        st.just = st.step;
+      }
+      st.step = k; st.focus = true; render();
+      var bar = card.querySelector(".exam__prog"); if (bar) bar.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
 
     /* 👀 your diary inside their free window, day by day (owner, 2026-12-02: "while planning I must see what I have
        at that time — Abdallah's lesson, a routine"): each study day is a bar of their free time, with your lessons
@@ -2154,16 +2223,19 @@
       }).catch(function (e) { toast(e.message, true); busy(btn, false); });
     }
 
+    card.addEventListener("click", function (ev) { var gp = ev.target.closest && ev.target.closest(".exam__prog [data-ex-goto]"); if (gp) return goStep(Number(gp.getAttribute("data-ex-goto"))); });
     card.addEventListener("click", function (ev) {
       var b = ev.target.closest("button"); if (!b || !st) return;
       var v;
-      if (b.getAttribute("data-ex") === "toggle") { open = !open; st.replace = false; if (open && st.saved && daysLeft(st.saved.date) <= 0) st.date = ""; return render(); }
+      if (b.getAttribute("data-ex") === "toggle") { open = !open; st.replace = false; st.step = 0; if (open && st.saved && daysLeft(st.saved.date) <= 0) st.date = ""; return render(); }
       if (b.getAttribute("data-ex") === "book") return book(b);
       if (b.getAttribute("data-ex") === "edit") {
         var e = st.saved; st.date = e.date; st.days = e.days.slice(); st.from = e.from; st.to = e.to; st.hours = e.hours; st.chunk = e.chunk; st.tz = e.tz || st.tz; st.wins = e.wins ? JSON.parse(JSON.stringify(e.wins)) : {}; st.per = !!(e.wins && Object.keys(e.wins).length);
-        st.start = ""; st.replace = true; open = true; return render();
+        st.start = ""; st.replace = true; open = true; st.step = GROUPS.length; return render();
       }
       if (b.getAttribute("data-ex") === "reset") return reset(b);
+      if ((v = b.getAttribute("data-ex-step"))) return goStep(v === "next" ? st.step + 1 : Math.max(0, st.step - 1), v === "next");
+      if ((v = b.getAttribute("data-ex-goto")) != null) return goStep(Number(v));
       if ((v = b.getAttribute("data-ex-fix"))) {
         if (v === "hours") st.hours = Number(b.getAttribute("data-v"));
         else if (v === "to") st.to = b.getAttribute("data-v");
