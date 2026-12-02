@@ -1901,6 +1901,102 @@
      "Exam on day X, free on these days, at this time (their time), this many hours —
      spread it in half hours, 1 h …". The server works out the slots, checks every one
      against your Time page and their credit, and books them as one series. */
+
+  /* 📅🕐 our own calendar and clock (owner, 2026-12-02: "the calendar — do it better, and the clock"):
+     a popover under the field; the calendar marks today, the exam day and the study days, the clock turns its hand
+     and says the time on your clock too. Pick.date(anchor, opts) · Pick.time(anchor, opts) */
+  var Pick = (function () {
+    var pop = null, anchorEl = null;
+    function onDoc(e) { if (pop && !pop.contains(e.target) && !(anchorEl && anchorEl.contains(e.target))) close(); }
+    function onKey(e) { if (e.key === "Escape") close(); }
+    function close() {
+      if (!pop) return; var p = pop; pop = null; anchorEl = null;
+      p.classList.remove("is-on"); setTimeout(function () { p.remove(); }, 180);
+      document.removeEventListener("mousedown", onDoc, true); document.removeEventListener("keydown", onKey, true);
+    }
+    function place() {
+      if (!pop || !anchorEl) return;
+      var r = anchorEl.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+      var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8), top = r.bottom + 8;
+      if (top + h > window.innerHeight - 8 && r.top - h - 8 > 0) top = r.top - h - 8;
+      pop.style.left = left + "px"; pop.style.top = Math.max(8, top) + "px";
+    }
+    function open(anchor, cls) {
+      close(); anchorEl = anchor;
+      pop = document.createElement("div"); pop.className = "pk " + cls; pop.setAttribute("role", "dialog");
+      document.body.appendChild(pop);
+      setTimeout(function () { document.addEventListener("mousedown", onDoc, true); document.addEventListener("keydown", onKey, true); }, 0);
+      requestAnimationFrame(function () { if (pop) pop.classList.add("is-on"); });
+      return pop;
+    }
+    var iso = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    var todayIso = function () { return iso(new Date()); };
+    var addD = function (s, n) { var d = new Date(s + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
+
+    /* o: { title, value, min, max, marks: { "YYYY-MM-DD": "exam" | "start" }, study: [weekday…], quick: [[label, iso]], onPick(iso) } */
+    function date(anchor, o) {
+      var p = open(anchor, "pk--date"), view = (o.value || o.min || todayIso()).slice(0, 7), dir = 0;
+      var WK = [T("Sa", "سب"), T("Su", "حد"), T("Mo", "تن"), T("Tu", "تل"), T("We", "أر"), T("Th", "خم"), T("Fr", "جم")];
+      function draw() {
+        var y = Number(view.slice(0, 4)), m = Number(view.slice(5, 7)), first = new Date(y, m - 1, 1), lead = (first.getDay() + 1) % 7, dim = new Date(y, m, 0).getDate();
+        var cells = ""; for (var k = 0; k < lead; k++) cells += "<span></span>";
+        for (var d = 1; d <= dim; d++) {
+          var s = view + "-" + String(d).padStart(2, "0"), wd = new Date(s + "T12:00:00").getDay();
+          var off = (o.min && s < o.min) || (o.max && s > o.max), mk = o.marks && o.marks[s];
+          var cls = "pk__d" + (off ? " off" : "") + (s === o.value ? " is-on" : "") + (s === todayIso() ? " today" : "") + (mk ? " mk-" + mk : "") + (!off && o.study && o.study.indexOf(wd) >= 0 ? " study" : "") + (o.range && s > o.range[0] && s < o.range[1] ? " in" : "");
+          cells += '<button type="button" class="' + cls + '" data-pk-d="' + s + '"' + (off ? " disabled" : "") + ">" + d + (mk === "exam" ? "<i>🎯</i>" : "") + "</button>";
+        }
+        var name = first.toLocaleDateString(T("en-GB", "ar-EG"), { month: "long", year: "numeric" });
+        var minV = o.min ? o.min.slice(0, 7) : "", maxV = o.max ? o.max.slice(0, 7) : "";
+        p.innerHTML = (o.title ? '<div class="pk__title">' + esc(o.title) + "</div>" : "") +
+          '<div class="pk__mh"><button type="button" data-pk-m="-1"' + (minV && view <= minV ? " disabled" : "") + ' aria-label="' + esc(T("Previous month", "الشهر اللي فات")) + '">‹</button><b>' + esc(name) + '</b><button type="button" data-pk-m="1"' + (maxV && view >= maxV ? " disabled" : "") + ' aria-label="' + esc(T("Next month", "الشهر الجاي")) + '">›</button></div>' +
+          '<div class="pk__wk">' + WK.map(function (w) { return "<span>" + w + "</span>"; }).join("") + '</div><div class="pk__grid' + (dir ? (dir > 0 ? " fwd" : " bwd") : "") + '">' + cells + "</div>" +
+          ((o.study && o.study.length) || o.marks ? '<div class="pk__legend"><span><i class="today"></i>' + esc(T("today", "النهارده")) + "</span>" + (o.study && o.study.length ? '<span><i class="study"></i>' + esc(T("study days", "أيام المذاكرة")) + "</span>" : "") + (o.marks && Object.keys(o.marks).some(function (k) { return o.marks[k] === "exam"; }) ? "<span>🎯 " + esc(T("exam", "الامتحان")) + "</span>" : "") + "</div>" : "") +
+          (o.quick && o.quick.length ? '<div class="pk__quick">' + o.quick.map(function (q) { return '<button type="button" data-pk-d="' + q[1] + '"' + (q[1] === o.value ? ' class="is-on"' : "") + ">" + esc(q[0]) + "</button>"; }).join("") + "</div>" : "");
+        place(); dir = 0;
+      }
+      p.addEventListener("click", function (e) {
+        var b = e.target.closest("button"); if (!b || b.disabled) return; var v;
+        if ((v = b.getAttribute("data-pk-m"))) { var y = Number(view.slice(0, 4)), m = Number(view.slice(5, 7)) - 1 + Number(v); var d = new Date(y, m, 1); view = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); dir = Number(v); return draw(); }
+        if ((v = b.getAttribute("data-pk-d"))) { b.classList.add("is-on"); setTimeout(function () { close(); o.onPick(v); }, 140); }
+      });
+      draw();
+    }
+
+    /* o: { title, value: "HH:MM", say(hm) → a line under the time (your clock), onPick(hm) } */
+    function time(anchor, o) {
+      var p = open(anchor, "pk--time"), H = Number((o.value || "16:00").slice(0, 2)), M = Number((o.value || "16:00").slice(3, 5));
+      M = [0, 15, 30, 45].indexOf(M) >= 0 ? M : 0;
+      var hm = function () { return String(H).padStart(2, "0") + ":" + String(M).padStart(2, "0"); };
+      function draw() {
+        var h12 = (H % 12) || 12, pm = H >= 12, ang = (H % 12) * 30 + M / 2, mAng = M * 6, nums = "";
+        for (var k = 1; k <= 12; k++) {
+          var a = k * 30 * Math.PI / 180, x = 50 + Math.sin(a) * 38, yy = 50 - Math.cos(a) * 38;
+          nums += '<button type="button" class="pk__h' + (k === h12 ? " is-on" : "") + '" data-pk-h="' + k + '" style="left:' + x + "%;top:" + yy + '%">' + k + "</button>";
+        }
+        p.innerHTML = (o.title ? '<div class="pk__title">' + esc(o.title) + "</div>" : "") +
+          '<div class="pk__read"><b>' + h12 + ":" + String(M).padStart(2, "0") + " <small>" + (pm ? T("PM", "م") : T("AM", "ص")) + "</small></b>" + (o.say ? "<span>" + esc(o.say(hm())) + "</span>" : "") + "</div>" +
+          '<div class="pk__face"><span class="pk__hand pk__hand--h" style="transform:rotate(' + ang + 'deg)"></span><span class="pk__hand pk__hand--m" style="transform:rotate(' + mAng + 'deg)"></span><span class="pk__dot"></span>' + nums +
+          '<span class="pk__sky">' + (H >= 6 && H < 17 ? "☀️" : H >= 17 && H < 20 ? "🌇" : "🌙") + "</span></div>" +
+          '<div class="pk__row"><div class="pk__seg"><button type="button" data-pk-ap="am" aria-pressed="' + !pm + '">' + esc(T("AM", "ص")) + '</button><button type="button" data-pk-ap="pm" aria-pressed="' + pm + '">' + esc(T("PM", "م")) + "</button></div>" +
+          '<div class="pk__seg">' + [0, 15, 30, 45].map(function (mm) { return '<button type="button" data-pk-mm="' + mm + '" aria-pressed="' + (M === mm) + '">:' + String(mm).padStart(2, "0") + "</button>"; }).join("") + "</div></div>" +
+          '<div class="pk__acts"><button type="button" class="btn btn--ghost btn--sm" data-pk-x>' + esc(T("Cancel", "إلغاء")) + '</button><button type="button" class="btn btn--primary btn--sm" data-pk-ok>' + esc(T("Set ", "اختار ") + h12 + ":" + String(M).padStart(2, "0") + " " + (pm ? T("PM", "م") : T("AM", "ص"))) + "</button></div>";
+        place();
+      }
+      p.addEventListener("click", function (e) {
+        var b = e.target.closest("button"); if (!b) return; var v;
+        if ((v = b.getAttribute("data-pk-h"))) { var k = Number(v) % 12; H = (H >= 12 ? 12 : 0) + k; return draw(); }
+        if ((v = b.getAttribute("data-pk-ap"))) { if (v === "pm" && H < 12) H += 12; if (v === "am" && H >= 12) H -= 12; return draw(); }
+        if ((v = b.getAttribute("data-pk-mm")) != null) { M = Number(v); return draw(); }
+        if (b.hasAttribute("data-pk-x")) return close();
+        if (b.hasAttribute("data-pk-ok")) { close(); o.onPick(hm()); }
+      });
+      draw();
+    }
+    window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
+    return { date: date, time: time, close: close };
+  })();
+
   var exam = (function () {
     var card = $("#examCard"), st = null, open = false, plan = null, timer = null, ask = 0;
     var DAYS = [[6, "Sat", "السبت"], [0, "Sun", "الحد"], [1, "Mon", "الاتنين"], [2, "Tue", "التلات"], [3, "Wed", "الأربع"], [4, "Thu", "الخميس"], [5, "Fri", "الجمعة"]];
@@ -1934,6 +2030,56 @@
     }
     function daysLeft(iso) { var t = new Date(); t.setHours(12, 0, 0, 0); return Math.round((dayDate(iso) - t) / 864e5); }
 
+    /* 🗓 slots (owner, 2026-12-02: "two slots, each slot is days with times"): a slot is some weekdays and the
+       free times on those days. A weekday belongs to one slot only. Everything else (the planner, the bars, the
+       hours) reads the per-day lists these make. */
+    var SLOT_COLORS = ["#ff6b8f", "#60a5fa", "#a78bfa", "#f59e0b"];
+    function groupsFrom(e) {
+      if (!e) return [{ days: [], times: [{ from: "16:00", to: "20:00" }] }];
+      var base = e.slots && e.slots.length ? e.slots : [{ from: e.from, to: e.to }], w = normWins(e.wins), by = {}, order = [];
+      (e.days || []).forEach(function (d) {
+        var t = w[d] && w[d].length ? w[d] : base, k = JSON.stringify(t);
+        if (!by[k]) { by[k] = { days: [], times: t.map(function (x) { return { from: x.from, to: x.to }; }) }; order.push(k); }
+        by[k].days.push(d);
+      });
+      return order.length ? order.map(function (k) { return by[k]; }) : [{ days: [], times: base.map(function (x) { return { from: x.from, to: x.to }; }) }];
+    }
+    function syncGroups() {
+      var all = [], wins = {};
+      st.groups.forEach(function (g) { g.days.forEach(function (d) { if (all.indexOf(d) < 0) { all.push(d); wins[d] = g.times.map(function (x) { return { from: x.from, to: x.to }; }); } }); });
+      st.days = DAYS.map(function (d) { return d[0]; }).filter(function (d) { return all.indexOf(d) >= 0; });
+      st.wins = wins; st.per = true;
+      st.slots = (st.groups[0] && st.groups[0].times.length ? st.groups[0].times : [{ from: "16:00", to: "20:00" }]).map(function (x) { return { from: x.from, to: x.to }; });
+      syncFirst();
+    }
+    function slotOf(dow) { for (var i = 0; i < st.groups.length; i++) if (st.groups[i].days.indexOf(dow) >= 0) return i; return -1; }
+    var hmOf = function (n) { n = Math.max(0, Math.min(23 * 60 + 45, n)); return String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0"); };
+    function groupsEditor(name) {
+      var same = st.tz === myZone();
+      return '<div class="gp">' + st.groups.map(function (g, gi) {
+        var week = g.days.length * g.times.reduce(function (s2, w) { return s2 + Math.max(0, toM(w.to) - toM(w.from)); }, 0) / 60;
+        var dayChips = DAYS.map(function (d) {
+          var o = slotOf(d[0]), mine = o === gi, other = o >= 0 && !mine;
+          return '<button type="button" class="chip gp__day' + (other ? " is-other" : "") + '" data-g-day="' + gi + "|" + d[0] + '" aria-pressed="' + mine + '"' + (other ? ' disabled title="' + esc(T("In slot " + (o + 1), "في الفترة " + (o + 1))) + '" style="--oc:' + SLOT_COLORS[o % 4] + '"' : "") + ">" + esc(T(d[1], d[2])) + (other ? "<sup>" + (o + 1) + "</sup>" : "") + "</button>";
+        }).join("");
+        var times = g.times.map(function (w, ti) {
+          var bad = toM(w.to) <= toM(w.from);
+          return '<div class="gp__t' + (bad ? " is-bad" : "") + '"><button type="button" class="tp-f" data-pk-time="' + gi + "|" + ti + '|from">🕐 ' + esc(ampm(w.from)) + '</button><span class="sl__ar">→</span><button type="button" class="tp-f" data-pk-time="' + gi + "|" + ti + '|to">' + esc(ampm(w.to)) + "</button>" +
+            (same ? "" : '<span class="sl__me">🏠 ' + esc(mine2(w.from) + " – " + mine2(w.to)) + "</span>") +
+            '<small class="sl__h">' + esc(bad ? T("ends before it starts", "بيخلص قبل ما يبدأ") : fmtH((toM(w.to) - toM(w.from)) / 60)) + "</small>" +
+            (g.times.length > 1 ? '<button type="button" class="sl__x" data-g-tdel="' + gi + "|" + ti + '" aria-label="' + esc(T("Remove", "شيل")) + '">✕</button>' : "") + "</div>";
+        }).join("");
+        return '<div class="gp__card" style="--gc:' + SLOT_COLORS[gi % 4] + '"><div class="gp__head"><span class="gp__tag">' + esc(T("Slot " + (gi + 1), "فترة " + (gi + 1))) + "</span><small>" +
+          esc(g.days.length ? DAYS.filter(function (d) { return g.days.indexOf(d[0]) >= 0; }).map(function (d) { return T(d[1], d[2]); }).join(", ") + " · " + T(fmtH(week) + " a week", fmtH(week) + " في الأسبوع") : T("pick its days", "اختار أيامها")) + "</small>" +
+          (st.groups.length > 1 ? '<button type="button" class="gp__del" data-g-del="' + gi + '" aria-label="' + esc(T("Remove slot", "شيل الفترة")) + '">🗑</button>' : "") + "</div>" +
+          '<span class="gp__lbl">' + esc(T("Days", "الأيام")) + '</span><div class="daychips">' + dayChips + '<button type="button" class="chip chip--soft" data-g-all="' + gi + '">' + esc(T("All free days", "كل الأيام الفاضية")) + "</button></div>" +
+          '<span class="gp__lbl">' + esc(T("Free times — " + name + "'s clock", "الأوقات الفاضية — بتوقيت " + name)) + "</span>" + times +
+          '<div class="gp__more"><button type="button" class="sl__add" data-g-tadd="' + gi + '">＋ ' + esc(T("Another time these days", "وقت تاني في الأيام دي")) + "</button>" +
+          [["09:00", "12:00", "☀️ " + T("Morning", "الصبح")], ["13:00", "17:00", "🌤 " + T("Afternoon", "الضهر")], ["17:00", "21:00", "🌙 " + T("Evening", "بالليل")]].map(function (q) { return '<button type="button" class="chip chip--xs" data-g-q="' + gi + "|" + q[0] + "-" + q[1] + '" title="' + esc(ampm(q[0]) + "–" + ampm(q[1])) + '">' + esc(q[2]) + "</button>"; }).join("") + "</div></div>";
+      }).join("") +
+        (st.groups.length < 4 && slotOf(-1) === -1 && st.groups.reduce(function (n, g) { return n + g.days.length; }, 0) < 7 ? '<button type="button" class="gp__add" data-g-add>＋ ' + esc(T("Add a slot — other days, other times", "ضيف فترة — أيام تانية ومواعيد تانية")) + "</button>" : "") + "</div>";
+    }
+
     function load(data) {
       var c = data.client, e = c.exam || null, avail = Math.max(0, Number(data.totals && data.totals.available) || 0);
       st = {
@@ -1944,6 +2090,7 @@
         wins: normWins(e && e.wins), per: !!(e && e.wins && Object.keys(e.wins).length),
         slots: e && e.slots && e.slots.length ? e.slots.map(function (w) { return { from: w.from, to: w.to }; }) : [{ from: e ? e.from : "16:00", to: e ? e.to : "20:00" }],
       };
+      st.groups = groupsFrom(e); syncGroups();
       st.step = 0; open = false; plan = null; render();
     }
 
@@ -1983,30 +2130,23 @@
               : T("Fits, and their balance covers it ✓", "هيكفّي، ورصيده مغطّيه ✓")) + "</p></div>";
         })() +
         '<div class="exam__wrap"><div class="exam__form">' +
-        '<div class="exam__row"><span class="exam__n">1</span><div class="exam__f"><b>🎯 ' + esc(T("Exam day", "يوم الامتحان")) + '</b><div class="exam__line"><input type="date" data-ex-in="date" value="' + esc(st.date) + '" min="' + ymd(new Date()) + '" />' + quickD + "</div></div></div>" +
-        '<div class="exam__row"><span class="exam__n">↳</span><div class="exam__f"><b>🚀 ' + esc(T("Start studying from", "يبدأ المذاكرة من")) + '</b><div class="exam__line"><input type="date" data-ex-in="start" value="' + esc(st.start) + '" min="' + ymd(new Date()) + '"' + (st.date ? ' max="' + esc(st.date) + '"' : "") + " />" +
+        '<div class="exam__row"><span class="exam__n">1</span><div class="exam__f"><b>🎯 ' + esc(T("Exam day", "يوم الامتحان")) + '</b><div class="exam__line"><button type="button" class="dp-f' + (st.date ? "" : " is-empty") + '" data-pk-date="date">📅 <b>' + esc(st.date ? nice(st.date) + " " + st.date.slice(0, 4) : T("Pick the exam day", "اختار يوم الامتحان")) + "</b></button>" + quickD + "</div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">↳</span><div class="exam__f"><b>🚀 ' + esc(T("Start studying from", "يبدأ المذاكرة من")) + '</b><div class="exam__line"><button type="button" class="dp-f" data-pk-date="start">🚀 <b>' + esc(st.start ? nice(st.start) : T("Today", "النهارده")) + "</b></button>" +
           [[0, T("Today", "النهارده")], [1, T("Tomorrow", "بكرة")], [2, T("After tomorrow", "بعد بكرة")]].map(function (q) { var d = new Date(); d.setDate(d.getDate() + q[0]); var v = q[0] ? ymd(d) : ""; return '<button type="button" class="chip" data-ex-start="' + (v || "now") + '" aria-pressed="' + (st.start === v) + '">' + esc(q[1]) + "</button>"; }).join("") +
           '<button type="button" class="chip" data-ex-start="pick" aria-pressed="false">📅 ' + esc(T("Other day…", "يوم تاني…")) + "</button></div></div></div>" +
-        '<div class="exam__row"><span class="exam__n">2</span><div class="exam__f"><b>📅 ' + esc(T("Days " + name + " can study", "الأيام اللي " + name + " فاضي فيها")) + '</b><div class="daychips">' +
-          DAYS.map(function (d) { return '<button type="button" class="chip" data-ex-day="' + d[0] + '" aria-pressed="' + (st.days.indexOf(d[0]) >= 0) + '">' + esc(T(d[1], d[2])) + "</button>"; }).join("") +
-          '<button type="button" class="chip chip--soft" data-ex-all>' + esc(T("Every day", "كل يوم")) + "</button></div></div></div>" +
-        '<div class="exam__row"><span class="exam__n">3</span><div class="exam__f"><b>🕐 ' + esc(T("Free time — " + name + "'s clock", "الوقت الفاضي — بتوقيت " + name)) + "</b>" +
+        '<div class="exam__row"><span class="exam__n">2</span><div class="exam__f"><b>🗓 ' + esc(T("When " + name + " can study", "إمتى " + name + " يقدر يذاكر")) + "</b>" +
+          '<p class="muted gp__lead">' + esc(T("Each slot is some days and the times " + name + " is free on them. Different days, different times? Add a slot.", "كل فترة = أيام + الأوقات اللي " + name + " فاضي فيها. أيام مختلفة بمواعيد مختلفة؟ ضيف فترة.")) + "</p>" +
           '<div class="exam__line"><label class="exam__t exam__tz"><span>' + esc(T("Their time zone", "منطقته الزمنية")) + '</span><select data-ex-in="tz"></select></label>' +
-          (st.tz !== myZone() ? '<span class="sl__tzsay">🏠 ' + esc(T("Your time (" + Meet.zoneLabel(myZone()) + ") shows beside each one", "توقيتك (" + Meet.zoneLabel(myZone()) + ") ظاهر جنب كل واحد")) + "</span>" : "") + "</div>" +
-          '<div class="seg"><button type="button" data-ex-per="0" aria-pressed="' + !st.per + '">' + esc(T("Same times every day", "نفس المواعيد كل يوم")) + '</button><button type="button" data-ex-per="1" aria-pressed="' + !!st.per + '"' + (st.days.length < 2 ? " disabled" : "") + ">" + esc(T("Different per day", "مختلف لكل يوم")) + "</button></div>" +
-          (st.per && st.days.length ? '<div class="exam__wins">' + DAYS.filter(function (d) { return st.days.indexOf(d[0]) >= 0; }).map(function (d) {
-            return '<div class="exam__win"><div class="exam__wh"><b>' + esc(T(d[1], d[2])) + '</b><span class="exam__wq">' + [["09:00", "12:00", "☀️"], ["13:00", "17:00", "🌤"], ["17:00", "21:00", "🌙"]].map(function (q) { return '<button type="button" class="chip chip--xs" data-ex-wq="' + d[0] + "|" + q[0] + "-" + q[1] + '" title="' + esc(ampm(q[0]) + "–" + ampm(q[1])) + '">' + q[2] + "</button>"; }).join("") + '</span><small class="muted">' + esc(fmtH(roomFor(d[0]))) + "</small></div>" + slotEditor(String(d[0]), slotsFor(d[0])) + "</div>";
-          }).join("") + "</div>"
-          : slotEditor("all", st.slots) + '<div class="exam__line">' + [["09:00", "12:00", T("Morning", "الصبح")], ["13:00", "17:00", T("Afternoon", "الضهر")], ["17:00", "21:00", T("Evening", "بالليل")], ["20:00", "23:00", T("Late", "متأخر")]].map(function (q) {
-            return '<button type="button" class="chip" data-ex-win="' + q[0] + "-" + q[1] + '" aria-pressed="' + st.slots.some(function (w) { return w.from === q[0] && w.to === q[1]; }) + '">' + esc(q[2]) + ' <small dir="ltr">' + esc(ampm(q[0]) + "–" + ampm(q[1])) + "</small></button>"; }).join("") + "</div>") + "</div></div>" +
-        '<div class="exam__row"><span class="exam__n">4</span><div class="exam__f"><b>⏳ ' + esc(T("Hours to cover", "عدد الساعات")) + '</b><div class="exam__line"><input type="number" min="0.5" max="200" step="0.5" data-ex-in="hours" value="' + esc(st.hours) + '" class="exam__num" />' +
+          (st.tz !== myZone() ? '<span class="sl__tzsay">🏠 ' + esc(T("Your time (" + Meet.zoneLabel(myZone()) + ") shows beside each time", "توقيتك (" + Meet.zoneLabel(myZone()) + ") ظاهر جنب كل وقت")) + "</span>" : "") + "</div>" +
+          groupsEditor(name) + "</div></div>" +
+        '<div class="exam__row"><span class="exam__n">3</span><div class="exam__f"><b>⏳ ' + esc(T("Hours to cover", "عدد الساعات")) + '</b><div class="exam__line"><input type="number" min="0.5" max="200" step="0.5" data-ex-in="hours" value="' + esc(st.hours) + '" class="exam__num" />' +
           hq.map(function (v) { return '<button type="button" class="chip" data-ex-hours="' + v + '" aria-pressed="' + (Number(st.hours) === v) + '">' + esc(v === st.avail ? T("Their balance: " + fmtH(v), "رصيده: " + fmtH(v)) : fmtH(v)) + "</button>"; }).join("") + "</div></div></div>" +
-        '<div class="exam__row"><span class="exam__n">5</span><div class="exam__f"><b>✂️ ' + esc(T("Split into sessions of", "قسّمها جلسات كل واحدة")) + '</b><div class="daychips">' +
+        '<div class="exam__row"><span class="exam__n">↳</span><div class="exam__f"><b>✂️ ' + esc(T("Split into sessions of", "قسّمها جلسات كل واحدة")) + '</b><div class="daychips">' +
           CHUNKS.map(function (c) { return '<button type="button" class="chip" data-ex-chunk="' + c[0] + '" aria-pressed="' + (st.chunk === c[0]) + '">' + esc(T(c[1], c[2])) + "</button>"; }).join("") + "</div></div></div>" +
-        '<div class="exam__row"><span class="exam__n">🔗</span><div class="exam__f"><b>' + esc(T("Where they meet", "هيتقابلوا فين")) + '</b><div class="daychips">' +
+        '<div class="exam__row"><span class="exam__n">4</span><div class="exam__f"><b>' + esc(T("Where they meet", "هيتقابلوا فين")) + '</b><div class="daychips">' +
           '<button type="button" class="chip" data-ex-link="meet" aria-pressed="' + (st.link === "meet") + '">🎥 ' + esc(T("Google Meet — a new link for each session", "Google Meet — لينك لكل جلسة لوحده")) + "</button>" +
           ((state.settings || {}).default_link ? '<button type="button" class="chip" data-ex-link="default" aria-pressed="' + (st.link === "default") + '">🔗 ' + esc(T("My usual link", "اللينك بتاعي المعتاد")) + ' <small dir="ltr">' + esc(String(state.settings.default_link).replace(/^https:\/\//, "").slice(0, 28)) + "</small></button>" : "") + "</div></div></div>" +
-        '<div class="exam__row"><span class="exam__n">6</span><div class="exam__f"><b>📚 ' + esc(T("Subject (optional)", "المادة (اختياري)")) + '</b><input data-ex-in="topic" maxlength="120" placeholder="' + esc(T("e.g. Math final", "مثلاً: فاينل رياضة")) + '" value="' + esc(st.topic) + '" /></div></div>' +
+        '<div class="exam__row"><span class="exam__n">↳</span><div class="exam__f"><b>📚 ' + esc(T("Subject (optional)", "المادة (اختياري)")) + '</b><input data-ex-in="topic" maxlength="120" placeholder="' + esc(T("e.g. Math final", "مثلاً: فاينل رياضة")) + '" value="' + esc(st.topic) + '" /></div></div>' +
         '</div><aside class="exam__side"><div class="xb" id="examBusy"></div><div class="exam__plan" id="examPlan" aria-live="polite"></div></aside></div>';
       Meet.fillZoneSelect(card.querySelector('[data-ex-in="tz"]'), st.tz, [state.detail.client.timezone, myZone(), Meet.deviceZone()]);
       stepify(); drawPlan(); later(0); loadBusy();
@@ -2014,23 +2154,29 @@
 
     /* 🪜 one step at a time (owner, 2026-12-02: "step by step with feedback"): the current step is open, done ones
        fold into a ✓ line you can tap to change, the next ones wait. Next checks the step and says what was saved. */
-    var GROUPS = [[0, 1], [2], [3], [4, 5], [6, 7]];
-    var STEP_NAMES = [T("Exam day", "يوم الامتحان"), T("Study days", "أيام المذاكرة"), T("Free time", "الوقت الفاضي"), T("Hours", "الساعات"), T("Where", "فين"), T("Review & book", "راجع واحجز")];
+    var GROUPS = [[0, 1], [2], [3, 4], [5, 6]];
+    var STEP_NAMES = [T("Exam day", "يوم الامتحان"), T("When free", "إمتى فاضي"), T("Hours", "الساعات"), T("Where", "فين"), T("Review & book", "راجع واحجز")];
     function stepSay(k) {
       var name = firstName(state.detail.client.name) || T("they", "هو");
       if (k === 0) return "🎯 " + (st.date ? nice(st.date) + " · " + T("in " + daysLeft(st.date) + " days", "بعد " + daysLeft(st.date) + " يوم") : "—") + " · " + T("start ", "البداية ") + (st.start ? nice(st.start) : T("today", "النهارده"));
-      if (k === 1) return "📅 " + DAYS.filter(function (d) { return st.days.indexOf(d[0]) >= 0; }).map(function (d) { return T(d[1], d[2]); }).join(", ") + " · " + T(studyDays().length + " study days", studyDays().length + " يوم مذاكرة");
-      if (k === 2) return "🕐 " + (st.per ? DAYS.filter(function (d) { return st.days.indexOf(d[0]) >= 0; }).map(function (d) { return T(d[1], d[2]) + " " + slotWords(slotsFor(d[0])); }).join(" · ") : slotWords(st.slots)) + " " + T(name + "'s time", "بتوقيت " + name) + (st.tz !== myZone() ? " · 🏠 " + st.slots.map(function (w) { return mine2(w.from) + "–" + mine2(w.to); }).join(" & ") : "");
-      if (k === 3) return "⏳ " + fmtH(Number(st.hours) || 0) + " · " + T(fmtH(st.chunk / 60) + " sessions", "جلسات " + fmtH(st.chunk / 60));
-      if (k === 4) return "🔗 " + (st.link === "meet" ? "Google Meet" : T("your usual link", "لينكك المعتاد")) + (st.topic ? " · " + st.topic : "");
+      if (k === 1) return st.groups.map(function (g, gi) { return (st.groups.length > 1 ? T("Slot " + (gi + 1) + ": ", "فترة " + (gi + 1) + ": ") : "🗓 ") + DAYS.filter(function (d) { return g.days.indexOf(d[0]) >= 0; }).map(function (d) { return T(d[1], d[2]); }).join(", ") + " " + slotWords(g.times); }).join(" · ") + " · " + T(studyDays().length + " study days", studyDays().length + " يوم مذاكرة");
+      if (k === 2) return "⏳ " + fmtH(Number(st.hours) || 0) + " · " + T(fmtH(st.chunk / 60) + " sessions", "جلسات " + fmtH(st.chunk / 60));
+      if (k === 3) return "🔗 " + (st.link === "meet" ? "Google Meet" : T("your usual link", "لينكك المعتاد")) + (st.topic ? " · " + st.topic : "");
       return "";
     }
     function stepWhy(k) {
       if (k === 0 && !st.date) return T("Pick the exam day first.", "اختار يوم الامتحان الأول.");
-      if (k === 1 && !st.days.length) return T("Pick at least one day.", "اختار يوم واحد على الأقل.");
-      if (k === 1 && !studyDays().length) return T("None of those days comes before the exam.", "ولا يوم من دول قبل الامتحان.");
-      if (k === 2) { var bad = (st.per ? st.days.reduce(function (a2, d) { return a2.concat(slotsFor(d)); }, []) : st.slots).some(function (w) { return toM(w.to) <= toM(w.from); }); if (bad) return T("The free time has to end after it starts.", "الوقت الفاضي لازم يخلص بعد ما يبدأ."); }
-      if (k === 3 && !(Number(st.hours) > 0)) return T("How many hours?", "كام ساعة؟");
+      if (k === 1) {
+        var empty = -1; st.groups.forEach(function (g, gi) { if (!g.days.length && empty < 0) empty = gi; });
+        if (!st.days.length) return T("Pick the days they can study.", "اختار الأيام اللي يقدر يذاكر فيها.");
+        if (empty >= 0) return T("Slot " + (empty + 1) + " has no days — pick some or remove it.", "فترة " + (empty + 1) + " مفيهاش أيام — اختار أيام أو شيلها.");
+        var bad = st.groups.some(function (g) { return g.times.some(function (w) { return toM(w.to) <= toM(w.from); }); });
+        if (bad) return T("A free time ends before it starts.", "في وقت فاضي بيخلص قبل ما يبدأ.");
+        var short = st.groups.some(function (g) { return g.times.every(function (w) { return toM(w.to) - toM(w.from) < 30; }); });
+        if (short) return T("A slot's times are too short for a session.", "مواعيد فترة أقصر من جلسة.");
+        if (!studyDays().length) return T("None of those days comes before the exam.", "ولا يوم من دول قبل الامتحان.");
+      }
+      if (k === 2 && !(Number(st.hours) > 0)) return T("How many hours?", "كام ساعة؟");
       return "";
     }
     function stepify() {
@@ -2102,7 +2248,7 @@
     function loadBusy() {
       var days = studyDays(); if (!days.length) { busyData = null; return drawBusy(); }
       var w0 = winOf(days[0]), w1 = winOf(days[days.length - 1]), PAD = 90 * 60000;
-      var key = days.join(",") + "|" + st.tz + JSON.stringify(st.slots) + JSON.stringify(st.per ? st.wins : 0);
+      var key = days.join(",") + "|" + st.tz + JSON.stringify(st.wins);
       if (key === busyKey && busyData) return drawBusy();
       busyKey = key; var n = ++busyAsk;
       api("/api/sessions?resource=portal&do=busy&from=" + new Date(w0[0] - PAD).toISOString() + "&to=" + new Date(w1[1] + PAD).toISOString() + "&skip=" + (st.replace ? (state.detail.meetings || []).filter(function (m) { return m.exam; }).map(function (m) { return m.id; }).join(",") : ""))
@@ -2148,10 +2294,10 @@
 
     /* "not enough time" → ways to fix it, one tap each */
     function fixes() {
-      var days = studyDays().length, a = toM(st.slots[st.slots.length - 1].from), z = toM(st.slots[st.slots.length - 1].to);
+      var g0 = st.groups[0], days = studyDays().length, a = toM(g0.times[g0.times.length - 1].from), z = toM(g0.times[g0.times.length - 1].to);
       var fit = studyDays().reduce(function (s2, d) { return s2 + roomFor(dayDate(d).getDay()); }, 0), need = Number(st.hours) || 0, out = [];
       if (fit > 0 && fit < need) out.push(["hours", String(fit), T("Plan " + fmtH(fit) + " instead", "خليها " + fmtH(fit))]);
-      if (days && need > fit && !st.per) { var mins = Math.ceil((need - fit) / days * 60 / st.chunk) * st.chunk, nz = Math.min(z + mins, 23 * 60 + 30); var hm = String(Math.floor(nz / 60)).padStart(2, "0") + ":" + String(nz % 60).padStart(2, "0"); if (nz > z) out.push(["to", hm, T("Free until " + ampm(hm), "فاضي لحد " + ampm(hm))]); }
+      if (days && need > fit && st.groups.length === 1) { var mins = Math.ceil((need - fit) / days * 60 / st.chunk) * st.chunk, nz = Math.min(z + mins, 23 * 60 + 30); var hm = String(Math.floor(nz / 60)).padStart(2, "0") + ":" + String(nz % 60).padStart(2, "0"); if (nz > z) out.push(["to", hm, T("Free until " + ampm(hm), "فاضي لحد " + ampm(hm))]); }
       if (st.days.length < 7) out.push(["all", "", T("Study every day", "مذاكرة كل يوم")]);
       if (st.date) { var later2 = new Date(dayDate(st.date)); out.push(["early", "", T("Start today", "ابدأ النهارده")]); }
       return out;
@@ -2283,22 +2429,63 @@
       if (b.getAttribute("data-ex") === "toggle") { open = !open; st.replace = false; st.step = 0; if (open && st.saved && daysLeft(st.saved.date) <= 0) st.date = ""; return render(); }
       if (b.getAttribute("data-ex") === "book") return book(b);
       if (b.getAttribute("data-ex") === "edit") {
-        var e = st.saved; st.date = e.date; st.days = e.days.slice(); st.from = e.from; st.to = e.to; st.hours = e.hours; st.chunk = e.chunk; st.tz = e.tz || st.tz; st.wins = normWins(e.wins); st.per = !!(e.wins && Object.keys(e.wins).length); st.slots = e.slots && e.slots.length ? e.slots.map(function (w) { return { from: w.from, to: w.to }; }) : [{ from: e.from, to: e.to }];
+        var e = st.saved; st.date = e.date; st.days = e.days.slice(); st.from = e.from; st.to = e.to; st.hours = e.hours; st.chunk = e.chunk; st.tz = e.tz || st.tz; st.groups = groupsFrom(e); syncGroups();
         st.start = ""; st.replace = true; open = true; st.step = GROUPS.length; return render();
       }
       if (b.getAttribute("data-ex") === "reset") return reset(b);
       if (b.getAttribute("data-ex") === "keep") return keepOne();
+      if ((v = b.getAttribute("data-pk-date"))) {
+        var today = ymd(new Date()), plus = function (n) { var d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+        if (v === "date") return Pick.date(b, { title: T("Exam day", "يوم الامتحان"), value: st.date, min: plus(1), marks: st.start ? (function () { var m = {}; m[st.start] = "start"; return m; })() : null, study: st.days,
+          quick: [[T("in 7 days", "بعد 7 أيام"), plus(7)], [T("in 14 days", "بعد 14 يوم"), plus(14)], [T("in 21 days", "بعد 21 يوم"), plus(21)], [T("in 30 days", "بعد 30 يوم"), plus(30)]],
+          onPick: function (d) { st.date = d; if (st.start && st.start >= d) st.start = ""; toast("🎯 " + T("Exam on ", "الامتحان يوم ") + nice(d) + " · " + T("in " + daysLeft(d) + " days", "بعد " + daysLeft(d) + " يوم")); render(); } });
+        var mk = {}; if (st.date) mk[st.date] = "exam";
+        return Pick.date(b, { title: T("Start studying from", "يبدأ المذاكرة من"), value: st.start || today, min: today, max: st.date ? (function () { var d = dayDate(st.date); d.setDate(d.getDate() - 1); return ymd(d); })() : null, marks: mk, study: st.days, range: st.date ? [st.start || today, st.date] : null,
+          quick: [[T("Today", "النهارده"), today], [T("Tomorrow", "بكرة"), plus(1)], [T("After tomorrow", "بعد بكرة"), plus(2)]],
+          onPick: function (d) { st.start = d === today ? "" : d; toast("🚀 " + T("Starts ", "البداية ") + (d === today ? T("today", "النهارده") : nice(d))); render(); } });
+      }
+      if ((v = b.getAttribute("data-pk-time"))) {
+        var pt = v.split("|"), gT = st.groups[Number(pt[0])], wT = gT && gT.times[Number(pt[1])]; if (!wT) return;
+        return Pick.time(b, { title: (pt[2] === "from" ? T("Free from", "فاضي من") : T("Free until", "فاضي لحد")) + " · " + T(firstName(state.detail.client.name) + "'s clock", "بتوقيت " + firstName(state.detail.client.name)), value: wT[pt[2]],
+          say: st.tz !== myZone() ? function (h) { return "🏠 " + mine2(h) + " " + T("your time", "بتوقيتك"); } : null,
+          onPick: function (h) {
+            wT[pt[2]] = h;
+            if (pt[2] === "from" && toM(wT.to) <= toM(h)) wT.to = hmOf(toM(h) + 90);   // keep the window the right way round
+            syncGroups(); render();
+          } });
+      }
+      if ((v = b.getAttribute("data-g-day"))) {
+        var pd = v.split("|"), g1 = st.groups[Number(pd[0])], dw = Number(pd[1]), ix = g1.days.indexOf(dw);
+        if (slotOf(dw) >= 0 && slotOf(dw) !== Number(pd[0])) return toast(T("That day is in slot " + (slotOf(dw) + 1) + " already.", "اليوم ده في فترة " + (slotOf(dw) + 1) + " أصلاً."), true);
+        if (ix >= 0) g1.days.splice(ix, 1); else g1.days.push(dw);
+        syncGroups(); return render();
+      }
+      if ((v = b.getAttribute("data-g-all")) != null) { var ga = st.groups[Number(v)]; DAYS.forEach(function (d) { if (slotOf(d[0]) < 0) ga.days.push(d[0]); }); syncGroups(); return render(); }
+      if (b.hasAttribute("data-g-add")) {
+        var lastG = st.groups[st.groups.length - 1], lt = lastG.times[0];
+        st.groups.push({ days: [], times: [{ from: toM(lt.from) < 15 * 60 ? "17:00" : "10:00", to: toM(lt.from) < 15 * 60 ? "20:00" : "13:00" }] });
+        syncGroups(); toast("＋ " + T("Slot " + st.groups.length + " added — pick its days and times", "اتضافت فترة " + st.groups.length + " — اختار أيامها ومواعيدها")); render();
+        var cards = card.querySelectorAll(".gp__card"); if (cards.length) { var lc = cards[cards.length - 1]; lc.classList.add("is-new"); lc.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+        return;
+      }
+      if ((v = b.getAttribute("data-g-del")) != null) { var gd = st.groups[Number(v)]; if (gd.days.length && !confirm(T("Remove slot " + (Number(v) + 1) + "?", "تشيل فترة " + (Number(v) + 1) + "؟"))) return; st.groups.splice(Number(v), 1); syncGroups(); return render(); }
+      if ((v = b.getAttribute("data-g-tadd")) != null) {
+        var gt = st.groups[Number(v)], lw = gt.times[gt.times.length - 1], nf = Math.min(toM(lw.to) + 60, 22 * 60);
+        gt.times.push({ from: hmOf(nf), to: hmOf(Math.min(nf + 120, 23 * 60 + 30)) }); syncGroups(); return render();
+      }
+      if ((v = b.getAttribute("data-g-tdel"))) { var pq = v.split("|"), gq = st.groups[Number(pq[0])]; if (gq.times.length > 1) gq.times.splice(Number(pq[1]), 1); syncGroups(); return render(); }
+      if ((v = b.getAttribute("data-g-q"))) { var pw = v.split("|"), gw = st.groups[Number(pw[0])]; gw.times[gw.times.length - 1] = { from: pw[1].slice(0, 5), to: pw[1].slice(6) }; syncGroups(); return render(); }
       if ((v = b.getAttribute("data-ex-step"))) return goStep(v === "next" ? st.step + 1 : Math.max(0, st.step - 1), v === "next");
       if ((v = b.getAttribute("data-ex-goto")) != null) return goStep(Number(v));
       if ((v = b.getAttribute("data-ex-fix"))) {
         if (v === "hours") st.hours = Number(b.getAttribute("data-v"));
-        else if (v === "to") { st.slots[st.slots.length - 1].to = b.getAttribute("data-v"); syncFirst(); }
-        else if (v === "all") st.days = [0, 1, 2, 3, 4, 5, 6];
+        else if (v === "to") { var g0 = st.groups[0]; g0.times[g0.times.length - 1].to = b.getAttribute("data-v"); syncGroups(); }
+        else if (v === "all") { DAYS.forEach(function (d) { if (slotOf(d[0]) < 0) st.groups[0].days.push(d[0]); }); syncGroups(); }
         else if (v === "early") st.start = ymd(new Date());
         toast("✓ " + b.textContent); return render();
       }
       if ((v = b.getAttribute("data-ex-start"))) {
-        if (v === "pick") { var inp = card.querySelector('[data-ex-in="start"]'); if (inp) { try { inp.showPicker(); } catch (er) { inp.focus(); } } return; }
+        if (v === "pick") { var sf = card.querySelector('[data-pk-date="start"]'); if (sf) sf.click(); return; }
         st.start = v === "now" ? "" : v; return render();
       }
       if ((v = b.getAttribute("data-ex-per")) != null) { st.per = v === "1"; if (st.per) st.days.forEach(function (d) { if (!st.wins[d] || !st.wins[d].length) st.wins[d] = st.slots.map(function (w) { return { from: w.from, to: w.to }; }); }); return render(); }
