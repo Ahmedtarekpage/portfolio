@@ -121,6 +121,11 @@
       if (!firstTime) setTimeout(checkDecisions, 300);
       if (firstTime) {
         track("open");
+        if (window.Quips) {
+          Quips.init({ who: "client", bottom: window.innerWidth <= 760 ? 88 : 24 });
+          setTimeout(function () { var pend = (d.requests || []).some(function (x) { return x.status === "pending"; }), av = (d.totals || {}).available || 0;
+            Quips.say(pend ? "waiting" : av > 0 && av < 2 ? "low" : "hello", true); }, 5000);
+        }
         if (d.profile.onboarded && d.profile.has_photo && d.profile.currency) setTimeout(checkDecisions, 900);
         if (!d.profile.onboarded) onboarding();
         else if (!d.profile.has_photo || !d.profile.currency) onboarding([].concat(d.profile.has_photo ? [] : ["photo"], d.profile.currency ? [] : ["place"]));
@@ -162,6 +167,7 @@
 
   /* ---------------- tabs ---------------- */
   function go(x, quiet) {
+    if (x === "buy" && !quiet) if (window.Quips) Quips.say("pay");
     if (!document.querySelector('[data-panel="' + x + '"]')) x = "home";
     tab = x;
     $$(".pt-tab").forEach(function (p) { if (p.getAttribute("data-panel") !== x) stopVideos(p); p.hidden = p.getAttribute("data-panel") !== x; });
@@ -356,6 +362,7 @@
   /* 📅 booking on ONE screen (owner, 2026-12-02: "make booking much simpler"): length and how often at the top,
      a day strip and times, a one-line summary with the dates, send. The time zone is a small line you can change. */
   function bookWizard(move) {
+    if (window.Quips) Quips.say(move ? "move" : "book", true);
     var lengths = (D.portal && D.portal.lengths) || [30, 60, 90];
     var free = freeHours();
     track(move ? "move_start" : "book_start");
@@ -399,11 +406,14 @@
         var dt = new Date(d + "T12:00:00"), n = st.picks.filter(function (p) { return p.indexOf(d) === 0; }).length;
         return '<button type="button" class="pt-day' + (st.day === d ? " is-on" : "") + '" data-day="' + d + '"><small>' + dt.toLocaleDateString(LOC, { weekday: "short" }) + "</small><b>" + dt.getDate() + "</b>" + (n ? "<i>" + n + "</i>" : "") + "</button>";
       }).join("");
-      var times = "";
+      var times = "", mineL = upcoming().filter(function (x) { return !move || x.id !== move.id; }).map(function (x) { var a = new Date(x.starts_at).getTime(); return [a, a + x.duration_min * 60000]; });
+      var ownAt = function (k) { var a = Meet.zonedToUtc(k, st.tz).getTime(), z = a + st.len * 60000; return mineL.some(function (w) { return w[0] < z && a < w[1]; }); };
       for (var m = 7 * 60; m < 24 * 60; m += 30) {
         var hm = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"), k = st.day + "T" + hm;
         if (st.day < nowLocal.date || (st.day === nowLocal.date && hm <= nowLocal.time)) continue;
-        times += '<button type="button" class="pt-time' + (st.picks.indexOf(k) >= 0 ? " is-on" : "") + '" data-slot="' + k + '">' + ((Math.floor(m / 60) % 12) || 12) + ":" + hm.slice(3) + (m < 720 ? t("am", "ص") : t("pm", "م")) + "</button>";
+        var tk = ownAt(k);
+        if (tk && st.picks.indexOf(k) >= 0) st.picks.splice(st.picks.indexOf(k), 1);
+        times += '<button type="button" class="pt-time' + (st.picks.indexOf(k) >= 0 ? " is-on" : "") + (tk ? " is-mine" : "") + '" data-slot="' + k + '"' + (tk ? ' disabled title="' + t("You have a lesson then", "عندك درس في الوقت ده") + '"' : "") + ">" + ((Math.floor(m / 60) % 12) || 12) + ":" + hm.slice(3) + (m < 720 ? t("am", "ص") : t("pm", "م")) + (tk ? "<small>" + t("your lesson", "درسك") + "</small>" : "") + "</button>";
       }
       var pick = '<p class="bk-q">' + (rep ? t("Pick your weekly time" + (st.picks.length ? "s" : "") + " — up to 3", "اختار ميعادك الأسبوعي — لحد 3") : move ? t("Pick 1–3 new times that work for you", "اختار 1–3 أوقات جديدة تناسبك") : t("Pick 2–3 times you're free — Ahmed confirms one", "اختار 2–3 أوقات إنت فاضي فيها — أحمد هيأكّد واحد")) + "</p>" +
         '<div class="pt-days">' + dayBtns + '</div><div class="pt-times bk-times">' + (times || '<p class="pt-muted">' + t("No times left on this day.", "مفيش أوقات فاضلة في اليوم ده.") + "</p>") + "</div>";
@@ -463,6 +473,7 @@
 
   /* ---------------- cancelling: early → hours back, late → hours used (they see which before) ---------------- */
   function cancelWizard(m) {
+    if (window.Quips) Quips.say("cancel", true);
     if (!m) return;
     var h = (new Date(m.starts_at) - Date.now()) / 36e5, win = (D.portal && D.portal.cancel_hours) || 24, late = h < win, lost = m.duration_min / 60;
     track("cancel_open", { late: late });
@@ -534,6 +545,7 @@
   var CODES = [["AE", "🇦🇪", "+971"], ["EG", "🇪🇬", "+20"], ["SA", "🇸🇦", "+966"], ["US", "🇺🇸", "+1"], ["CA", "🇨🇦", "+1"], ["GB", "🇬🇧", "+44"], ["TR", "🇹🇷", "+90"], ["QA", "🇶🇦", "+974"], ["KW", "🇰🇼", "+965"], ["OM", "🇴🇲", "+968"], ["BH", "🇧🇭", "+973"], ["JO", "🇯🇴", "+962"], ["LB", "🇱🇧", "+961"], ["MA", "🇲🇦", "+212"], ["DZ", "🇩🇿", "+213"], ["TN", "🇹🇳", "+216"], ["IQ", "🇮🇶", "+964"], ["PS", "🇵🇸", "+970"], ["SY", "🇸🇾", "+963"], ["SD", "🇸🇩", "+249"], ["LY", "🇱🇾", "+218"], ["IN", "🇮🇳", "+91"], ["PK", "🇵🇰", "+92"], ["DE", "🇩🇪", "+49"], ["FR", "🇫🇷", "+33"], ["NL", "🇳🇱", "+31"], ["IT", "🇮🇹", "+39"], ["ES", "🇪🇸", "+34"], ["SE", "🇸🇪", "+46"], ["AU", "🇦🇺", "+61"], ["MY", "🇲🇾", "+60"], ["ID", "🇮🇩", "+62"], ["NG", "🇳🇬", "+234"], ["ZA", "🇿🇦", "+27"]];
   var ZONE_CC = { Dubai: "AE", Cairo: "EG", Riyadh: "SA", Istanbul: "TR", Qatar: "QA", Kuwait: "KW", Muscat: "OM", Bahrain: "BH", Amman: "JO", Beirut: "LB", Casablanca: "MA", Algiers: "DZ", Tunis: "TN", Baghdad: "IQ", London: "GB", Berlin: "DE", Paris: "FR", Amsterdam: "NL", Rome: "IT", Madrid: "ES", Stockholm: "SE", Kolkata: "IN", Karachi: "PK", Sydney: "AU", Toronto: "CA", Kuala_Lumpur: "MY", Jakarta: "ID", Lagos: "NG", Johannesburg: "ZA", Khartoum: "SD", Tripoli: "LY", Damascus: "SY" };
   function onboarding(only) {
+    if (window.Quips) Quips.say("onboard", true);
     var p = D.profile, z = Meet.deviceZone(), cc = ZONE_CC[z.split("/").pop()] || (/^America\//.test(z) ? "US" : "AE");
     var num = String(p.phone || "").replace(/\s/g, ""), code = CODES.filter(function (c) { return num.indexOf(c[2]) === 0; }).sort(function (a, b) { return b[2].length - a[2].length; })[0];
     var st = { step: 0, name: p.name || D.name || "", email: p.email || "", cc: code ? code[0] : cc, num: code ? num.slice(code[2].length) : num.replace(/^\+/, ""), tz: p.timezone || z, cal: false, photo: "", cur: p.currency || CUR[code ? code[0] : cc] || "USD" };
@@ -611,6 +623,7 @@
   var popOn = false, panel = $('[data-panel="messages"]');
   function openChatPop() {
     if (tab === "messages") return;
+    if (window.Quips) Quips.say("chat");
     popOn = true; panel.hidden = false; panel.classList.add("is-pop"); $("#chatClose").hidden = false; $("#chatFab").hidden = true;
     document.body.classList.add("pt-chatpop");
     requestAnimationFrame(function () { panel.classList.add("is-on"); });
@@ -829,6 +842,7 @@
   }
   function afterPay() {
     var q = new URLSearchParams(location.search), id = q.get("paid"), bad = q.get("pay");
+    if (id && window.Quips) setTimeout(function () { Quips.say("paid", true); }, 2500);
     if (q.get("code")) { sessionStorage.setItem("pt-code", q.get("code").toUpperCase()); history.replaceState(null, "", location.pathname + "#buy"); setTimeout(function () { go("buy", true); toast("🏷 " + t("Code " + q.get("code").toUpperCase() + " is ready — pick a package", "الكود " + q.get("code").toUpperCase() + " جاهز — اختار باقة")); }, 50); }
     if (bad) { toast(bad === "cancelled" ? t("Payment cancelled — nothing was charged.", "الدفع اتلغى — مفيش فلوس اتخصمت.") : t("The payment didn't go through. Try again or message Ahmed.", "الدفع منجحش. جرّب تاني أو ابعت لأحمد."), bad !== "cancelled"); history.replaceState(null, "", location.pathname + "#buy"); go("buy", true); return; }
     if (!id) return;

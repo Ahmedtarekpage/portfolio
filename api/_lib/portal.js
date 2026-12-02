@@ -486,7 +486,7 @@ export async function portalSummary(sql, client) {
   const packs = await sql`SELECT id, title, hours, price, currency, months, popular, blurb FROM portal_packs WHERE active ORDER BY position, hours`;
   const requests = await sql`SELECT * FROM portal_requests WHERE client_id = ${client.id}
     AND (status IN ('pending', 'countered') OR decided_at > now() - interval '7 days') ORDER BY created_at DESC LIMIT 20`;
-  const [u] = await sql`SELECT count(*)::int AS n FROM portal_messages WHERE client_id = ${client.id} AND sender = 'admin' AND read_at IS NULL`;
+  const [u] = await sql`SELECT count(*)::int AS n FROM portal_messages WHERE client_id = ${client.id} AND sender = 'admin' AND kind <> 'system' AND read_at IS NULL`;
   const payments = await sql`SELECT id, hours, amount, currency, status, created_at, paid_at, expires_on, is_test FROM portal_payments
     WHERE client_id = ${client.id} ORDER BY created_at DESC LIMIT 20`;
   return {
@@ -576,7 +576,7 @@ export async function clientPortal(req, res, sql, client) {
     const after = Math.max(0, Number(req.query.after) || 0);
     const rows = await sql`SELECT * FROM (SELECT * FROM portal_messages WHERE client_id = ${client.id} AND id > ${after} ORDER BY id DESC LIMIT 200) x ORDER BY id`;
     if (!req.query.peek) await sql`UPDATE portal_messages SET read_at = now() WHERE client_id = ${client.id} AND sender = 'admin' AND read_at IS NULL`;
-    const [un] = await sql`SELECT count(*)::int AS n FROM portal_messages WHERE client_id = ${client.id} AND sender = 'admin' AND read_at IS NULL`;
+    const [un] = await sql`SELECT count(*)::int AS n FROM portal_messages WHERE client_id = ${client.id} AND sender = 'admin' AND kind <> 'system' AND read_at IS NULL`;
     const [seen] = await sql`SELECT max(id) AS id FROM portal_messages WHERE client_id = ${client.id} AND sender = 'client' AND read_at IS NOT NULL`;
     return json(res, 200, { messages: rows.map(msgShape), seen: seen && seen.id ? Number(seen.id) : 0, unread: un.n });
   }
@@ -618,6 +618,10 @@ export async function clientPortal(req, res, sql, client) {
     } else if (!ps.lengths.includes(duration)) duration = 60;
     const slots = readSlots(b.slots, tz);
     if (!slots.length) return json(res, 400, { error: "Pick at least one time that is still ahead." });
+    const mine = await sql`SELECT id, starts_at, duration_min FROM meetings WHERE client_id = ${client.id} AND starts_at + (duration_min * interval '1 minute') > now()`;
+    const own = slots.filter((s) => { const a = new Date(s.starts_at).getTime(), z = a + duration * 60000;
+      return mine.some((m) => m.id !== meetingId && new Date(m.starts_at).getTime() < z && a < new Date(m.starts_at).getTime() + m.duration_min * 60000); });
+    if (own.length) return json(res, 409, { error: own.length === slots.length ? "You already have a lesson at that time — pick another." : "One of those times overlaps a lesson you already have — remove it and send again.", own: true });
     if (kind === "book") {
       const bal = await balanceOf(sql, client.id);
       if (bal.free + 1e-9 < duration / 60) return json(res, 400, { error: `Your free balance is ${bal.free}h — not enough for a ${duration / 60}h lesson. Buy hours first.`, buy: true });
@@ -822,18 +826,18 @@ export async function adminPortal(req, res, sql) {
   // everything that wants an answer, across clients
   if (req.method === "GET" && q.inbox) {
     const rows = await sql`SELECT c.id, c.name, c.photo, c.gender, c.last_seen_at,
-        (SELECT count(*)::int FROM portal_messages m WHERE m.client_id = c.id AND m.sender = 'client' AND m.read_at IS NULL) AS unread,
+        (SELECT count(*)::int FROM portal_messages m WHERE m.client_id = c.id AND m.sender = 'client' AND m.kind <> 'system' AND m.read_at IS NULL) AS unread,
         (SELECT count(*)::int FROM portal_requests r WHERE r.client_id = c.id AND r.status = 'pending') AS pending,
-        (SELECT row_to_json(x) FROM (SELECT body, sender, created_at, file_name FROM portal_messages m WHERE m.client_id = c.id ORDER BY id DESC LIMIT 1) x) AS last
+        (SELECT row_to_json(x) FROM (SELECT body, sender, created_at, file_name FROM portal_messages m WHERE m.client_id = c.id AND m.kind <> 'system' ORDER BY id DESC LIMIT 1) x) AS last
       FROM clients c ORDER BY c.name`;
-    const list = rows.filter((r) => r.unread || r.pending || r.last).sort((a, b2) => String((b2.last || {}).created_at || "").localeCompare(String((a.last || {}).created_at || "")));
+    const list = rows.filter((r) => r.unread || r.last).sort((a, b2) => String((b2.last || {}).created_at || "").localeCompare(String((a.last || {}).created_at || "")));
     return json(res, 200, { inbox: list, unread: rows.reduce((s, r) => s + r.unread, 0), pending: rows.reduce((s, r) => s + r.pending, 0) });
   }
 
   // every open request across clients, ready to act on from the clients home (owner, 2026-12-02)
   if (req.method === "GET" && q.requests) {
     const rows = await sql`SELECT r.*, c.name AS client_name, c.photo AS client_photo, c.gender AS client_gender, c.timezone AS client_tz,
-        m.starts_at AS current_starts_at, m.duration_min AS current_duration
+        m.starts_at AS current_starts_at, m.duration_min AS current_duration, m.series_id AS current_series
       FROM portal_requests r JOIN clients c ON c.id = r.client_id LEFT JOIN meetings m ON m.id = r.meeting_id
       WHERE r.status = 'pending' ORDER BY r.created_at`;
     const out = [];
@@ -842,7 +846,7 @@ export async function adminPortal(req, res, sql) {
       const cl = await clashesFor(sql, r.slots, r.duration_min, r.meeting_id ? [r.meeting_id] : []);
       x.slots = r.slots.map((s2, i) => ({ ...s2, clashes: cl[i], past: new Date(s2.starts_at).getTime() < Date.now() }));
       x.client = { id: r.client_id, name: r.client_name, photo: r.client_photo, gender: r.client_gender };
-      x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), duration_min: r.current_duration } : null;
+      x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), duration_min: r.current_duration, series: !!r.current_series } : null;
       out.push(x);
     }
     return json(res, 200, { requests: out });
@@ -970,13 +974,13 @@ export async function adminPortal(req, res, sql) {
 
   // the client page's side panel: requests, payments, activity and signals
   if (req.method === "GET" && act === "overview") {
-    const reqs = await sql`SELECT r.*, m.starts_at AS current_starts_at FROM portal_requests r LEFT JOIN meetings m ON m.id = r.meeting_id
+    const reqs = await sql`SELECT r.*, m.starts_at AS current_starts_at, m.series_id AS current_series FROM portal_requests r LEFT JOIN meetings m ON m.id = r.meeting_id
       WHERE r.client_id = ${c.id} ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 30`;
     // each open request's times, checked against your diary
     const out = [];
     for (const r of reqs) {
       const x = reqShape(r);
-      x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString() } : null;
+      x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), series: !!r.current_series } : null;
       if (r.status === "pending") {
         const cl = await clashesFor(sql, r.slots, r.duration_min, r.meeting_id ? [r.meeting_id] : []);
         x.slots = r.slots.map((s, i) => ({ ...s, clashes: cl[i], past: new Date(s.starts_at).getTime() < Date.now() }));

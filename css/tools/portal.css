@@ -498,3 +498,7 @@ img.pt-brand__mark { background: none !important; } /* the old black square behi
 .chat__pic img { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; background: var(--pk-soft); box-shadow: 0 2px 6px rgba(0,0,0,.12); }
 .chat__row:not(.is-first) .chat__msg { border-top-left-radius: 10px; }
 [dir="rtl"] .chat__row:not(.is-first) .chat__msg { border-top-right-radius: 10px; }
+
+/* a time that overlaps one of your own lessons */
+.pt-time.is-mine { opacity: 1; cursor: not-allowed; background: repeating-linear-gradient(-45deg, rgba(255, 92, 138, .08) 0 6px, transparent 6px 12px); border-style: dashed; color: var(--muted, #8a8494); display: grid; line-height: 1.1; }
+.pt-time.is-mine small { font-size: .62rem; font-weight: 700; color: #e0457b; }

@@ -117,6 +117,20 @@
     });
   }
 
+  /* tap a client's photo: see it full size */
+  document.addEventListener("click", function (ev) {
+    var img = ev.target.closest && ev.target.closest(".avatar img, .achat__pic img, .ib-pic img");
+    if (!img || /\/assets\/avatar-/.test(img.getAttribute("src") || "")) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var box = document.createElement("div");
+    box.className = "photo-lb";
+    box.innerHTML = '<img src="' + img.getAttribute("src").replace(/"/g, "&quot;") + '" alt="" /><button type="button" class="photo-lb__x" aria-label="Close">✕</button>';
+    var close = function () { box.classList.remove("is-on"); setTimeout(function () { box.remove(); }, 200); document.removeEventListener("keydown", esc2); };
+    var esc2 = function (e) { if (e.key === "Escape") close(); };
+    box.addEventListener("click", close); document.addEventListener("keydown", esc2);
+    document.body.appendChild(box); requestAnimationFrame(function () { box.classList.add("is-on"); });
+  }, true);
+
   function avatarHtml(client, extraClass) {
     var cls = "avatar " + (extraClass || "");
     if (client.photo) {
@@ -203,6 +217,8 @@
      (owner, 2026-10-16). #clients and #client/N keep the back button and a
      reload where they were. */
 
+  if (window.Quips) Quips.init({ who: "admin", bottom: 84 });
+
   function routeFromHash() {
     var m = /^#client\/(\d+)$/.exec(location.hash);
     if (m) return { name: "client", id: Number(m[1]) };
@@ -219,6 +235,7 @@
       if (url !== location.pathname + location.hash) history.pushState(null, "", url);
     }
     state.route = r.name;
+    if (window.Quips) Quips.say(r.name === "client" ? "admin-client" : r.name === "clients" ? "admin-clients" : "admin-home");
     if (r.name === "client") return openClient(r.id);
     state.clientId = null;
     if (!state.loaded || fresh) return loadClients();
@@ -2102,6 +2119,7 @@
       if (!chat || chat.id !== client.id) { msgs = []; lastId = 0; seenId = 0; }
       chat = { id: client.id, name: client.name, photo: client.photo, gender: client.gender, last_seen_at: client.last_seen_at };
       popMode = "chat"; showPop();
+      if (window.Quips) Quips.say("admin-chat");
       pop.innerHTML = '<div class="achat-pop__head"><button type="button" class="achat-pop__back" data-pop-list aria-label="' + esc(T("All chats", "كل المحادثات")) + '">‹</button><span class="achat-pop__pic">' + avatarHtml(chat, "avatar--sm") + '</span><div><b>' + esc(chat.name) + '</b><small data-pop-seen></small></div>' +
         (state.route === "client" && cur && cur.id === chat.id ? "" : '<button type="button" class="achat-pop__page" data-pop-page="' + chat.id + '" title="' + esc(T("Open their page", "افتح صفحته")) + '">↗</button>') +
         '<button type="button" class="achat-pop__x" data-pop-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
@@ -2111,14 +2129,14 @@
     }
     function drawList() {
       if (!popOpen || popMode !== "list") return;
-      var d = inboxData || { inbox: [] }, total = (d.unread || 0) + (d.pending || 0);
+      var d = inboxData || { inbox: [] }, total = d.unread || 0;
       pop.innerHTML = '<div class="achat-pop__head"><span class="achat-pop__ic">💬</span><div><b>' + esc(T("Chats", "المحادثات")) + "</b><small>" + esc(total ? T(total + " new", total + " جديد") : T("all caught up", "مفيش جديد")) + '</small></div><button type="button" class="achat-pop__x" data-pop-x aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
         ("PushManager" in window && !pushed ? '<button type="button" class="achat-pop__notif" data-ib-notif>🔔 ' + esc(T("Notify me on this device", "نبّهني على الجهاز ده")) + "</button>" : "") +
         '<div class="achat-list">' + ((d.inbox || []).map(function (x) {
           var l = x.last || {}, at = l.created_at ? new Date(l.created_at) : null;
-          return '<button type="button" class="achat-li' + (x.unread || x.pending ? " is-new" : "") + '" data-chat="' + x.id + '"><span class="ib-pic">' + avatarHtml(x, "avatar--sm") + '</span><span class="achat-li__t"><b>' + esc(x.name) + "</b><small>" + esc((l.sender === "admin" ? T("You: ", "إنت: ") : "") + (l.body || (l.file_name ? "📎 " + l.file_name : "")).slice(0, 70)) + "</small></span>" +
+          return '<button type="button" class="achat-li' + (x.unread ? " is-new" : "") + '" data-chat="' + x.id + '"><span class="ib-pic">' + avatarHtml(x, "avatar--sm") + '</span><span class="achat-li__t"><b>' + esc(x.name) + "</b><small>" + esc((l.sender === "admin" ? T("You: ", "إنت: ") : "") + (l.body || (l.file_name ? "📎 " + l.file_name : "")).slice(0, 70)) + "</small></span>" +
             '<span class="achat-li__end">' + (at ? "<small>" + esc(at.toDateString() === new Date().toDateString() ? tm(at.toISOString()) : at.toLocaleDateString(T("en-GB", "ar-EG"), { day: "numeric", month: "short" })) + "</small>" : "") +
-            (x.pending ? '<span class="ib-chip">📅 ' + x.pending + "</span>" : "") + (x.unread ? '<span class="ib-badge">' + x.unread + "</span>" : "") + "</span></button>";
+            (x.unread ? '<span class="ib-badge">' + x.unread + "</span>" : "") + "</span></button>";
         }).join("") || '<p class="muted achat-list__empty">' + esc(T("No conversations yet. When a client writes or asks for a lesson, it shows here.", "مفيش محادثات لسه. لما عميل يكتب أو يطلب درس، هيظهر هنا.")) + "</p>") + "</div>";
     }
     function closePop() { if (!popOpen) return; popOpen = false; pop.classList.remove("is-on"); fab.classList.remove("is-open"); setTimeout(function () { if (!popOpen) pop.hidden = true; }, 200); }
@@ -2407,23 +2425,37 @@
     /* one request card, the same on the clients home and inside the client (owner, 2026-12-02) */
     function rhCard(r, client, showWho) {
       var mine = myZone(), rp = r.repeat;
-      var kind = r.kind === "reschedule" ? (r.scope === "following" ? "🔁 " + T("Move this + all after it", "تغيير ده وكل اللي بعده") : "🔁 " + T("Move a lesson", "تغيير ميعاد")) : rp ? "🔁 " + T("Repeating", "متكرر") + " · " + (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("weekly", "كل أسبوع")) : "📅 " + T("New lesson", "درس جديد");
+      var inSeries = r.kind === "reschedule" && (r.scope === "following" || (r.current && r.current.series));
+      var kind = r.kind === "reschedule" ? (inSeries ? "🔁 " + T("Repeating lesson", "درس متكرر") : "↔️ " + T("Move a lesson", "تغيير ميعاد")) : rp ? "🔁 " + T("New repeating lessons", "دروس متكررة جديدة") + " · " + (rp.interval === 2 ? T("every 2 weeks", "كل أسبوعين") : T("weekly", "كل أسبوع")) : "📅 " + T("New lesson", "درس جديد");
+      var tags = [];
+      if (r.kind === "reschedule") tags.push(r.scope === "following" ? ["is-all", T("this day + all after it", "اليوم ده وكل اللي بعده")] : inSeries ? ["is-one", T("this day only", "اليوم ده بس")] : ["is-one", T("one lesson", "درس واحد")]);
+      if (r.kind === "reschedule" && r.current) tags.push(["is-day", T("from ", "من ") + when(r.current.starts_at, mine)]);
+      if (r.kind !== "reschedule" && rp) tags.push(["is-all", T(r.slots.length + " time" + (r.slots.length === 1 ? "" : "s") + " a week", r.slots.length + " مرة في الأسبوع")]);
+      var first = String(client.name || "").split(" ")[0];
+      var says = r.kind === "reschedule"
+        ? (r.scope === "following" ? T(first + " wants to move this lesson and every lesson after it in the series.", first + " عايز يغيّر الدرس ده وكل اللي بعده في السلسلة.")
+          : inSeries ? T(first + " wants to move only this day — the rest of the series stays the same.", first + " عايز يغيّر اليوم ده بس — باقي السلسلة زي ما هي.")
+          : T(first + " wants to move this lesson to another time.", first + " عايز يغيّر ميعاد الدرس ده."))
+        : rp ? T(first + " wants a repeating lesson. Confirming books the whole series.", first + " عايز درس متكرر. التأكيد بيحجز السلسلة كلها.")
+        : T(first + " picked " + r.slots.length + " time" + (r.slots.length === 1 ? "" : "s") + " — confirm the one that suits you.", first + " اختار " + r.slots.length + " أوقات — أكّد اللي يناسبك.");
       var age = Math.round((Date.now() - new Date(r.created_at)) / 60000), ago = age < 60 ? T(age + " min ago", "من " + age + " دقيقة") : age < 1440 ? T(Math.round(age / 60) + "h ago", "من " + Math.round(age / 60) + " ساعة") : T(Math.round(age / 1440) + " days ago", "من " + Math.round(age / 1440) + " يوم");
       return '<div class="rh">' +
         '<div class="rh__who">' + (showWho ? '<button type="button" class="rh__name" data-rh-open="' + client.id + '">' + avatarHtml(client, "avatar--sm") + "<b>" + esc(client.name) + "</b></button>" : "") +
-        '<span class="rh__kind">' + esc(kind) + " · " + r.duration_min + T(" min", " د") + '</span><small class="muted">' + esc(ago) + "</small></div>" +
+        '<span class="rh__kind">' + esc(kind) + " · " + r.duration_min + T(" min", " د") + "</span>" + tags.map(function (g) { return '<span class="rh__tag ' + g[0] + '">' + esc(g[1]) + "</span>"; }).join("") + '<small class="muted">' + esc(ago) + "</small></div>" +
+        '<p class="rh__says">' + esc(says) + "</p>" +
         (r.kind === "reschedule" && r.current ? '<div class="areq__ba"><span class="areq__was">' + esc(T("Now", "دلوقتي")) + " <b>" + esc(when(r.current.starts_at, mine)) + '</b></span><span class="areq__arrow">→</span><span>' + esc(T("wants:", "عايز:")) + "</span></div>" : "") +
         (r.note ? '<p class="rh__note">💬 ' + esc(r.note) + "</p>" : "") +
         '<div class="rh__slots">' + r.slots.map(function (x) {
+          var self = (x.clashes || []).filter(function (c) { return c.who && c.who.id === client.id; });
           var bad = x.clashes && x.clashes.length;
           var span2 = function (c) { return c.from_at ? Meet.fmtTime(new Date(c.from_at), mine) + " – " + Meet.fmtTime(new Date(c.to_at), mine) : c.from + " – " + c.to; };
-          var clash = bad ? x.clashes.slice(0, 2).map(function (c) {
+          var clash = self.length ? '<div class="rh__clash rh__clash--self"><span class="rh__clash-ic">🔁</span><span><b>' + esc(T("Already booked", "محجوز قبل كده")) + "</b> — " + esc(T("they have a lesson then", "عنده درس في الوقت ده")) + "<br><small>🕒 " + esc(span2(self[0])) + "</small></span></div>" : bad ? x.clashes.slice(0, 2).map(function (c) {
             return '<div class="rh__clash">' + (c.who ? avatarHtml(c.who, "avatar--xs") : '<span class="rh__clash-ic">' + (c.kind === "routine" ? "🔁" : "📌") + "</span>") +
               "<span><b>" + esc(c.who ? c.who.name : c.title) + "</b> " + esc(c.who ? T("has a lesson", "عنده درس") : T("is on your plan", "في خطتك")) + "<br><small>🕒 " + esc(span2(c)) + "</small></span></div>";
           }).join("") + (x.clashes.length > 2 ? '<small class="rh__more">+' + (x.clashes.length - 2) + " " + esc(T("more", "كمان")) + "</small>" : "")
             : '<div class="rh__free">✓ ' + esc(T("You're free then", "إنت فاضي الوقت ده")) + "</div>";
           return '<div class="rh__slot' + (bad ? " is-bad" : "") + (x.past ? " is-past" : "") + '"><div class="rh__top"><span><b>' + esc(when(x.starts_at, mine)) + "</b><small>🌍 " + esc(T("their time ", "توقيته ") + Meet.fmtTime(new Date(x.starts_at), r.tz)) + "</small></span>" +
-            (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm rh__ok" data-rh-ok="' + r.id + '" data-cid="' + client.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? " data-bad" : "") + ">✓ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>" + clash + "</div>";
+            (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : self.length ? '<span class="rh__dup">' + esc(T("duplicate", "مكرر")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm rh__ok" data-rh-ok="' + r.id + '" data-cid="' + client.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? " data-bad" : "") + ">✓ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>" + clash + "</div>";
         }).join("") + "</div>" +
         '<div class="rh__acts">' + (rp && r.slots.length > 1 ? '<button type="button" class="btn btn--primary btn--sm" data-rh-all="' + r.id + '" data-cid="' + client.id + '">✓ ' + esc(T("Confirm all weekly", "أكّد الكل أسبوعي")) + "</button>" : "") +
         '<button type="button" class="btn btn--ghost btn--sm" data-rh-offer="' + r.id + '" data-cid="' + client.id + '">🗓 ' + esc(T("Offer another time", "اعرض وقت تاني")) + '</button><button type="button" class="btn btn--ghost btn--sm rh__no" data-rh-no="' + r.id + '" data-cid="' + client.id + '">✕ ' + esc(T("Decline", "ارفض")) + "</button></div></div>";
@@ -2527,6 +2559,7 @@
         homeReqs = d.requests || [];
         reqHomeEl.hidden = !homeReqs.length;
         if (!homeReqs.length) { reqHomeEl.innerHTML = ""; return; }
+        if (window.Quips && !reqHome.said) { reqHome.said = true; Quips.say("admin-requests", true); }
         var mine = myZone();
         reqHomeEl.innerHTML = '<div class="card__head"><h2>📥 ' + esc(T("Requests waiting for you", "طلبات مستنياك")) + ' <span class="count">' + homeReqs.length + "</span></h2></div>" +
           '<div class="rh-list">' + homeReqs.map(function (r) { return rhCard(r, r.client, true); }).join("") + "</div>";
@@ -2578,7 +2611,7 @@
         }
         lastUnread = total;
         lastInbox = d.inbox || []; paintFlags();
-        inboxData = d; fab.hidden = false; fabCount(total); drawList();
+        inboxData = d; fab.hidden = false; fabCount(d.unread || 0); drawList();
         document.title = (total ? "(" + total + ") " : "") + document.title.replace(/^\(\d+\) /, "");
         ibTab.hidden = true;
         var tn = ibTab.querySelector(".ib-tab__n"); tn.hidden = !total; tn.textContent = total > 99 ? "99+" : total;
