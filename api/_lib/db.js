@@ -56,6 +56,107 @@ async function migrate(sql) {
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS timezone TEXT`;
   // owner, 2026-12-02: an exam plan — exam day, the days and hours they can study, the slot size
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS exam JSONB`;
+  // ---- the client portal (owner, 2026-12-02): chat, booking requests, files, packages for sale, payments, activity
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS onboarded_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`;
+  await sql`CREATE TABLE IF NOT EXISTS portal_messages (
+    id SERIAL PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'text',
+    body TEXT,
+    file_store TEXT, file_ref TEXT, file_name TEXT, file_type TEXT, file_size INTEGER, file_expires TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    read_at TIMESTAMPTZ
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS portal_messages_client_idx ON portal_messages (client_id, id)`;
+  await sql`CREATE TABLE IF NOT EXISTS portal_files (
+    id SERIAL PRIMARY KEY,
+    data BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE TABLE IF NOT EXISTS portal_requests (
+    id SERIAL PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    meeting_id INTEGER,
+    duration_min INTEGER NOT NULL,
+    tz TEXT NOT NULL,
+    slots JSONB NOT NULL,
+    note TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    counter JSONB,
+    chosen TIMESTAMPTZ,
+    answer TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    decided_at TIMESTAMPTZ
+  )`;
+  await sql`CREATE TABLE IF NOT EXISTS portal_packs (
+    id SERIAL PRIMARY KEY,
+    title TEXT,
+    hours NUMERIC NOT NULL,
+    price NUMERIC NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'AED',
+    months INTEGER NOT NULL DEFAULT 1,
+    popular BOOLEAN NOT NULL DEFAULT false,
+    active BOOLEAN NOT NULL DEFAULT true,
+    position INTEGER NOT NULL DEFAULT 0
+  )`;
+  await sql`CREATE TABLE IF NOT EXISTS portal_payments (
+    id SERIAL PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    pack_id INTEGER,
+    intent_id TEXT UNIQUE,
+    amount NUMERIC NOT NULL,
+    currency TEXT NOT NULL,
+    hours NUMERIC NOT NULL,
+    months INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'created',
+    package_id INTEGER,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    paid_at TIMESTAMPTZ
+  )`;
+  await sql`CREATE TABLE IF NOT EXISTS portal_events (
+    id BIGSERIAL PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    meta JSONB,
+    at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS portal_events_client_idx ON portal_events (client_id, at DESC)`;
+  // promo codes (owner, 2026-12-02): % or a fixed amount off, on one package or all, with optional limits
+  await sql`CREATE TABLE IF NOT EXISTS portal_promos (
+    id SERIAL PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'percent',
+    value NUMERIC NOT NULL,
+    pack_id INTEGER,
+    client_id INTEGER REFERENCES clients(id) ON DELETE CASCADE,
+    max_uses INTEGER,
+    used INTEGER NOT NULL DEFAULT 0,
+    expires_at DATE,
+    active BOOLEAN NOT NULL DEFAULT true,
+    note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS promo_id INTEGER`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS list_price NUMERIC`;
+  // VAT, the expiry policy they agreed to, invoices (owner, 2026-12-02)
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS discount NUMERIC`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS subtotal NUMERIC`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS vat NUMERIC`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS vat_rate NUMERIC`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS agreed_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS expires_on DATE`;
+  // phone and browser notifications that arrive with the page closed (Web Push); client_id NULL = the admin
+  await sql`CREATE TABLE IF NOT EXISTS push_subs (
+    endpoint TEXT PRIMARY KEY,
+    client_id INTEGER REFERENCES clients(id) ON DELETE CASCADE,
+    keys JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  // session minutes and lecture files go 40 days after the lesson; the name stays so the page can say so
+  await sql`ALTER TABLE client_sessions ADD COLUMN IF NOT EXISTS pdf_deleted_at TIMESTAMPTZ`;
   // Scheduled meetings — what is coming, as opposed to client_sessions, which
   // records what happened. starts_at is the instant; timezone is the zone it
   // was arranged in (the client's), which their reminder emails are written in.

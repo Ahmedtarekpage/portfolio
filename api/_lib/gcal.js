@@ -255,7 +255,16 @@ export async function gcal(req, res, sql) {
     const have = await sql`SELECT meeting_id, event_id, hash FROM gcal_meet`;
     const byId = Object.fromEntries(have.map((h) => [h.meeting_id, h]));
     const keep = new Set();
-    let made = 0, changed = 0, removed = 0, failed = 0;
+    let made = 0, changed = 0, removed = 0, failed = 0, meet = 0;
+    // owner, 2026-12-02: "instead of Zoom, auto-create a Google Meet link" — a meeting with no link gets one
+    // made by Google on its event, and that link is written back onto the meeting so the client sees it
+    const meetOf = (ev) => (ev && (ev.hangoutLink || ((ev.conferenceData || {}).entryPoints || []).find((e) => e.entryPointType === "video")?.uri)) || "";
+    const keepMeet = async (m, ev) => {
+      const link = meetOf(ev);
+      if (!link || !/^https:\/\/meet\.google\.com\//.test(link)) return;
+      const up = await sql`UPDATE meetings SET link = ${link} WHERE id = ${m.id} AND (link IS NULL OR link = '') RETURNING id`;
+      if (up.length) { meet++; m.link = link; }
+    };
     for (const m of rows) {
       keep.add(Number(m.id));
       const start = new Date(m.starts_at), end = new Date(start.getTime() + Number(m.duration_min) * 60000);
@@ -267,17 +276,24 @@ export async function gcal(req, res, sql) {
         reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 15 }] },
         extendedProperties: { private: { meeting: String(m.id) } },
       };
-      const hash = crypto.createHash("sha1").update(JSON.stringify(body)).digest("hex");
+      const wantMeet = !m.link;
+      const conf = wantMeet ? { conferenceData: { createRequest: { requestId: "m" + m.id + "-" + crypto.randomBytes(4).toString("hex"), conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {};
+      let hash = crypto.createHash("sha1").update(JSON.stringify(body)).digest("hex");
       const old = byId[m.id];
-      if (old && old.hash === hash) continue;
+      if (old && old.hash === hash && !wantMeet) continue;
       if (old) {
-        const p = await gfetch(tk.access, path + "/" + encodeURIComponent(old.event_id), { method: "PATCH", body: JSON.stringify(body) });
-        if (p.ok) { changed++; await sql`UPDATE gcal_meet SET hash = ${hash} WHERE meeting_id = ${m.id}`; continue; }
+        const p = await gfetch(tk.access, path + "/" + encodeURIComponent(old.event_id) + "?conferenceDataVersion=1", { method: "PATCH", body: JSON.stringify({ ...body, ...conf }) });
+        if (p.ok) {
+          if (wantMeet) await keepMeet(m, p.body);
+          if (old.hash !== hash) changed++;
+          await sql`UPDATE gcal_meet SET hash = ${hash} WHERE meeting_id = ${m.id}`; continue;
+        }
         await sql`DELETE FROM gcal_meet WHERE meeting_id = ${m.id}`;
       }
-      const c = await gfetch(tk.access, path, { method: "POST", body: JSON.stringify(body) });
+      const c = await gfetch(tk.access, path + "?conferenceDataVersion=1", { method: "POST", body: JSON.stringify({ ...body, ...conf }) });
       if (c.ok) {
         made++;
+        if (wantMeet) await keepMeet(m, c.body);
         await sql`INSERT INTO gcal_meet (meeting_id, event_id, hash) VALUES (${m.id}, ${c.body.id}, ${hash})
           ON CONFLICT (meeting_id) DO UPDATE SET event_id = EXCLUDED.event_id, hash = EXCLUDED.hash`;
       } else failed++;
@@ -292,7 +308,7 @@ export async function gcal(req, res, sql) {
       }
       await sql`DELETE FROM gcal_meet WHERE meeting_id = ${h.meeting_id}`;
     }
-    return json(res, 200, { ok: true, total: rows.length, made, changed, removed, failed });
+    return json(res, 200, { ok: true, total: rows.length, made, changed, removed, failed, meet });
   }
 
   if (act === "events") {

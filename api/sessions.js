@@ -18,6 +18,7 @@
 import { db } from "./_lib/db.js";
 import { withErrors, json, requireAuth } from "./_lib/util.js";
 import { handleMeetings, handleSettings } from "./_lib/meetings.js";
+import { adminPortal } from "./_lib/portal.js";
 import { handleUpload, checkUpload, attachUpload, dropUpload, parseInline } from "./_lib/files.js";
 
 
@@ -56,6 +57,7 @@ export default withErrors(async (req, res) => {
 
   if (req.query.resource === "meetings") return handleMeetings(req, res, sql);
   if (req.query.resource === "settings") return handleSettings(req, res, sql);
+  if (req.query.resource === "portal") return adminPortal(req, res, sql);
   if (req.query.resource === "upload") return handleUpload(req, res, sql);
 
   if (req.method === "POST") {

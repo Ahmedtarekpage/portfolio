@@ -1,0 +1,657 @@
+/* The client's own page, /c/<token> (owner, 2026-12-02: "like Preply", in English and Arabic).
+   Home · Lessons · Messages · Buy hours · Progress; the first-visit setup; asking for a lesson at the
+   times THEY are free, in their own time zone; moving and cancelling; chat with files and voice notes;
+   paying with Ziina (price + VAT, promo codes, the expiry policy confirmed first); invoices; notifications
+   with the page closed. Every request goes to /api/share?token=…&do=… */
+(function () {
+  "use strict";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var Meet = window.Meet;
+  var AR = !!(window.I18N && window.I18N.ar);
+  var t = function (en, ar) { return AR && ar != null ? ar : en; };
+  var LOC = AR ? "ar-EG" : "en-GB";
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function fmtH(n) { n = Math.round((Number(n) || 0) * 100) / 100; return (Number.isInteger(n) ? n : n.toFixed(1)) + t("h", " س"); }
+  function hrs(n) { n = Math.round((Number(n) || 0) * 100) / 100; var v = Number.isInteger(n) ? n : n.toFixed(1); return AR ? (n === 1 ? "ساعة" : n === 2 ? "ساعتين" : v + " ساعات") : v + "h"; }
+  function fmtDate(iso) { if (!iso) return "—"; return new Date(String(iso).slice(0, 10) + "T00:00:00Z").toLocaleDateString(LOC, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); }
+  function first(n) { return String(n || "").trim().split(/\s+/)[0] || ""; }
+  function money(n, cur) { return Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }) + " " + esc(cur || "AED"); }
+
+  // the static words in the page itself
+  if (AR) {
+    $$("[data-ar]").forEach(function (el) { el.textContent = el.getAttribute("data-ar"); });
+    $$("[data-ar-html]").forEach(function (el) { el.innerHTML = el.getAttribute("data-ar-html"); });
+    $$("[data-ar-ph]").forEach(function (el) { el.placeholder = el.getAttribute("data-ar-ph"); });
+  }
+  $("#langBtn").textContent = AR ? "English" : "عربي";
+  $("#langBtn").addEventListener("click", function () { try { localStorage.setItem("pt-lang", AR ? "en" : "ar"); } catch (e) {} location.reload(); });
+
+  var token = new URLSearchParams(location.search).get("token") || decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
+  var base = "/api/share?token=" + encodeURIComponent(token);
+  var D = null, tz = Meet.deviceZone(), tab = "home";
+
+  // installable on the phone (needed for notifications on iPhone), opening straight on this page
+  var mf = document.createElement("link"); mf.rel = "manifest"; mf.href = base + "&do=manifest"; document.head.appendChild(mf);
+
+  function api(act, body, method) {
+    var url = base + (act ? "&do=" + act : "");
+    var opt = { method: method || (body ? "POST" : "GET"), headers: { "Content-Type": "application/json" } };
+    if (body) opt.body = JSON.stringify(body);
+    return fetch(url, opt).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var e = new Error(d.error || t("Something went wrong", "حصلت مشكلة")); e.data = d; e.status = r.status; throw e; } return d; });
+    });
+  }
+  function track(kind, meta) { fetch(base + "&do=track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: kind, meta: meta || null }), keepalive: true }).catch(function () {}); }
+  var toastT;
+  function toast(msg, bad) { var x = $("#toast"); x.textContent = msg; x.className = "pt-toast" + (bad ? " is-bad" : ""); x.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { x.hidden = true; }, 4200); }
+  function when(iso, z, o) { return Meet.fmt(new Date(iso), z || tz, o || { weekday: "short", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(new Date(iso), z || tz); }
+
+  /* ---------------- modal ---------------- */
+  var onClose = null;
+  function modal(html, close) { $("#modalBox").innerHTML = html; $("#modal").hidden = false; document.body.classList.add("pt-lock"); onClose = close || null; var f = $("#modalBox input:not([type=checkbox]), #modalBox textarea, #modalBox select"); if (f && window.innerWidth > 700) setTimeout(function () { f.focus(); }, 60); }
+  function shut() { $("#modal").hidden = true; document.body.classList.remove("pt-lock"); if (onClose) { var f = onClose; onClose = null; f(); } }
+  $("#modal").addEventListener("click", function (e) { if ((e.target.id === "modal" && !$("#modal").classList.contains("is-locked")) || e.target.closest("[data-close]")) shut(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("#modal").hidden && !$("#modal").classList.contains("is-locked")) shut(); });
+  function steps(i, n) { var s = ""; for (var k = 0; k < n; k++) s += '<i class="' + (k < i ? "done" : k === i ? "on" : "") + '"></i>'; return '<div class="pt-steps">' + s + "</div>"; }
+  var X = '<button type="button" class="pt-x" data-close aria-label="' + t("Close", "قفل") + '">✕</button>';
+
+  /* ---------------- load ---------------- */
+  function load(firstTime) {
+    return fetch(base).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || t("Invalid link", "اللينك مش شغال")); return d; }); }).then(function (d) {
+      D = d;
+      var saved = null; try { saved = localStorage.getItem("pt-tz"); } catch (e) {}
+      if (d.profile && d.profile.timezone && Meet.isZone(d.profile.timezone)) tz = d.profile.timezone;
+      if (saved && Meet.isZone(saved)) tz = saved;
+      $("#view-loading").hidden = true; $("#view-app").hidden = false;
+      render();
+      if (firstTime) {
+        track("open");
+        if (!d.profile.onboarded) onboarding();
+        afterPay();
+      }
+    });
+  }
+
+  /* ---------------- tabs ---------------- */
+  function go(x, quiet) {
+    if (!document.querySelector('[data-panel="' + x + '"]')) x = "home";
+    tab = x;
+    $$(".pt-tab").forEach(function (p) { p.hidden = p.getAttribute("data-panel") !== x; });
+    $$("[data-tab]").forEach(function (a) { a.classList.toggle("is-on", a.getAttribute("data-tab") === x); });
+    if (!quiet) { track("tab:" + x); if (x === "buy") track("pack_view"); }
+    if (x === "messages") chatOpen(); else chatStop();
+    if (x === "progress" && D) renderChart();
+    window.scrollTo(0, 0);
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("[data-tab]"); if (a) { e.preventDefault(); history.replaceState(null, "", "#" + a.getAttribute("data-tab")); go(a.getAttribute("data-tab")); }
+    if (e.target.closest("[data-book]")) bookWizard();
+  });
+
+  /* ---------------- render ---------------- */
+  function render() {
+    var tt = D.totals, name = first(D.profile.name || D.name);
+    document.title = t("Your lessons — ", "دروسك — ") + (D.profile.name || D.name);
+    var h = new Date().getHours();
+    $("#hello").textContent = (h < 12 ? t("Good morning", "صباح الخير") : h < 18 ? t("Good afternoon", "مساء الخير") : t("Good evening", "مساء النور")) + (name ? t(", ", " يا ") + name : "") + " 👋";
+    var up = upcoming();
+    $("#helloSub").textContent = up.length ? t(up.length + " lesson" + (up.length === 1 ? "" : "s") + " coming up", up.length === 1 ? "عندك درس جاي" : "عندك " + up.length + " دروس جاية") + " · " + t("times in ", "المواعيد بتوقيت ") + Meet.zoneLabel(tz)
+      : t("Nothing booked yet — pick a time that suits you.", "مفيش حاجة محجوزة لسه — اختار وقت يناسبك.");
+    $("#topBal").textContent = t(fmtH(tt.available) + " left", "فاضلك " + hrs(tt.available));
+    avatar($("#meBtn"));
+    renderAlerts(); renderNext(); renderRequests(); renderBalance(); renderCalCard(); renderLessons(); renderPacks(); renderProgress();
+    badge(D.unread || 0);
+  }
+  function avatar(el) {
+    if (D.photo) el.innerHTML = '<img src="' + esc(D.photo) + '" alt="" />';
+    else el.textContent = (first(D.profile.name || D.name) || "?").charAt(0).toUpperCase();
+  }
+  function upcoming() { var now = Date.now(); return (D.meetings || []).filter(function (m) { return new Date(m.starts_at).getTime() + m.duration_min * 60000 > now; }).sort(function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); }); }
+  function freeHours() { var booked = upcoming().reduce(function (s, m) { return s + m.duration_min / 60; }, 0); return Math.max(0, (D.totals.available || 0) - booked); }
+  function daysTo(iso) { return Math.round((new Date(String(iso).slice(0, 10) + "T12:00:00") - new Date().setHours(12, 0, 0, 0)) / 864e5); }
+
+  function renderAlerts() {
+    var out = [], tt = D.totals;
+    (D.requests || []).filter(function (r) { return r.status === "countered"; }).forEach(function (r) {
+      out.push('<div class="pt-alert pt-alert--offer"><b>🕐 ' + t("Ahmed offered a new time", "أحمد اقترح وقت تاني") + "</b><span>" + esc(when(r.counter.starts_at)) + (r.answer ? " — " + esc(r.answer) : "") +
+        '</span><div class="pt-alert__acts"><button type="button" class="pt-btn pt-btn--main pt-btn--sm" data-ans="' + r.id + '" data-yes="1">✅ ' + t("Accept", "موافق") + '</button><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-ans="' + r.id + '">' + t("Decline", "لا مش مناسب") + "</button></div></div>");
+    });
+    if (tt.nextExpiry && tt.nextExpiry.hours > 0 && daysTo(tt.nextExpiry.date) <= 14) {
+      var d = daysTo(tt.nextExpiry.date);
+      out.push('<div class="pt-alert pt-alert--warn"><b>⏳ ' + t(fmtH(tt.nextExpiry.hours) + " expire " + (d <= 0 ? "today" : "in " + d + " day" + (d === 1 ? "" : "s")), hrs(tt.nextExpiry.hours) + " هتنتهي " + (d <= 0 ? "النهارده" : "بعد " + d + " يوم")) + "</b><span>" +
+        t("Book before " + fmtDate(tt.nextExpiry.date) + " so you don't lose them.", "احجز قبل " + fmtDate(tt.nextExpiry.date) + " عشان متضيعش.") +
+        '</span><div class="pt-alert__acts"><button type="button" class="pt-btn pt-btn--main pt-btn--sm" data-book>' + t("Book now", "احجز دلوقتي") + "</button></div></div>");
+    }
+    if ((tt.available || 0) <= 1 && D.packs && D.packs.length) out.push('<div class="pt-alert"><b>💳 ' + (tt.available > 0 ? t("Only " + fmtH(tt.available) + " left", "فاضلك " + hrs(tt.available) + " بس") : t("No hours left", "الساعات خلصت")) + "</b><span>" + t("Top up to keep your lessons going.", "اشحن ساعات عشان دروسك تكمل.") + '</span><div class="pt-alert__acts"><a class="pt-btn pt-btn--main pt-btn--sm" href="#buy" data-tab="buy">' + t("Buy hours", "اشتري ساعات") + "</a></div></div>");
+    if (pushable() && !pushOn && !localStorage.getItem("pt-push-ask")) out.push('<div class="pt-alert pt-alert--soft"><b>🔔 ' + t("Get notified on your phone", "خلي التنبيهات توصلك على موبايلك") + "</b><span>" + t("New messages, confirmed lessons and offers — even with this page closed.", "رسايل جديدة، دروس اتأكدت وعروض — حتى لو الصفحة مقفولة.") +
+      '</span><div class="pt-alert__acts"><button type="button" class="pt-btn pt-btn--main pt-btn--sm" data-push>' + t("Turn on", "شغّلها") + '</button><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-push-no>' + t("Not now", "مش دلوقتي") + "</button></div></div>");
+    $("#alerts").innerHTML = out.join("");
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-ans]"); if (!b) return;
+    var yes = b.hasAttribute("data-yes");
+    b.disabled = true;
+    api("answer", { request_id: Number(b.getAttribute("data-ans")), accept: yes }).then(function () {
+      toast(yes ? t("Booked ✅ See you then!", "اتحجز ✅ نشوفك ساعتها!") : t("Okay — pick other times whenever you like.", "تمام — اختار أوقات تانية وقت ما تحب.")); return load();
+    }).catch(function (er) { toast(er.message, true); b.disabled = false; });
+  });
+
+  function actions(m, st) {
+    if (st === "past" || st === "live") return "";
+    return '<button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-move="' + m.id + '">🔁 ' + t("Reschedule", "غيّر الميعاد") + '</button><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm pt-btn--red" data-cancel="' + m.id + '">' + t("Cancel", "إلغاء") + "</button>";
+  }
+  function card(m, hero) {
+    var pend = (D.requests || []).filter(function (r) { return r.meeting_id === m.id && (r.status === "pending" || r.status === "countered"); })[0];
+    return Meet.cardHtml(m, new Date(), { tz: tz, hero: !!hero, noLinkText: t("The link will appear here", "اللينك هيظهر هنا"), lectureBase: base + "&meeting=", actions: actions }) +
+      (pend ? '<p class="pt-pend">🔁 ' + t("You asked to move this lesson — it stays at this time until Ahmed confirms.", "طلبت تغيّر ميعاد الدرس ده — هيفضل في ميعاده لحد ما أحمد يأكّد.") + "</p>" : "");
+  }
+  function renderNext() {
+    var up = upcoming(), el = $("#nextCard");
+    if (!up.length) {
+      el.innerHTML = '<div class="pt-empty"><div class="pt-big">🗓️</div><h3>' + t("No lesson booked", "مفيش درس محجوز") + '</h3><p class="pt-muted">' + t("Tell Ahmed when you are free — he confirms one of your times.", "قول لأحمد إمتى إنت فاضي — وهو يأكّد وقت منهم.") + '</p><button type="button" class="pt-btn pt-btn--main" data-book>' + t("Book a lesson", "احجز درس") + "</button></div>";
+      return;
+    }
+    el.innerHTML = '<div class="pt-card__head"><h3>' + t("Next lesson", "الدرس الجاي") + "</h3>" + (up.length > 1 ? '<a href="#lessons" data-tab="lessons">' + t("All " + up.length + " →", "الكل (" + up.length + ") ←") + "</a>" : "") + "</div>" + card(up[0], true) +
+      (up.length > 1 ? '<div class="pt-mini">' + up.slice(1, 4).map(function (m) { return '<div class="pt-mini__row"><b>' + esc(when(m.starts_at)) + "</b><span>" + m.duration_min + t(" min", " دقيقة") + (m.topic ? " · " + esc(m.topic) : "") + "</span></div>"; }).join("") + "</div>" : "");
+  }
+  var STATUS = { pending: ["⏳", t("Waiting for Ahmed", "مستني أحمد")], countered: ["🕐", t("Ahmed offered another time", "أحمد اقترح وقت تاني")], approved: ["✅", t("Confirmed", "اتأكد")], declined: ["❌", t("Ahmed can't make it", "أحمد مش هيقدر")], declined_by_client: ["↩️", t("You declined the offer", "رفضت الاقتراح")], withdrawn: ["↩️", t("Withdrawn", "اتسحب")] };
+  function renderRequests() {
+    var list = (D.requests || []).filter(function (r) { return r.status !== "withdrawn"; }), el = $("#reqCard");
+    el.hidden = !list.length; if (!list.length) return;
+    el.innerHTML = '<div class="pt-card__head"><h3>' + t("Your requests", "طلباتك") + "</h3></div>" + list.map(function (r) {
+      var s = STATUS[r.status] || ["•", r.status];
+      return '<div class="pt-req pt-req--' + r.status + '"><div class="pt-req__top"><span>' + s[0] + " <b>" + (r.kind === "book" ? t("New lesson", "درس جديد") : t("Move a lesson", "تغيير ميعاد")) + "</b> · " + r.duration_min + t(" min", " دقيقة") + '</span><span class="pt-tag">' + esc(s[1]) + "</span></div>" +
+        (r.status === "approved" && r.chosen ? '<div class="pt-req__when">📅 ' + esc(when(r.chosen)) + "</div>"
+          : r.status === "countered" ? '<div class="pt-req__when">🕐 ' + esc(when(r.counter.starts_at)) + '</div><div class="pt-alert__acts"><button type="button" class="pt-btn pt-btn--main pt-btn--sm" data-ans="' + r.id + '" data-yes="1">' + t("Accept", "موافق") + '</button><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-ans="' + r.id + '">' + t("Decline", "لا") + "</button></div>"
+          : '<div class="pt-req__slots">' + r.slots.map(function (x) { return "<span>" + esc(when(x.starts_at)) + "</span>"; }).join("") + "</div>") +
+        (r.answer ? '<p class="pt-muted pt-req__note">💬 ' + esc(r.answer) + "</p>" : "") +
+        (r.status === "pending" ? '<button type="button" class="pt-link" data-withdraw="' + r.id + '">' + t("Withdraw", "اسحب الطلب") + "</button>" : "") + "</div>";
+    }).join("");
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-withdraw]"); if (!b) return;
+    api("withdraw", { request_id: Number(b.getAttribute("data-withdraw")) }).then(function () { toast(t("Withdrawn", "اتسحب")); return load(); }).catch(function (er) { toast(er.message, true); });
+  });
+  function renderBalance() {
+    var tt = D.totals, free = freeHours(), booked = Math.max(0, (tt.available || 0) - free), pct = tt.purchased ? Math.min(100, Math.round(((tt.used || 0) / tt.purchased) * 100)) : 0;
+    $("#balCard").innerHTML = '<div class="pt-card__head"><h3>' + t("Your hours", "ساعاتك") + '</h3><a href="#buy" data-tab="buy">' + t("Buy more", "اشتري أكتر") + "</a></div>" +
+      '<div class="pt-balance__big">' + fmtH(tt.available) + "<small>" + t("left", "فاضلين") + "</small></div>" +
+      '<div class="pt-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="pt-balance__rows"><span>🟢 ' + t("Free to book", "متاح للحجز") + " <b>" + fmtH(free) + "</b></span><span>📅 " + t("Booked", "محجوز") + " <b>" + fmtH(booked) + "</b></span><span>✅ " + t("Done", "خلصت") + " <b>" + fmtH(tt.used) + "</b></span>" +
+      (tt.nextExpiry && tt.nextExpiry.hours > 0 ? '<span class="pt-red">⏳ ' + t(fmtH(tt.nextExpiry.hours) + " expire", hrs(tt.nextExpiry.hours) + " بتنتهي") + " <b>" + fmtDate(tt.nextExpiry.date) + "</b></span>" : "") + "</div>";
+  }
+  function gcalUrl() { return "https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(String(D.calendar_url).replace(/^https:/, "webcal:")); }
+  function renderCalCard() {
+    $("#calCard").innerHTML = '<div class="pt-card__head"><h3>🗓️ ' + t("Your calendar", "الكالندر بتاعك") + '</h3></div><p class="pt-muted">' + t("Your lessons show up in your own calendar, with a reminder 15 minutes before.", "دروسك بتظهر في الكالندر بتاعك، مع تنبيه قبلها بربع ساعة.") + "</p>" +
+      '<div class="pt-row"><a class="pt-btn pt-btn--ghost pt-btn--sm" target="_blank" rel="noopener" href="' + esc(gcalUrl()) + '" data-trk="gcal">Google Calendar</a><a class="pt-btn pt-btn--ghost pt-btn--sm" href="' + esc(String(D.calendar_url).replace(/^https:/, "webcal:")) + '" data-trk="ical">Apple / Outlook</a></div>' +
+      (pushable() ? '<div class="pt-row"><button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-push>🔔 ' + (pushOn ? t("Notifications on ✓", "التنبيهات شغالة ✓") : t("Turn on notifications", "شغّل التنبيهات")) + "</button></div>" : iosHint()) +
+      '<p class="pt-muted pt-small">' + t("Times shown in ", "المواعيد بتوقيت ") + "<b>" + esc(Meet.zoneLabel(tz)) + '</b> · <button type="button" class="pt-link" data-tz>' + t("change", "غيّر") + "</button></p>";
+  }
+  document.addEventListener("click", function (e) { var a = e.target.closest("[data-trk]"); if (a) track("calendar:" + a.getAttribute("data-trk")); if (e.target.closest("[data-tz]")) tzPicker(); });
+  function tzPicker() {
+    modal("<h2>" + t("Your time zone", "منطقتك الزمنية") + '</h2><p class="pt-muted">' + t("All times on this page follow it.", "كل المواعيد في الصفحة ماشية عليها.") + '</p><select id="tzSel" class="pt-input"></select><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Cancel", "إلغاء") + '</button><button type="button" class="pt-btn pt-btn--main" id="tzOk">' + t("Save", "احفظ") + "</button></div>");
+    Meet.fillZoneSelect($("#tzSel"), tz, [tz, Meet.deviceZone()]);
+    $("#tzOk").onclick = function () { tz = $("#tzSel").value; try { localStorage.setItem("pt-tz", tz); } catch (e) {} shut(); render(); };
+  }
+
+  /* ---------------- notifications with the page closed (Web Push) ---------------- */
+  var pushOn = false;
+  function pushable() { return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && D && D.portal && D.portal.push_key; }
+  function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent); }
+  function iosHint() {
+    if (!isIOS() || window.navigator.standalone) return "";
+    return '<p class="pt-muted pt-small">🔔 ' + t("On iPhone: tap Share → “Add to Home Screen”, open it from there, then turn on notifications.", "على الآيفون: دوس مشاركة ← «إضافة إلى الشاشة الرئيسية»، افتحها من هناك، وبعدين شغّل التنبيهات.") + "</p>";
+  }
+  function b64key(s) { var p = "=".repeat((4 - (s.length % 4)) % 4), r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+  function pushStart() {
+    if (!pushable()) return Promise.resolve(false);
+    return navigator.serviceWorker.register("/portal-sw.js", { scope: "/" }).then(function (reg) {
+      return Notification.requestPermission().then(function (perm) {
+        if (perm !== "granted") throw new Error(t("Notifications are blocked in this browser's settings.", "التنبيهات مقفولة من إعدادات المتصفح."));
+        return reg.pushManager.getSubscription().then(function (s) { return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(D.portal.push_key) }); });
+      });
+    }).then(function (sub) { return api("push", { sub: sub.toJSON() }); }).then(function () { pushOn = true; localStorage.setItem("pt-push-ask", "1"); return true; });
+  }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration("/").then(function (reg) { if (reg && reg.pushManager) reg.pushManager.getSubscription().then(function (s) { pushOn = !!s; if (s && D) { api("push", { sub: s.toJSON() }).catch(function () {}); render(); } }); }).catch(function () {});
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-push-no]")) { localStorage.setItem("pt-push-ask", "1"); renderAlerts(); return; }
+    var b = e.target.closest("[data-push]"); if (!b) return;
+    b.disabled = true;
+    pushStart().then(function () { toast("🔔 " + t("Notifications are on — even with this page closed.", "التنبيهات اشتغلت — حتى والصفحة مقفولة.")); track("push_on"); render(); })
+      .catch(function (er) { toast(er.message, true); b.disabled = false; });
+  });
+
+  /* ---------------- lessons ---------------- */
+  var seg = "up";
+  $("#lessonSeg").addEventListener("click", function (e) { var b = e.target.closest("[data-seg]"); if (!b) return; seg = b.getAttribute("data-seg"); $$("#lessonSeg button").forEach(function (x) { x.classList.toggle("is-on", x === b); }); renderLessons(); });
+  function renderLessons() {
+    var el = $("#lessonList");
+    if (seg === "up") {
+      var up = upcoming();
+      el.innerHTML = up.length ? '<div class="pt-list">' + up.map(function (m) { return '<div class="pt-card">' + card(m) + "</div>"; }).join("") + "</div>"
+        : '<div class="pt-card pt-empty"><div class="pt-big">📭</div><h3>' + t("Nothing coming up", "مفيش دروس جاية") + '</h3><button type="button" class="pt-btn pt-btn--main" data-book>' + t("Book a lesson", "احجز درس") + "</button></div>";
+      return;
+    }
+    var past = D.sessions || [];
+    el.innerHTML = past.length ? '<div class="pt-card"><div class="pt-past">' + past.map(function (s) {
+      var d = new Date(String(s.session_date).slice(0, 10) + "T12:00:00");
+      return '<div class="pt-past__row"><div class="pt-past__d"><b>' + d.getDate() + "</b><small>" + d.toLocaleDateString(LOC, { month: "short" }) + "</small></div>" +
+        '<div class="pt-past__t"><b>' + esc(s.topic || t("Lesson", "درس")) + "</b><small>" + fmtH(s.hours) + "</small></div>" +
+        (s.has_pdf ? fileChip(s) : s.pdf_deleted_at && s.pdf_name ? '<span class="pt-gone">🗑️ ' + t("file deleted after 40 days", "الملف اتمسح بعد 40 يوم") + "</span>" : "") + "</div>";
+    }).join("") + "</div></div>" : '<div class="pt-card pt-empty"><h3>' + t("No past lessons yet", "مفيش دروس فاتت لسه") + "</h3></div>";
+  }
+  document.addEventListener("click", function (e) {
+    var mv = e.target.closest("[data-move]"); if (mv) return bookWizard(meetingById(Number(mv.getAttribute("data-move"))));
+    var cn = e.target.closest("[data-cancel]"); if (cn) return cancelWizard(meetingById(Number(cn.getAttribute("data-cancel"))));
+  });
+  function meetingById(id) { return (D.meetings || []).filter(function (m) { return m.id === id; })[0]; }
+
+  /* ---------------- booking: the times THEY are free, in their zone ---------------- */
+  function lenLabel(n) { return n < 60 ? n + t(" min", " دقيقة") : AR ? hrs(n / 60) : fmtH(n / 60); }
+  function bookWizard(move) {
+    var lengths = (D.portal && D.portal.lengths) || [30, 60, 90];
+    var st = { step: 0, tz: tz, len: move ? move.duration_min : (lengths.indexOf(60) >= 0 ? 60 : lengths[0]), day: null, picks: [], note: "" };
+    var STEPS = move ? ["zone", "times", "send"] : ["zone", "length", "times", "send"];
+    track(move ? "move_start" : "book_start");
+    var free = freeHours();
+    if (!move && free < Math.min.apply(null, lengths) / 60) {
+      modal('<div class="pt-center"><div class="pt-big">💳</div><h2>' + t("Not enough hours", "الساعات مش كفاية") + '</h2><p class="pt-muted">' + t("You have " + fmtH(free) + " free to book. Top up and pick your times right after.", "متاحلك " + hrs(free) + " للحجز. اشحن ساعات واختار مواعيدك بعدها على طول.") + "</p>" +
+        '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Later", "بعدين") + '</button><a class="pt-btn pt-btn--main" href="#buy" data-tab="buy" data-close>' + t("Buy hours", "اشتري ساعات") + "</a></div></div>");
+      return;
+    }
+    var days;
+    function makeDays() { days = []; for (var i = 0; i < 28; i++) days.push(Meet.localFields(new Date(Date.now() + i * 864e5), st.tz).date); days = days.filter(function (v, k, a) { return a.indexOf(v) === k; }); st.day = days[0]; }
+    makeDays();
+    function pretty(p) { return when(Meet.zonedToUtc(p, st.tz).toISOString(), st.tz); }
+    function draw() {
+      var key = STEPS[st.step], body = "";
+      if (key === "zone") {
+        body = "<h2>" + t("Where are you?", "إنت فين؟") + '</h2><p class="pt-muted">' + t("Pick your time zone — every time you choose will be in it.", "اختار منطقتك الزمنية — كل الأوقات اللي هتختارها هتبقى بيها.") + '</p><select id="bzTz" class="pt-input"></select><p class="pt-fb" id="bzNow"></p>';
+      } else if (key === "length") {
+        body = "<h2>" + t("How long?", "قد إيه؟") + '</h2><p class="pt-muted">' + t("You have <b>" + fmtH(free) + "</b> free to book.", "متاحلك <b>" + hrs(free) + "</b> للحجز.") + '</p><div class="pt-picks">' + lengths.map(function (n) {
+          var ok = n / 60 <= free + 1e-9;
+          return '<button type="button" class="pt-pick' + (st.len === n ? " is-on" : "") + '" data-len="' + n + '"' + (ok ? "" : " disabled") + "><b>" + lenLabel(n) + "</b><small>" + (ok ? t("after: " + fmtH(free - n / 60) + " free", "بعدها: " + hrs(free - n / 60) + " متاحة") : t("not enough hours", "الساعات مش كفاية")) + "</small></button>";
+        }).join("") + "</div>";
+      } else if (key === "times") {
+        var dayBtns = days.map(function (d) {
+          var dt = new Date(d + "T12:00:00"), n = st.picks.filter(function (p) { return p.indexOf(d) === 0; }).length;
+          return '<button type="button" class="pt-day' + (st.day === d ? " is-on" : "") + '" data-day="' + d + '"><small>' + dt.toLocaleDateString(LOC, { weekday: "short" }) + "</small><b>" + dt.getDate() + "</b><small>" + dt.toLocaleDateString(LOC, { month: "short" }) + "</small>" + (n ? "<i>" + n + "</i>" : "") + "</button>";
+        }).join("");
+        var nowLocal = Meet.localFields(new Date(Date.now() + 60 * 60000), st.tz);
+        var parts = [["🌅 " + t("Morning", "الصبح"), 7, 12], ["☀️ " + t("Afternoon", "الضهر"), 12, 17], ["🌙 " + t("Evening", "بالليل"), 17, 24]].map(function (p) {
+          var chips = "";
+          for (var m = p[1] * 60; m < p[2] * 60; m += 30) {
+            var hm = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"), k = st.day + "T" + hm;
+            if (st.day < nowLocal.date || (st.day === nowLocal.date && hm <= nowLocal.time)) continue;
+            var lbl = ((Math.floor(m / 60) % 12) || 12) + ":" + hm.slice(3) + (m < 720 ? t(" am", " ص") : t(" pm", " م"));
+            chips += '<button type="button" class="pt-time' + (st.picks.indexOf(k) >= 0 ? " is-on" : "") + '" data-slot="' + k + '">' + lbl + "</button>";
+          }
+          return chips ? '<div class="pt-part"><span>' + p[0] + '</span><div class="pt-times">' + chips + "</div></div>" : "";
+        }).join("");
+        var exp = D.totals.nextExpiry, late = exp && exp.hours > 0 ? st.picks.filter(function (p) { return p.slice(0, 10) > String(exp.date).slice(0, 10); }).length : 0;
+        body = "<h2>" + t("When are you free?", "إنت فاضي إمتى؟") + '</h2><p class="pt-muted">' + t("Tap <b>2–3 times</b> that work for you (" + esc(Meet.zoneLabel(st.tz)) + "). Ahmed confirms one, or suggests another.", "اختار <b>2–3 أوقات</b> تناسبك (" + esc(Meet.zoneLabel(st.tz)) + "). أحمد هيأكّد واحد، أو يقترح غيره.") + "</p>" +
+          '<div class="pt-days">' + dayBtns + "</div>" + (parts || '<p class="pt-muted">' + t("No times left on this day — pick another day.", "مفيش أوقات فاضلة في اليوم ده — اختار يوم تاني.") + "</p>") +
+          '<div class="pt-chosen">' + (st.picks.length ? st.picks.map(function (p) { return '<span class="pt-chip">' + esc(pretty(p)) + ' <button type="button" data-unpick="' + p + '" aria-label="' + t("Remove", "شيل") + '">✕</button></span>'; }).join("") : '<span class="pt-muted">' + t("No times picked yet", "لسه مختارتش أوقات") + "</span>") + "</div>" +
+          (st.picks.length === 1 ? '<p class="pt-fb">👍 ' + t("One more time or two makes it easier to find a match.", "وقت أو اتنين كمان بيسهّلوا نلاقي ميعاد مناسب.") + "</p>" : st.picks.length >= 2 ? '<p class="pt-fb pt-fb--ok">✅ ' + t(st.picks.length + " times — great.", st.picks.length + " أوقات — تمام كده.") + "</p>" : "") +
+          (late ? '<p class="pt-fb pt-fb--warn">⏳ ' + t(fmtH(exp.hours) + " of your hours expire on " + fmtDate(exp.date) + ". A lesson after that date won't use them.", hrs(exp.hours) + " من ساعاتك بتنتهي " + fmtDate(exp.date) + ". الدرس بعد التاريخ ده مش هيستخدمهم.") + "</p>" : "");
+      } else {
+        body = "<h2>" + (move ? t("Move this lesson?", "تغيّر ميعاد الدرس ده؟") : t("Ready to send", "جاهز تبعت")) + '</h2><div class="pt-sum">' +
+          (move ? "<div><span>" + t("Now", "دلوقتي") + "</span><b>" + esc(when(move.starts_at, st.tz)) + "</b></div>" : "") +
+          "<div><span>" + t("Length", "المدة") + "</span><b>" + lenLabel(st.len) + "</b></div><div><span>" + t("Your times", "أوقاتك") + "</span><b>" + st.picks.map(function (p) { return esc(pretty(p)); }).join("<br>") + "</b></div><div><span>" + t("Time zone", "المنطقة الزمنية") + "</span><b>" + esc(Meet.zoneLabel(st.tz)) + "</b></div>" +
+          (move ? "" : "<div><span>" + t("After this", "بعدها") + "</span><b>" + t(fmtH(free - st.len / 60) + " free to book", hrs(free - st.len / 60) + " متاحة للحجز") + "</b></div>") + "</div>" +
+          '<textarea id="bzNote" class="pt-input" rows="3" placeholder="' + t("Anything Ahmed should know? (topic, homework…)", "عايز تقول لأحمد حاجة؟ (الموضوع، الواجب…)") + '">' + esc(st.note) + "</textarea>" +
+          (move ? '<p class="pt-fb">' + t("Your lesson stays at its current time until Ahmed confirms the new one.", "درسك هيفضل في ميعاده لحد ما أحمد يأكّد الجديد.") + "</p>" : '<p class="pt-fb">' + t("Hours are only used when the lesson happens.", "الساعات بتتحسب بس لما الدرس يحصل.") + "</p>");
+      }
+      var last = st.step === STEPS.length - 1, canNext = key !== "times" || st.picks.length > 0;
+      modal(X + steps(st.step, STEPS.length) + body +
+        '<div class="pt-modal__acts">' + (st.step ? '<button type="button" class="pt-btn pt-btn--ghost" data-bz="back">' + t("← Back", "→ رجوع") + "</button>" : '<button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Cancel", "إلغاء") + "</button>") +
+        '<button type="button" class="pt-btn pt-btn--main" data-bz="' + (last ? "send" : "next") + '"' + (canNext ? "" : " disabled") + ">" + (last ? (move ? t("Send request", "ابعت الطلب") : t("Send to Ahmed ✓", "ابعت لأحمد ✓")) : t("Next →", "التالي ←")) + "</button></div>");
+      if (key === "zone") {
+        Meet.fillZoneSelect($("#bzTz"), st.tz, [st.tz, tz, Meet.deviceZone()]);
+        var nowFb = function () { $("#bzNow").textContent = "🕐 " + t("It's " + Meet.fmtTime(new Date(), st.tz) + " for you now, " + Meet.fmt(new Date(), st.tz, { weekday: "long" }) + ".", "الساعة عندك دلوقتي " + Meet.fmtTime(new Date(), st.tz) + "، يوم " + Meet.fmt(new Date(), st.tz, { weekday: "long" }) + "."); };
+        nowFb(); $("#bzTz").onchange = function () { st.tz = this.value; st.picks = []; nowFb(); };
+      }
+      $("#modalBox").onclick = function (e) {
+        var b = e.target.closest("button"); if (!b) return;
+        if (b.hasAttribute("data-len")) { st.len = Number(b.getAttribute("data-len")); return draw(); }
+        if (b.hasAttribute("data-day")) { st.day = b.getAttribute("data-day"); return draw(); }
+        if (b.hasAttribute("data-slot")) { var k = b.getAttribute("data-slot"), ix = st.picks.indexOf(k); if (ix >= 0) st.picks.splice(ix, 1); else if (st.picks.length < 6) st.picks.push(k); else toast(t("Up to 6 times is plenty 🙂", "6 أوقات كفاية 🙂")); st.picks.sort(); return draw(); }
+        if (b.hasAttribute("data-unpick")) { st.picks.splice(st.picks.indexOf(b.getAttribute("data-unpick")), 1); return draw(); }
+        var a = b.getAttribute("data-bz");
+        if (a === "back") { st.step--; return draw(); }
+        if (a === "next") { if (STEPS[st.step] === "zone") { st.tz = $("#bzTz").value; makeDays(); } st.step++; return draw(); }
+        if (a === "send") {
+          st.note = ($("#bzNote") || {}).value || "";
+          b.disabled = true; b.textContent = t("Sending…", "بيتبعت…");
+          api("request", { kind: move ? "reschedule" : "book", meeting_id: move ? move.id : null, duration_min: st.len, tz: st.tz, note: st.note, slots: st.picks.map(function (p) { return { local: p }; }) })
+            .then(function () {
+              track(move ? "move_send" : "book_send", { slots: st.picks.length });
+              modal('<div class="pt-center"><div class="pt-big pt-pop">📨</div><h2>' + t("Sent to Ahmed", "اتبعت لأحمد") + '</h2><p class="pt-muted">' + t("You'll see the answer here, by notification and by email. Usually within a few hours.", "هتلاقي الرد هنا، وفي التنبيهات والإيميل. عادةً خلال كام ساعة.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Done", "تمام") + "</button></div></div>");
+              load();
+            }).catch(function (er) { toast(er.message, true); b.disabled = false; b.textContent = t("Send", "ابعت"); if (er.data && er.data.buy) { shut(); go("buy"); } });
+        }
+      };
+    }
+    draw();
+  }
+
+  /* ---------------- cancelling: early → hours back, late → hours used (they see which before) ---------------- */
+  function cancelWizard(m) {
+    if (!m) return;
+    var h = (new Date(m.starts_at) - Date.now()) / 36e5, win = (D.portal && D.portal.cancel_hours) || 24, late = h < win, lost = m.duration_min / 60;
+    track("cancel_open", { late: late });
+    modal(X + "<h2>" + t("Cancel this lesson?", "تلغي الدرس ده؟") + '</h2><div class="pt-sum"><div><span>' + t("Lesson", "الدرس") + "</span><b>" + esc(when(m.starts_at)) + "</b></div><div><span>" + t("Length", "المدة") + "</span><b>" + lenLabel(m.duration_min) + "</b></div></div>" +
+      (late ? '<div class="pt-alert pt-alert--bad"><b>⚠️ ' + t("Less than " + win + "h before the lesson", "فاضل أقل من " + win + " ساعة على الدرس") + "</b><span>" + t("If you cancel now, its " + fmtH(lost) + " are used and don't come back. Moving it instead may still be possible — ask Ahmed.", "لو لغيت دلوقتي، الـ" + hrs(lost) + " بتوعه هيتحسبوا ومش هيرجعوا. ممكن تغيّر الميعاد بدل كده — اسأل أحمد.") + "</span></div>"
+        : '<div class="pt-alert pt-alert--ok"><b>✅ ' + t("Free cancellation", "إلغاء مجاني") + "</b><span>" + t("It's more than " + win + "h away: your " + fmtH(lost) + " go back to your balance.", "فاضل أكتر من " + win + " ساعة: الـ" + hrs(lost) + " هيرجعوا لرصيدك.") + "</span></div>") +
+      '<textarea id="cnWhy" class="pt-input" rows="2" placeholder="' + t("Reason (optional)", "السبب (اختياري)") + '"></textarea>' +
+      '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-move="' + m.id + '" data-close>🔁 ' + t("Reschedule instead", "غيّر الميعاد بدل كده") + '</button><button type="button" class="pt-btn pt-btn--red-solid" id="cnGo">' + (late ? t("Cancel and lose " + fmtH(lost), "إلغاء وخسارة " + hrs(lost)) : t("Cancel lesson", "إلغاء الدرس")) + "</button></div>");
+    $("#cnGo").onclick = function () {
+      var b = this; b.disabled = true;
+      api("cancel", { meeting_id: m.id, accept_loss: late, reason: $("#cnWhy").value }).then(function (r) {
+        shut(); toast(r.late ? t("Cancelled — the hours were used.", "اتلغى — الساعات اتحسبت.") : t("Cancelled — your hours are back ✓", "اتلغى — ساعاتك رجعت ✓")); load();
+      }).catch(function (er) { toast(er.message, true); b.disabled = false; });
+    };
+  }
+
+  /* ---------------- first visit: who you are ---------------- */
+  var CODES = [["AE", "🇦🇪", "+971"], ["EG", "🇪🇬", "+20"], ["SA", "🇸🇦", "+966"], ["US", "🇺🇸", "+1"], ["CA", "🇨🇦", "+1"], ["GB", "🇬🇧", "+44"], ["TR", "🇹🇷", "+90"], ["QA", "🇶🇦", "+974"], ["KW", "🇰🇼", "+965"], ["OM", "🇴🇲", "+968"], ["BH", "🇧🇭", "+973"], ["JO", "🇯🇴", "+962"], ["LB", "🇱🇧", "+961"], ["MA", "🇲🇦", "+212"], ["DZ", "🇩🇿", "+213"], ["TN", "🇹🇳", "+216"], ["IQ", "🇮🇶", "+964"], ["PS", "🇵🇸", "+970"], ["SY", "🇸🇾", "+963"], ["SD", "🇸🇩", "+249"], ["LY", "🇱🇾", "+218"], ["IN", "🇮🇳", "+91"], ["PK", "🇵🇰", "+92"], ["DE", "🇩🇪", "+49"], ["FR", "🇫🇷", "+33"], ["NL", "🇳🇱", "+31"], ["IT", "🇮🇹", "+39"], ["ES", "🇪🇸", "+34"], ["SE", "🇸🇪", "+46"], ["AU", "🇦🇺", "+61"], ["MY", "🇲🇾", "+60"], ["ID", "🇮🇩", "+62"], ["NG", "🇳🇬", "+234"], ["ZA", "🇿🇦", "+27"]];
+  var ZONE_CC = { Dubai: "AE", Cairo: "EG", Riyadh: "SA", Istanbul: "TR", Qatar: "QA", Kuwait: "KW", Muscat: "OM", Bahrain: "BH", Amman: "JO", Beirut: "LB", Casablanca: "MA", Algiers: "DZ", Tunis: "TN", Baghdad: "IQ", London: "GB", Berlin: "DE", Paris: "FR", Amsterdam: "NL", Rome: "IT", Madrid: "ES", Stockholm: "SE", Kolkata: "IN", Karachi: "PK", Sydney: "AU", Toronto: "CA", Kuala_Lumpur: "MY", Jakarta: "ID", Lagos: "NG", Johannesburg: "ZA", Khartoum: "SD", Tripoli: "LY", Damascus: "SY" };
+  function onboarding() {
+    var p = D.profile, z = Meet.deviceZone(), cc = ZONE_CC[z.split("/").pop()] || (/^America\//.test(z) ? "US" : "AE");
+    var num = String(p.phone || "").replace(/\s/g, ""), code = CODES.filter(function (c) { return num.indexOf(c[2]) === 0; }).sort(function (a, b) { return b[2].length - a[2].length; })[0];
+    var st = { step: 0, name: p.name || D.name || "", email: p.email || "", cc: code ? code[0] : cc, num: code ? num.slice(code[2].length) : num.replace(/^\+/, ""), tz: p.timezone || z, cal: false };
+    $("#modal").classList.add("is-locked");
+    var N = 5;
+    function draw(err) {
+      var body = "";
+      if (st.step === 0) body = '<div class="pt-center"><div class="pt-big pt-pop">👋</div></div><h2>' + t("Welcome! Let's set up your page", "أهلاً بيك! يلا نجهّز صفحتك") + '</h2><p class="pt-muted">' + t("Four quick steps, then you can book lessons, chat with Ahmed and see your hours.", "أربع خطوات سريعة، وبعدها تقدر تحجز دروس، تكلم أحمد وتشوف ساعاتك.") + '</p><label class="pt-lbl">' + t("Your full name", "اسمك بالكامل") + '<input id="obName" class="pt-input" value="' + esc(st.name) + '" autocomplete="name" placeholder="' + t("First and last name", "الاسم الأول والأخير") + '" /></label>' +
+        '<p class="pt-muted pt-small">🌐 <button type="button" class="pt-link" id="obLang">' + (AR ? "English" : "عربي") + "</button></p>";
+      if (st.step === 1) body = "<h2>" + t("Your email", "إيميلك") + '</h2><p class="pt-muted">' + t("For lesson confirmations, reminders and invoices. No spam.", "لتأكيد الدروس والتذكيرات والفواتير. من غير سبام.") + '</p><label class="pt-lbl">' + t("Email", "الإيميل") + '<input id="obEmail" class="pt-input" type="email" dir="ltr" value="' + esc(st.email) + '" autocomplete="email" placeholder="you@example.com" /></label>';
+      if (st.step === 2) body = "<h2>" + t("Your phone", "رقم موبايلك") + '</h2><p class="pt-muted">' + t("In case Ahmed needs to reach you quickly before a lesson.", "لو أحمد احتاج يكلمك بسرعة قبل درس.") + '</p><div class="pt-phone" dir="ltr"><select id="obCc" class="pt-input">' +
+        CODES.map(function (c) { return '<option value="' + c[0] + '"' + (st.cc === c[0] ? " selected" : "") + ">" + c[1] + " " + c[2] + "</option>"; }).join("") + '</select><input id="obNum" class="pt-input" inputmode="tel" value="' + esc(st.num) + '" placeholder="50 123 4567" autocomplete="tel-national" /></div>';
+      if (st.step === 3) body = "<h2>" + t("Your time zone", "منطقتك الزمنية") + '</h2><p class="pt-muted">' + t("All lesson times are shown in it.", "كل مواعيد الدروس هتظهر بيها.") + '</p><select id="obTz" class="pt-input"></select><p class="pt-fb" id="obNow"></p>';
+      if (st.step === 4) body = '<div class="pt-center"><div class="pt-big">🗓️</div></div><h2>' + t("Add lessons to your calendar?", "تضيف الدروس للكالندر بتاعك؟") + '</h2><p class="pt-muted">' + t("Optional. Every lesson appears in your Google Calendar by itself, with a reminder — and moves if the time changes.", "اختياري. كل درس هيظهر في Google Calendar لوحده بتنبيه — ويتحرك لو الميعاد اتغيّر.") + "</p>" +
+        '<a class="pt-btn pt-btn--ghost pt-btn--block" target="_blank" rel="noopener" href="' + esc(gcalUrl()) + '" id="obCal">➕ ' + t("Connect Google Calendar", "اربط Google Calendar") + '</a><p class="pt-muted pt-small pt-center">' + t("You can also do it later from Home.", "وممكن تعملها بعدين من الرئيسية.") + "</p>";
+      modal(steps(st.step, N) + body + (err ? '<p class="pt-fb pt-fb--warn">' + esc(err) + "</p>" : "") +
+        '<div class="pt-modal__acts">' + (st.step ? '<button type="button" class="pt-btn pt-btn--ghost" data-ob="back">' + t("← Back", "→ رجوع") + "</button>" : "<span></span>") +
+        '<button type="button" class="pt-btn pt-btn--main" data-ob="next">' + (st.step === N - 1 ? (st.cal ? t("Finish ✓", "خلّص ✓") : t("Skip & finish", "تخطّي وخلّص")) : t("Next →", "التالي ←")) + "</button></div>");
+      if (st.step === 0) $("#obLang").onclick = function () { try { localStorage.setItem("pt-lang", AR ? "en" : "ar"); } catch (e) {} location.reload(); };
+      if (st.step === 3) { Meet.fillZoneSelect($("#obTz"), st.tz, [st.tz, z]); var f = function () { $("#obNow").textContent = "🕐 " + t("It's " + Meet.fmtTime(new Date(), $("#obTz").value) + " there now.", "الساعة هناك دلوقتي " + Meet.fmtTime(new Date(), $("#obTz").value) + "."); }; f(); $("#obTz").onchange = f; }
+      if (st.step === 4) $("#obCal").onclick = function () { st.cal = true; track("calendar:gcal"); setTimeout(function () { draw(); }, 300); };
+      var inp = $("#modalBox input"); if (inp) inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); next(); } });
+      $("#modalBox").onclick = function (e) { var b = e.target.closest("[data-ob]"); if (!b) return; if (b.getAttribute("data-ob") === "back") { st.step--; draw(); } else next(); };
+    }
+    function next() {
+      if (st.step === 0) { st.name = $("#obName").value.trim(); if (st.name.split(/\s+/).length < 2) return draw(t("Please write your first and last name.", "اكتب اسمك الأول والأخير.")); }
+      if (st.step === 1) { st.email = $("#obEmail").value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(st.email)) return draw(t("That email doesn't look right.", "الإيميل ده شكله مش مظبوط.")); }
+      if (st.step === 2) { st.cc = $("#obCc").value; st.num = $("#obNum").value.replace(/[^\d]/g, "").replace(/^0+/, ""); if (st.num.length < 6) return draw(t("Please write your number.", "اكتب رقمك.")); }
+      if (st.step === 3) st.tz = $("#obTz").value;
+      if (st.step < N - 1) { st.step++; return draw(); }
+      var code = CODES.filter(function (c) { return c[0] === st.cc; })[0][2];
+      api("profile", { name: st.name, email: st.email, phone: code + " " + st.num, timezone: st.tz, calendar: st.cal }).then(function () {
+        $("#modal").classList.remove("is-locked"); tz = st.tz; try { localStorage.setItem("pt-tz", tz); } catch (e) {}
+        modal('<div class="pt-center"><div class="pt-big pt-pop">🎉</div><h2>' + t("All set, " + esc(first(st.name)) + "!", "كله جاهز يا " + esc(first(st.name)) + "!") + '</h2><p class="pt-muted">' + t("Book your first lesson whenever you like.", "احجز أول درس وقت ما تحب.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Look around", "اتفرّج") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+        load();
+      }).catch(function (er) { draw(er.message); });
+    }
+    draw();
+  }
+  $("#meBtn").addEventListener("click", function () {
+    var p = D.profile;
+    modal(X + '<div class="pt-center"><div class="pt-avatar pt-avatar--lg" id="meAv"></div><h2>' + esc(p.name || D.name) + "</h2></div>" +
+      '<div class="pt-sum"><div><span>' + t("Email", "الإيميل") + '</span><b dir="ltr">' + esc(p.email || "—") + "</b></div><div><span>" + t("Phone", "الموبايل") + '</span><b dir="ltr">' + esc(p.phone || "—") + "</b></div><div><span>" + t("Time zone", "المنطقة الزمنية") + "</span><b>" + esc(Meet.zoneLabel(tz)) + "</b></div></div>" +
+      '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" id="meTz">' + t("Change time zone", "غيّر المنطقة الزمنية") + '</button><button type="button" class="pt-btn pt-btn--main" id="meEdit">' + t("Edit my details", "عدّل بياناتي") + "</button></div>");
+    avatar($("#meAv"));
+    $("#meEdit").onclick = function () { shut(); onboarding(); };
+    $("#meTz").onclick = function () { shut(); tzPicker(); };
+  });
+
+  /* ---------------- chat ---------------- */
+  var msgs = [], lastId = 0, seenId = 0, poll = null, sending = false;
+  function badge(n) { [$("#navBadge"), $("#barBadge")].forEach(function (b) { b.hidden = !n; b.textContent = n > 9 ? "9+" : n; }); document.title = (n ? "(" + n + ") " : "") + t("Your lessons", "دروسك"); }
+  function chatOpen() {
+    chatFetch(false);
+    clearInterval(poll); poll = setInterval(function () { if (!document.hidden) chatFetch(false); }, 3500);
+    $("#notifBtn").hidden = !(pushable() && !pushOn);
+    if (window.innerWidth > 700) setTimeout(function () { $("#chatText").focus(); }, 50);
+  }
+  function chatStop() { clearInterval(poll); poll = null; }
+  function chatFetch(peek) {
+    return api("chat&after=" + lastId + (peek ? "&peek=1" : "")).then(function (d) {
+      // two checks can cross in flight: only what is newer than what is already shown is added
+      var fresh = (d.messages || []).filter(function (m) { return m.id > lastId; });
+      if (fresh.length) { msgs = msgs.concat(fresh); lastId = fresh[fresh.length - 1].id; }
+      if (d.seen !== seenId || fresh.length) { seenId = d.seen; if (tab === "messages") drawChat(fresh.length > 0); }
+      badge(peek ? d.unread : 0);
+    }).catch(function () {});
+  }
+  setInterval(function () { if (D && tab !== "messages" && !document.hidden) chatFetch(true); }, 20000);
+  function dayLabel(iso) { var d = new Date(iso), n = new Date(); var k = function (x) { return x.toDateString(); }; if (k(d) === k(n)) return t("Today", "النهارده"); if (k(d) === k(new Date(n.getTime() - 864e5))) return t("Yesterday", "امبارح"); return d.toLocaleDateString(LOC, { weekday: "long", day: "numeric", month: "short" }); }
+  function fileUrl(m) { return base + "&do=file&id=" + m.id; }
+  function bubbleFile(m) {
+    var f = m.file; if (!f) return "";
+    if (f.gone) return '<div class="chat__file chat__file--gone">🗑️ ' + esc(f.name) + "<small>" + t("deleted after 30 days", "اتمسح بعد 30 يوم") + "</small></div>";
+    if (/^image\//.test(f.type)) return '<a class="chat__img" href="' + esc(fileUrl(m)) + '" target="_blank" rel="noopener"><img src="' + esc(fileUrl(m)) + '" alt="' + esc(f.name) + '" loading="lazy" /></a>';
+    if (/^audio\//.test(f.type)) return '<audio class="chat__audio" controls preload="none" src="' + esc(fileUrl(m)) + '"></audio>';
+    var k = window.Files ? Files.kind(f.name) : { glyph: "📄" };
+    return '<a class="chat__file" href="' + esc(fileUrl(m)) + '" target="_blank" rel="noopener"><span>' + (k.glyph || "📄") + "</span><b>" + esc(f.name) + "</b><small>" + (f.size && window.Files ? Files.size(f.size) : "") + "</small></a>";
+  }
+  function linkify(s) { return esc(s).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; }).replace(/\n/g, "<br>"); }
+  function tm(iso) { return new Date(iso).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" }); }
+  function drawChat(scroll) {
+    var body = $("#chatBody"), near = body.scrollHeight - body.scrollTop - body.clientHeight < 120, last = "";
+    var html = msgs.map(function (m) {
+      var d = dayLabel(m.at), sep = d !== last ? '<div class="chat__day"><span>' + d + "</span></div>" : ""; last = d;
+      if (m.kind === "system") return sep + '<div class="chat__sys" dir="auto">' + linkify(m.body || "") + "<small>" + tm(m.at) + "</small></div>";
+      var mine = m.sender === "client";
+      return sep + '<div class="chat__msg ' + (mine ? "is-me" : "is-them") + (m.pending ? " is-pending" : "") + '">' + bubbleFile(m) + (m.body ? '<div class="chat__txt" dir="auto">' + linkify(m.body) + "</div>" : "") +
+        '<div class="chat__meta">' + tm(m.at) + (mine ? ' <i class="chat__tick' + (m.id <= seenId ? " is-read" : "") + '">' + (m.pending ? "🕓" : "✓✓") + "</i>" : "") + "</div></div>";
+    }).join("");
+    body.innerHTML = '<div class="chat__empty"' + (msgs.length ? " hidden" : "") + ">" + t("Say hi 👋 — questions, homework, files: everything goes here.", "قول أهلاً 👋 — أسئلة، واجبات، ملفات: كله هنا.") + "</div>" + html;
+    if (scroll || near) body.scrollTop = body.scrollHeight;
+  }
+  var ta = $("#chatText");
+  ta.addEventListener("input", function () { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; });
+  ta.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); $("#chatForm").requestSubmit(); } });
+  $("#chatForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var text = ta.value.trim(); if (!text || sending) return;
+    sending = true; ta.value = ""; ta.style.height = "auto";
+    var tmp = { id: 1e12, sender: "client", kind: "text", body: text, at: new Date().toISOString(), pending: true };
+    msgs.push(tmp); drawChat(true);
+    api("chat", { text: text }).then(function () { msgs = msgs.filter(function (m) { return m !== tmp; }); return chatFetch(false); })
+      .catch(function (er) { msgs = msgs.filter(function (m) { return m !== tmp; }); ta.value = text; drawChat(); toast(er.message, true); })
+      .then(function () { sending = false; });
+    track("chat_send");
+  });
+  $("#notifBtn").addEventListener("click", function () { var b = this; pushStart().then(function () { b.hidden = true; toast("🔔 " + t("Notifications are on — even with this page closed.", "التنبيهات اشتغلت — حتى والصفحة مقفولة.")); }).catch(function (er) { toast(er.message, true); }); });
+
+  function randomId() { var a = new Uint8Array(16); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
+  function b64(blob) { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(",")[1]); }; r.onerror = no; r.readAsDataURL(blob); }); }
+  function sendFile(file, name) {
+    name = name || file.name;
+    if (file.size > 20 * 1024 * 1024) return toast(t("Files up to 20 MB", "الملفات لحد 20 ميجا"), true);
+    var tmp = { id: 1e12, sender: "client", kind: "text", body: "📎 " + name + " — " + t("uploading…", "بيترفع…"), at: new Date().toISOString(), pending: true };
+    msgs.push(tmp); drawChat(true);
+    var done = function () { msgs = msgs.filter(function (m) { return m !== tmp; }); };
+    var id = randomId(), CH = 2.4 * 1024 * 1024, n = Math.ceil(file.size / CH) || 1, i = 0;
+    var next = function () {
+      if (i >= n) return api("chat", { upload_id: id, file_name: name });
+      var k = i++;
+      tmp.body = "📎 " + name + " — " + Math.round((k / n) * 100) + "%"; drawChat();
+      return b64(file.slice(k * CH, (k + 1) * CH)).then(function (data) { return api("chunk", { upload_id: id, index: k, data_base64: data }); }).then(next);
+    };
+    next().then(function () { done(); track("chat_file"); return chatFetch(false); }).catch(function (er) { done(); drawChat(); toast(er.message, true); });
+  }
+  $("#chatFile").addEventListener("change", function () { var f = this.files && this.files[0]; this.value = ""; if (f) sendFile(f); });
+  var chatEl = $(".chat");
+  ["dragenter", "dragover"].forEach(function (x) { chatEl.addEventListener(x, function (e) { e.preventDefault(); $("#chatDrop").hidden = false; }); });
+  ["dragleave", "drop"].forEach(function (x) { chatEl.addEventListener(x, function (e) { e.preventDefault(); if (x === "drop" || e.target === $("#chatDrop")) $("#chatDrop").hidden = true; }); });
+  chatEl.addEventListener("drop", function (e) { var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) sendFile(f); });
+  var rec = null, chunks = [], recT = 0;
+  $("#micBtn").addEventListener("click", function () {
+    var btn = this;
+    if (rec) { rec.stop(); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast(t("Voice notes aren't supported on this browser", "الرسايل الصوتية مش مدعومة في المتصفح ده"), true);
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var type = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
+      rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined); chunks = []; recT = Date.now();
+      btn.classList.add("is-rec"); btn.textContent = "⏹"; toast("🎙 " + t("Recording… tap ⏹ to send", "بيسجّل… دوس ⏹ عشان تبعت"));
+      rec.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = function () {
+        stream.getTracks().forEach(function (x) { x.stop(); });
+        btn.classList.remove("is-rec"); btn.textContent = "🎤";
+        var ty = rec.mimeType || type || "audio/webm"; rec = null;
+        if (Date.now() - recT < 800) return;
+        sendFile(new Blob(chunks, { type: ty }), "voice-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + (/mp4/.test(ty) ? ".m4a" : ".webm"));
+      };
+      rec.start();
+    }).catch(function () { toast(t("Allow the microphone to record a voice note", "اسمح للمايك عشان تسجّل رسالة صوتية"), true); });
+  });
+
+  /* ---------------- buy hours (Ziina): price + VAT, promo codes, the expiry policy confirmed first ---------------- */
+  function vatRate() { return Number((D.portal && D.portal.vat) || 0); }
+  function quoteOf(list, off) { var sub = Math.max(0, Math.round((list - off) * 100) / 100), v = Math.round(sub * vatRate()) / 100; return { list: list, discount: off, subtotal: sub, vat: v, vat_rate: vatRate(), total: Math.round((sub + v) * 100) / 100 }; }
+  function renderPacks() {
+    var packs = D.packs || [], el = $("#packs");
+    var code = sessionStorage.getItem("pt-code");
+    $("#buyNote").textContent = (code ? "🏷 " + t("Code " + code + " will be applied · ", "الكود " + code + " هيتطبق · ") : "") + (D.portal && D.portal.pay ? (D.portal.pay_test ? "🧪 " + t("Test mode — no money moves", "وضع تجربة — مفيش فلوس بتتحرك") : "🔒 " + t("Secure payment with Ziina · card, Apple Pay, Google Pay", "دفع آمن بـ Ziina · كارت، Apple Pay، Google Pay")) : "");
+    if (!packs.length) { el.innerHTML = '<div class="pt-card pt-empty"><div class="pt-big">💬</div><h3>' + t("Packages are coming soon", "الباقات جاية قريب") + '</h3><p class="pt-muted">' + t("Message Ahmed to top up your hours.", "ابعت لأحمد عشان تشحن ساعات.") + '</p><a class="pt-btn pt-btn--main" href="#messages" data-tab="messages">' + t("Message Ahmed", "ابعت لأحمد") + "</a></div>"; }
+    else {
+      var minPer = Math.min.apply(null, packs.map(function (p) { return p.price / p.hours; })), maxPer = Math.max.apply(null, packs.map(function (p) { return p.price / p.hours; }));
+      el.innerHTML = packs.map(function (p) {
+        var per = p.price / p.hours, save = maxPer > per ? Math.round((1 - per / maxPer) * 100) : 0, q = quoteOf(p.price, 0);
+        return '<div class="pack' + (p.popular ? " pack--pop" : "") + '">' + (p.popular ? '<span class="pack__flag">⭐ ' + t("Most popular", "الأكثر طلباً") + "</span>" : per === minPer && packs.length > 1 ? '<span class="pack__flag pack__flag--best">' + t("Best value", "أوفر") + "</span>" : "") +
+          "<h3>" + esc(p.title || t(fmtH(p.hours) + " package", "باقة " + hrs(p.hours))) + '</h3><div class="pack__hours">' + (AR ? hrs(p.hours) : fmtH(p.hours)) + '</div><div class="pack__price">' + Number(p.price).toLocaleString() + " <small>" + esc(p.currency) + (vatRate() ? " + " + t("VAT", "ضريبة") : "") + "</small></div>" +
+          '<div class="pack__per">' + (Math.round(per * 10) / 10) + " " + esc(p.currency) + t(" / hour", " / ساعة") + (save ? " · <b>" + t("save " + save + "%", "وفّر " + save + "%") + "</b>" : "") + (vatRate() ? "<br><small>" + t("Total with VAT: ", "الإجمالي بالضريبة: ") + money(q.total, p.currency) + "</small>" : "") + "</div>" +
+          '<ul class="pack__list"><li>✓ ' + t("Valid for " + p.months + " month" + (p.months === 1 ? "" : "s") + " — unused hours expire", "صالحة " + (p.months === 1 ? "شهر" : p.months === 2 ? "شهرين" : p.months + " شهور") + " — اللي متستخدمش بينتهي") + "</li><li>✓ " + t("Book at times that suit you", "احجز في الأوقات اللي تناسبك") + "</li><li>✓ " + t("Free cancellation up to " + ((D.portal && D.portal.cancel_hours) || 24) + "h before", "إلغاء مجاني لحد " + ((D.portal && D.portal.cancel_hours) || 24) + " ساعة قبل الدرس") + "</li></ul>" +
+          '<button type="button" class="pt-btn ' + (p.popular ? "pt-btn--main" : "pt-btn--dark") + ' pt-btn--block" data-pay="' + p.id + '"' + (D.portal && D.portal.pay ? "" : " disabled") + ">" + (D.portal && D.portal.pay ? t("Buy now", "اشتري دلوقتي") : t("Online payment soon", "الدفع أونلاين قريب")) + "</button></div>";
+      }).join("");
+    }
+    var hist = D.payments || [];
+    $("#payHist").hidden = !hist.length;
+    $("#payHist").innerHTML = '<div class="pt-card__head"><h3>' + t("Your payments", "مدفوعاتك") + "</h3></div>" + hist.map(function (p) {
+      var ok = p.status === "completed";
+      return '<div class="pt-past__row"><div class="pt-past__t"><b>' + fmtH(p.hours) + " · " + money(p.amount, p.currency) + "</b><small>" + fmtDate(p.paid_at || p.created_at) + (ok && p.expires_on ? " · " + t("valid until ", "صالحة لحد ") + fmtDate(p.expires_on) : "") + "</small></div>" +
+        (ok ? '<button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-inv="' + p.id + '">🧾 ' + t("Invoice", "الفاتورة") + "</button>" : '<span class="pt-tag pt-tag--wait">' + (p.status === "failed" ? t("Failed", "فشل") : t("Not finished", "مخلصش")) + "</span>") + "</div>";
+    }).join("");
+  }
+  document.addEventListener("click", function (e) {
+    var iv = e.target.closest("[data-inv]");
+    if (iv) {
+      iv.disabled = true;
+      api("invoice&id=" + iv.getAttribute("data-inv")).then(function (r) { track("invoice_open"); Invoice.open(r.invoice, { ar: AR }); }).catch(function (er) { toast(er.message, true); }).then(function () { iv.disabled = false; });
+      return;
+    }
+    var b = e.target.closest("[data-pay]"); if (!b) return;
+    var p = (D.packs || []).filter(function (x) { return x.id === Number(b.getAttribute("data-pay")); })[0]; if (!p) return;
+    track("pay_click", { pack: p.id });
+    var promo = null, saved = sessionStorage.getItem("pt-code") || "", agree = false;
+    var until = (function () { var d = new Date(); d.setMonth(d.getMonth() + p.months); return d.toLocaleDateString(LOC, { day: "numeric", month: "long", year: "numeric" }); })();
+    var win = (D.portal && D.portal.cancel_hours) || 24;
+    function drawPay(err) {
+      var q = promo ? promo.quote : quoteOf(p.price, 0);
+      modal(X + "<h2>" + t("Buy " + fmtH(p.hours), "اشتري " + hrs(p.hours)) + '</h2><div class="pt-sum">' +
+        "<div><span>" + t("Package", "الباقة") + "</span><b>" + esc(p.title || hrs(p.hours)) + "</b></div>" +
+        "<div><span>" + t("Price", "السعر") + "</span><b>" + money(q.list, p.currency) + "</b></div>" +
+        (q.discount > 0 ? '<div class="pt-sum__off"><span>🏷 ' + esc(promo.code) + " (" + (promo.kind === "percent" ? promo.value + "%" : money(promo.value, p.currency)) + ")</span><b>−" + money(q.discount, p.currency) + "</b></div>" : "") +
+        (q.vat_rate ? "<div><span>" + t("VAT", "ضريبة القيمة المضافة") + " (" + q.vat_rate + "%)</span><b>+" + money(q.vat, p.currency) + "</b></div>" : "") +
+        "<div><span>" + t("You pay", "هتدفع") + '</span><b class="pt-sum__total">' + (q.total > 0 ? money(q.total, p.currency) : t("Free 🎉", "مجاناً 🎉")) + "</b></div></div>" +
+        (promo ? '<p class="pt-fb pt-fb--ok">✅ ' + t("Code applied — you save " + money(q.discount, p.currency), "الكود اتطبق — وفّرت " + money(q.discount, p.currency)) + ' <button type="button" class="pt-link" id="promoX">' + t("remove", "شيله") + "</button></p>"
+          : '<details class="pt-promo"' + (err || saved ? " open" : "") + "><summary>🏷 " + t("Have a promo code?", "معاك كود خصم؟") + '</summary><div class="pt-promo__row"><input id="promoIn" class="pt-input" dir="ltr" placeholder="CODE" autocapitalize="characters" value="' + esc(saved) + '" /><button type="button" class="pt-btn pt-btn--dark" id="promoGo">' + t("Apply", "طبّق") + "</button></div>" + (err ? '<p class="pt-fb pt-fb--warn">' + esc(err) + "</p>" : "") + "</details>") +
+        // the policy, confirmed before anything is paid (owner, 2026-12-02)
+        '<label class="pt-policy' + (agree ? " is-ok" : "") + '"><input type="checkbox" id="payAgree"' + (agree ? " checked" : "") + " /><span>" +
+        t("I understand these <b>" + fmtH(p.hours) + "</b> are valid until <b>" + until + "</b>. Hours I don't use by then <b>expire and are not refunded</b>. Lessons can be cancelled for free up to " + win + "h before.",
+          "فاهم إن الـ<b>" + hrs(p.hours) + "</b> دول صالحين لحد <b>" + until + "</b>. الساعات اللي مستخدمهاش لحد التاريخ ده <b>بتنتهي ومش بترجع فلوسها</b>. ممكن ألغي الدرس مجاناً لحد " + win + " ساعة قبله.") + "</span></label>" +
+        '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Cancel", "إلغاء") + '</button><button type="button" class="pt-btn pt-btn--main" id="payGo"' + (agree ? "" : " disabled") + ">" + (q.total > 0 ? "💳 " + t("Pay ", "ادفع ") + money(q.total, p.currency) : "🎁 " + t("Get my hours", "خد ساعاتك")) + "</button></div>" +
+        (q.total > 0 ? '<p class="pt-muted pt-small pt-center">🔒 ' + t("You'll pay on Ziina's secure page and come straight back here.", "هتدفع على صفحة Ziina الآمنة وترجع هنا على طول.") + "</p>" : ""));
+      $("#payAgree").onchange = function () { agree = this.checked; if (agree) track("policy_tick"); drawPay(); };
+      var inp = $("#promoIn");
+      if (inp) inp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("#promoGo").click(); } });
+      if ($("#promoGo")) $("#promoGo").onclick = function () {
+        var c = $("#promoIn").value.trim(); if (!c) return;
+        this.disabled = true;
+        api("promo", { pack_id: p.id, code: c }).then(function (r) { promo = r; sessionStorage.setItem("pt-code", r.code); track("promo_apply", { code: r.code }); drawPay(); })
+          .catch(function (er) { saved = c; drawPay(er.message); });
+      };
+      if ($("#promoX")) $("#promoX").onclick = function () { promo = null; saved = ""; sessionStorage.removeItem("pt-code"); drawPay(); };
+      $("#payGo").onclick = function () {
+        if (!agree) return;
+        var g = this; g.disabled = true; g.textContent = q.total > 0 ? t("Opening Ziina…", "بيفتح Ziina…") : t("Adding…", "بيضيف…");
+        api("pay", { pack_id: p.id, code: promo ? promo.code : "", agree: true }).then(function (r) {
+          sessionStorage.removeItem("pt-code");
+          if (r.free) {
+            modal('<div class="pt-center"><div class="pt-big pt-pop">🎁</div><h2>' + t(fmtH(r.hours) + " added!", "اتضافلك " + hrs(r.hours) + "!") + '</h2><p class="pt-muted">' + t("Your code covered it all. Time to book!", "الكود غطّى كل حاجة. يلا احجز!") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+            return load();
+          }
+          location.href = r.url;
+        }).catch(function (er) { toast(er.message, true); g.disabled = false; g.textContent = t("Try again", "جرّب تاني"); });
+      };
+    }
+    drawPay();
+    if (saved) { var gb = $("#promoGo"); if (gb) gb.click(); }
+  });
+  function afterPay() {
+    var q = new URLSearchParams(location.search), id = q.get("paid"), bad = q.get("pay");
+    if (q.get("code")) { sessionStorage.setItem("pt-code", q.get("code").toUpperCase()); history.replaceState(null, "", location.pathname + "#buy"); setTimeout(function () { go("buy", true); toast("🏷 " + t("Code " + q.get("code").toUpperCase() + " is ready — pick a package", "الكود " + q.get("code").toUpperCase() + " جاهز — اختار باقة")); }, 50); }
+    if (bad) { toast(bad === "cancelled" ? t("Payment cancelled — nothing was charged.", "الدفع اتلغى — مفيش فلوس اتخصمت.") : t("The payment didn't go through. Try again or message Ahmed.", "الدفع منجحش. جرّب تاني أو ابعت لأحمد."), bad !== "cancelled"); history.replaceState(null, "", location.pathname + "#buy"); go("buy", true); return; }
+    if (!id) return;
+    history.replaceState(null, "", location.pathname);
+    modal('<div class="pt-center"><div class="pt-spin"></div><h2>' + t("Checking your payment…", "بنتأكد من الدفع…") + "</h2></div>");
+    var tries = 0;
+    (function check() {
+      api("paid", { intent: id }).then(function (r) {
+        if (r.status === "completed") {
+          track("paid_back");
+          modal('<div class="pt-center"><div class="pt-big pt-pop">🎉</div><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Close", "قفل") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+          load();
+        } else if (++tries < 8) setTimeout(check, 2500);
+        else modal('<div class="pt-center"><div class="pt-big">⏳</div><h2>' + t("Still processing", "لسه بيتعالج") + '</h2><p class="pt-muted">' + t("Ziina hasn't confirmed it yet. Your hours will appear as soon as it does — no need to pay again.", "Ziina لسه مأكّدش. ساعاتك هتظهر أول ما يأكّد — متدفعش تاني.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("OK", "تمام") + "</button></div></div>");
+      }).catch(function (er) { modal('<div class="pt-center"><h2>' + t("Couldn't check the payment", "مقدرناش نتأكد من الدفع") + '</h2><p class="pt-muted">' + esc(er.message) + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("OK", "تمام") + "</button></div></div>"); });
+    })();
+  }
+
+  /* ---------------- progress (the old overview: tiles, chart, tables) ---------------- */
+  var chartFrom = null, chartTo = null;
+  function renderChart() {
+    if (!D || $('[data-panel="progress"]').hidden) return;
+    $("#chartDetail").hidden = true;
+    window.renderBalanceChart($("#chart"), $("#chartTip"), D.timeline, { from: chartFrom, to: chartTo });
+  }
+  window.chartRangeControls($("#chartFilter"), function (f, x) { chartFrom = f; chartTo = x; renderChart(); });
+  function renderProgress() {
+    var tt = D.totals;
+    $("#tiles").innerHTML = [
+      { label: t("Available now", "المتاح دلوقتي"), value: fmtH(tt.available), cls: "tile--accent", sub: tt.nextExpiry ? t(fmtH(tt.nextExpiry.hours) + " expire " + fmtDate(tt.nextExpiry.date), hrs(tt.nextExpiry.hours) + " بتنتهي " + fmtDate(tt.nextExpiry.date)) : "" },
+      { label: t("Purchased", "اتشترت"), value: fmtH(tt.purchased) }, { label: t("Used", "اتستخدمت"), value: fmtH(tt.used), sub: (D.sessions || []).length + t(" sessions", " جلسة") },
+      { label: t("Expired", "انتهت"), value: fmtH(tt.expired), cls: tt.expired > 0 ? "tile--warn" : "" },
+    ].map(function (x) { return '<div class="tile ' + (x.cls || "") + '"><div class="tile__label">' + x.label + '</div><div class="tile__value">' + x.value + "</div>" + (x.sub ? '<div class="tile__sub">' + esc(x.sub) + "</div>" : "") + "</div>"; }).join("");
+    var today = new Date().toISOString().slice(0, 10);
+    $("#packagesTable tbody").innerHTML = (D.packages || []).map(function (p) {
+      return "<tr><td>" + fmtDate(p.purchased_at) + '</td><td class="num"><strong>' + fmtH(p.hours) + '</strong></td><td class="muted">' + fmtDate(p.expires_at) + (String(p.expires_at).slice(0, 10) < today ? ' <span class="badge badge--warn">' + t("expired", "انتهت") + "</span>" : "") + "</td></tr>";
+    }).join("");
+    $("#sessionsTable tbody").innerHTML = (D.sessions || []).map(function (s) {
+      return '<tr><td data-label="' + t("Date", "التاريخ") + '">' + fmtDate(s.session_date) + '</td><td class="num" data-label="' + t("Hours", "ساعات") + '"><strong>' + fmtH(s.hours) + '</strong></td><td class="row-wide" data-label="' + t("Topic", "الموضوع") + '">' + esc(s.topic || "—") + '</td><td class="row-file">' + (s.has_pdf ? fileChip(s) : s.pdf_deleted_at && s.pdf_name ? '<span class="pt-gone">🗑️ ' + t("deleted after 40 days", "اتمسح بعد 40 يوم") + "</span>" : "") + "</td></tr>";
+    }).join("");
+    renderChart();
+  }
+  function fileChip(s) {
+    var k = Files.kind(s.pdf_name);
+    return '<button type="button" class="file-chip file-chip--' + k.tone + '" data-file="' + Number(s.id) + '"><span class="file-chip__icon" aria-hidden="true">' + k.glyph + '</span><span class="file-chip__text"><b>' + esc(s.pdf_name || t("File", "ملف")) + "</b><small>" + esc(k.label + (s.file_size ? " · " + Files.size(s.file_size) : "")) + "</small></span></button>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-file]"); if (!b || !D) return;
+    var s = (D.sessions || []).filter(function (x) { return x.id === Number(b.getAttribute("data-file")); })[0]; if (!s) return;
+    b.classList.add("is-busy");
+    Files.open(base + "&pdf=" + s.id, { size: s.file_size, name: s.pdf_name, type: s.file_type }).catch(function () {}).then(function () { b.classList.remove("is-busy"); });
+  });
+  var rT; window.addEventListener("resize", function () { clearTimeout(rT); rT = setTimeout(renderChart, 150); });
+
+  /* ---------------- go ---------------- */
+  setInterval(function () { if (D && !document.hidden && tab === "home") renderNext(); }, 60000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && D) load(); });
+  load(true).then(function () { go((location.hash || "#home").slice(1), true); }).catch(function (e) {
+    $("#view-loading").hidden = true; $("#errorMsg").textContent = e.message || t("This link is not valid anymore.", "اللينك ده مبقاش شغال."); $("#view-error").hidden = false;
+  });
+})();

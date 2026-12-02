@@ -249,12 +249,29 @@
           "value": "noindex, noimageindex"
         }
       ]
+    },
+    {
+      "source": "/portal-sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
+      ]
     }
   ],
   "crons": [
     {
       "path": "/api/ideas?desk=cron",
       "schedule": "0 6 * * 4"
+    },
+    {
+      "path": "/api/share?cron=portal",
+      "schedule": "0 3 * * *"
     }
   ]
 }

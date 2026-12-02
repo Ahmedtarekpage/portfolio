@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=20" />
+  <link rel="stylesheet" href="css/tools/app.css?v=23" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=5" />
@@ -201,6 +201,8 @@
         <div class="agenda-more"><button type="button" class="btn btn--ghost btn--sm" id="agendaMore" hidden></button></div>
       </section>
 
+      <div class="card inbox" id="inboxCard" hidden></div>
+
       <div class="card">
         <details id="addClientBox">
           <summary class="btn btn--hero"><span class="when-closed" data-ar="+ ضيف عميل">+ Add a client</span><span class="when-open" data-ar="✕ اقفل">✕ Close</span></summary>
@@ -247,6 +249,8 @@
       <div class="client-grid" id="clientGrid"></div>
       <p id="clientsEmpty" class="muted center" hidden data-ar="مفيش عملاء لسه — ضيف أول واحد من فوق.">No clients yet — add your first one above.</p>
       <p id="clientsNoMatch" class="muted center" hidden data-ar="مفيش عميل مطابق للبحث ده.">No client matches that search.</p>
+
+      <div class="card packs-admin" id="packsCard"></div>
     </section>
 
     <!-- ================= CLIENT DETAIL ================= -->
@@ -314,6 +318,8 @@
       <div class="tiles" id="tiles"></div>
 
       <div class="card exam" id="examCard"></div>
+
+      <div class="card aportal" id="portalCard"></div>
 
       <div class="card" id="meetingsCard">
         <div class="card__head">
@@ -408,6 +414,8 @@
             <label><span data-ar="لينك الاجتماع (Zoom، Google Meet…)">Meeting link (Zoom, Google Meet…)</span>
               <input name="link" type="url" placeholder="https://…" />
             </label>
+            <button type="button" class="chip meetauto" id="btnMeetAuto" data-ar="🎥 جوجل ميت (يتعمل لوحده)">🎥 Google Meet (made for you)</button>
+            <p class="muted meetauto__note" id="meetAutoNote" hidden data-ar="سيب اللينك فاضي: لينك Google Meet هيتعمل لوحده بعد الحجز ويظهر للعميل.">Leave the link empty: a Google Meet link is made right after booking, and the client sees it.</p>
             <label><span data-ar="الموضوع">Topic</span><input name="topic" placeholder="What is the session about?" data-ar-placeholder="الجلسة عن إيه؟" maxlength="300" /></label>
           </fieldset>
           <fieldset class="go-wiz__step" data-title="Lectures" data-title-ar="المحاضرات" data-hint="Lecture 1 goes to session 1, lecture 2 to session 2, and so on. The client sees each lecture on its session." data-hint-ar="محاضرة 1 للجلسة 1، ومحاضرة 2 للجلسة 2، وهكذا. العميل بيشوف كل محاضرة على جلستها." data-glyph="📚" data-optional>
@@ -549,6 +557,7 @@
   <script src="js/tools/go.js?v=6"></script>
   <script src="js/tools/country.js?v=2"></script>
   <script src="js/tools/files.js?v=3"></script>
-  <script src="js/tools/admin.js?v=25"></script>
+  <script src="js/tools/invoice.js?v=1"></script>
+  <script src="js/tools/admin.js?v=28"></script>
 </body>
 </html>

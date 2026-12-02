@@ -275,7 +275,7 @@ function span(date, from, to, tz, fallbackMin = 30) {
  * skip: meeting ids that are this one (an edit does not clash with itself).
  * Returns an array (same order) of [{ kind, title, date, from, to }] in the admin's zone.
  */
-async function clashesFor(sql, candidates, durationMin, skip = []) {
+export async function clashesFor(sql, candidates, durationMin, skip = []) {
   if (!candidates.length) return [];
   const tz = adminZone(await getSettings(sql));
   const wins = candidates.map((c) => { const s = new Date(c.starts_at).getTime(); return [s, s + durationMin * 60000]; });

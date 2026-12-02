@@ -487,6 +487,7 @@
       renderClientGrid(true);
       renderHome();
       show(state.route === "home" ? "view-home" : "view-list");
+      aportal.inbox(); aportal.packs();
     }).catch(function (e) { toast(e.message, true); show(state.route === "home" ? "view-home" : "view-list"); });
   }
 
@@ -782,6 +783,7 @@
     Go.wizard.restart($("#addPackageForm"));
     Go.wizard.restart($("#addSessionForm"));
     exam.load(data);
+    aportal.load(data);
   }
 
   // a session's minutes or slides: an icon for the kind, its name and size
@@ -843,6 +845,10 @@
         .then(function (d) {
           label("📅 " + T("Google ✓ " + d.total, "Google ✓ " + d.total), "on");
           btn.title = T(d.total + " meetings in Google Calendar · " + d.made + " added, " + d.changed + " changed, " + d.removed + " removed", d.total + " اجتماع في Google Calendar · " + d.made + " اتضاف، " + d.changed + " اتعدّل، " + d.removed + " اتشال");
+          if (d.meet) {
+            toast("🎥 " + T(d.meet + " Google Meet link" + (d.meet === 1 ? "" : "s") + " made ✓", "اتعمل " + d.meet + " لينك Google Meet ✓"));
+            if (state.route === "client" && state.clientId) openClient(state.clientId); else loadClients();
+          }
           if (loud) toast(T("Google Calendar synced ✓ " + d.made + " added · " + d.changed + " changed · " + d.removed + " removed", "اتزامن مع Google ✓ " + d.made + " اتضاف · " + d.changed + " اتعدّل · " + d.removed + " اتشال"));
         })
         .catch(function (e) { label("📅 " + T("Google: retry", "Google: حاول تاني"), "off"); if (loud) toast(e.message, true); })
@@ -1457,6 +1463,16 @@
     renderLectures(); if (state.seriesPlan) renderSeries(state.seriesPlan);
   });
 
+  /* 🎥 Google Meet instead of Zoom (owner, 2026-12-02): an empty link becomes a Meet link when the meeting syncs */
+  (function () {
+    var f = $("#meetingForm"), note = $("#meetAutoNote"), btn = $("#btnMeetAuto");
+    var sync = function () { var empty = !f.elements.link.value.trim(); note.hidden = !empty; btn.setAttribute("aria-pressed", String(empty)); };
+    btn.addEventListener("click", function () { f.elements.link.value = ""; f.elements.link.dispatchEvent(new Event("input", { bubbles: true })); sync(); });
+    f.elements.link.addEventListener("input", sync);
+    f.addEventListener("reset", function () { setTimeout(sync, 0); });
+    new MutationObserver(sync).observe(f, { attributes: true, attributeFilter: ["hidden"] });
+  })();
+
   /* 🧾 the review before every booking (owner, 2026-12-01: "a pop up every time I schedule, showing
      what it conflicts with"): each session, for you and for them, its lecture, its credit, and
      what in your Time page it overlaps. Resolves true to book. */
@@ -1883,7 +1899,7 @@
         date: e && e.date && daysLeft(e.date) > 0 ? e.date : "",
         days: e ? e.days.slice() : [], from: e ? e.from : "16:00", to: e ? e.to : "20:00",
         hours: e ? e.hours : (avail || 10), chunk: e ? e.chunk : 60, tz: (e && e.tz) || c.timezone || myZone(),
-        topic: "", saved: e, avail: avail, start: "", replace: false,
+        topic: "", saved: e, avail: avail, start: "", replace: false, link: "meet",
       };
       open = false; plan = null; render();
     }
@@ -1930,6 +1946,9 @@
           hq.map(function (v) { return '<button type="button" class="chip" data-ex-hours="' + v + '" aria-pressed="' + (Number(st.hours) === v) + '">' + esc(v === st.avail ? T("Their balance: " + fmtH(v), "رصيده: " + fmtH(v)) : fmtH(v)) + "</button>"; }).join("") + "</div></div></div>" +
         '<div class="exam__row"><span class="exam__n">5</span><div class="exam__f"><b>✂️ ' + esc(T("Split into sessions of", "قسّمها جلسات كل واحدة")) + '</b><div class="daychips">' +
           CHUNKS.map(function (c) { return '<button type="button" class="chip" data-ex-chunk="' + c[0] + '" aria-pressed="' + (st.chunk === c[0]) + '">' + esc(T(c[1], c[2])) + "</button>"; }).join("") + "</div></div></div>" +
+        '<div class="exam__row"><span class="exam__n">🔗</span><div class="exam__f"><b>' + esc(T("Where they meet", "هيتقابلوا فين")) + '</b><div class="daychips">' +
+          '<button type="button" class="chip" data-ex-link="meet" aria-pressed="' + (st.link === "meet") + '">🎥 ' + esc(T("Google Meet — a new link for each session", "Google Meet — لينك لكل جلسة لوحده")) + "</button>" +
+          ((state.settings || {}).default_link ? '<button type="button" class="chip" data-ex-link="default" aria-pressed="' + (st.link === "default") + '">🔗 ' + esc(T("My usual link", "اللينك بتاعي المعتاد")) + ' <small dir="ltr">' + esc(String(state.settings.default_link).replace(/^https:\/\//, "").slice(0, 28)) + "</small></button>" : "") + "</div></div></div>" +
         '<div class="exam__row"><span class="exam__n">6</span><div class="exam__f"><b>📚 ' + esc(T("Subject (optional)", "المادة (اختياري)")) + '</b><input data-ex-in="topic" maxlength="120" placeholder="' + esc(T("e.g. Math final", "مثلاً: فاينل رياضة")) + '" value="' + esc(st.topic) + '" /></div></div>' +
         '</div><div class="exam__plan" id="examPlan" aria-live="polite"></div>';
       Meet.fillZoneSelect(card.querySelector('[data-ex-in="tz"]'), st.tz, [state.detail.client.timezone, myZone(), Meet.deviceZone()]);
@@ -1939,7 +1958,7 @@
     function body(preview) {
       var s = state.settings || {};
       return { client_id: state.clientId, timezone: st.tz, local: (st.start || st.date || ymd(new Date())) + "T" + st.from, duration_min: st.chunk,
-        link: s.default_link || "", topic: st.topic, preview: !!preview,
+        link: st.link === "meet" ? "" : (s.default_link || ""), topic: st.topic, preview: !!preview,
         exam: { date: st.date, days: st.days, from: st.from, to: st.to, hours: Number(st.hours), chunk: st.chunk, start: st.start || "", replace: st.replace } };
     }
     function missing() {
@@ -2038,6 +2057,7 @@
       else if ((v = b.getAttribute("data-ex-win"))) { st.from = v.slice(0, 5); st.to = v.slice(6); }
       else if ((v = b.getAttribute("data-ex-hours"))) st.hours = Number(v);
       else if ((v = b.getAttribute("data-ex-chunk"))) st.chunk = Number(v);
+      else if ((v = b.getAttribute("data-ex-link"))) st.link = v;
       else return;
       render();
     });
@@ -2052,6 +2072,371 @@
       if (k === "topic" || k === "hours") { st[k] = ev.target.value; later(600); }
     });
     return { load: load };
+  })();
+
+  /* ================= 💬 the client portal, admin side (owner, 2026-12-02) =================
+     Inbox of messages and requests across clients; on a client's page: WhatsApp-like chat, their
+     booking requests (confirm one of their times, decline, or offer another), and their activity
+     with "drifting away" signals and ready offers; packages for sale with Ziina. */
+  var aportal = (function () {
+    var P = "/api/sessions?resource=portal";
+    var card = $("#portalCard"), inboxEl = $("#inboxCard"), packsEl = $("#packsCard");
+    var cur = null, view = "chat", msgs = [], lastId = 0, seenId = 0, timer = null, ov = null, lastUnread = -1, sending = false;
+    var tm = function (iso) { return new Date(iso).toLocaleTimeString(T("en-GB", "ar-EG"), { hour: "numeric", minute: "2-digit" }); };
+    var when = function (iso, z) { return Meet.fmt(new Date(iso), z, { weekday: "short", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(new Date(iso), z); };
+    function linkify(x) { return esc(x).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; }).replace(/\n/g, "<br>"); }
+
+    /* ---------- client page card ---------- */
+    function load(data) {
+      cur = data.client; msgs = []; lastId = 0; seenId = 0; ov = null;
+      draw(); fetchChat(true); fetchOverview();
+      clearInterval(timer);
+      timer = setInterval(function () { if (state.route === "client" && cur && !document.hidden) { if (view === "chat") fetchChat(false); } }, 4000);
+    }
+    function head() {
+      var nReq = ov ? ov.requests.filter(function (r) { return r.status === "pending"; }).length : 0, nSig = ov ? ov.signals.length : 0;
+      var seen = ov && ov.last_seen_at ? T("Last on their page " + rel(ov.last_seen_at), "آخر مرة فتح صفحته " + rel(ov.last_seen_at)) : T("Hasn't opened their page yet", "لسه مفتحش صفحته");
+      return '<div class="card__head"><h2>💬 ' + esc(T("Client portal", "بوابة العميل")) + '</h2><span class="muted ap-seen">' + esc(seen) + "</span></div>" +
+        '<div class="ap-tabs" role="tablist">' +
+        tabBtn("chat", "💬 " + T("Chat", "الشات")) +
+        tabBtn("req", "📅 " + T("Requests", "الطلبات") + (nReq ? ' <i class="ap-n">' + nReq + "</i>" : "")) +
+        tabBtn("act", "📊 " + T("Activity & offers", "النشاط والعروض") + (nSig ? ' <i class="ap-n ap-n--warm">' + nSig + "</i>" : "")) +
+        '<a class="btn btn--ghost btn--sm ap-open" target="_blank" rel="noopener" href="' + (cur.share_token ? "/c/" + esc(cur.share_token) : "#") + '"' + (cur.share_token ? "" : ' hidden') + ">↗ " + esc(T("Their page", "صفحته")) + "</a></div>";
+    }
+    function tabBtn(k, label) { return '<button type="button" class="ap-tab' + (view === k ? " is-on" : "") + '" data-ap-tab="' + k + '">' + label + "</button>"; }
+    function rel(iso) { var m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 2 ? T("just now", "دلوقتي") : m < 60 ? T(m + " min ago", "من " + m + " دقيقة") : m < 1440 ? T(Math.round(m / 60) + "h ago", "من " + Math.round(m / 60) + " ساعة") : T(Math.round(m / 1440) + " days ago", "من " + Math.round(m / 1440) + " يوم"); }
+    function draw() {
+      if (!cur) return;
+      var body = view === "chat" ? chatHtml() : view === "req" ? reqHtml() : actHtml();
+      card.innerHTML = head() + '<div class="ap-body">' + body + "</div>";
+      if (!cur.share_token) card.querySelector(".ap-body").insertAdjacentHTML("afterbegin", '<p class="ap-warn">🔗 ' + esc(T("Make their share link first (🔗 Share link at the top) — the portal lives on it.", "اعمل لينك المشاركة الأول (🔗 لينك المشاركة فوق) — البوابة شغالة عليه.")) + "</p>");
+      if (view === "chat") { var b = card.querySelector(".achat__body"); if (b) b.scrollTop = b.scrollHeight; }
+    }
+
+    /* chat */
+    function chatHtml() {
+      var last = "";
+      var list = msgs.map(function (m) {
+        var d = new Date(m.at).toDateString(), sep = d !== last ? '<div class="achat__day"><span>' + esc(new Date(m.at).toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "short", day: "numeric", month: "short" })) + "</span></div>" : ""; last = d;
+        if (m.kind === "system") return sep + '<div class="achat__sys">' + linkify(m.body || "") + "<small>" + tm(m.at) + "</small></div>";
+        var mine = m.sender === "admin";
+        return sep + '<div class="achat__msg ' + (mine ? "is-me" : "is-them") + '">' + fileHtml(m) + (m.body ? "<div>" + linkify(m.body) + "</div>" : "") +
+          '<span class="achat__meta">' + tm(m.at) + (mine ? ' <i class="' + (m.id <= seenId ? "is-read" : "") + '">✓✓</i>' : "") + "</span></div>";
+      }).join("");
+      return '<div class="achat"><div class="achat__body">' + (list || '<p class="muted achat__empty">' + esc(T("No messages yet. Say hi — they see it on their page (and by email when emails are on).", "مفيش رسايل لسه. قول أهلاً — هيشوفها على صفحته (وبالإيميل لو الإيميلات شغالة).")) + "</p>") + "</div>" +
+        '<form class="achat__bar" data-ap-send><label class="achat__ico" title="' + esc(T("Send a file", "ابعت ملف")) + '"><input type="file" data-ap-file hidden />📎</label><textarea rows="1" data-ap-text placeholder="' + esc(T("Write a message", "اكتب رسالة")) + '"></textarea><button type="submit" class="achat__send">➤</button></form></div>';
+    }
+    function fileHtml(m) {
+      var f = m.file; if (!f) return "";
+      var url = P + "&do=file&id=" + m.id;
+      if (f.gone) return '<div class="achat__file is-gone">🗑️ ' + esc(f.name) + " · " + esc(T("deleted after 30 days", "اتمسح بعد 30 يوم")) + "</div>";
+      if (/^image\//.test(f.type)) return '<a href="' + url + '" target="_blank" rel="noopener"><img class="achat__img" src="' + url + '" alt="" loading="lazy" /></a>';
+      if (/^audio\//.test(f.type)) return '<audio controls preload="none" src="' + url + '"></audio>';
+      return '<a class="achat__file" href="' + url + '" target="_blank" rel="noopener">📄 <b>' + esc(f.name) + "</b> <small>" + (f.size ? Files.size(f.size) : "") + "</small></a>";
+    }
+    function fetchChat(first) {
+      if (!cur) return;
+      var id = cur.id;
+      return api(P + "&do=chat&client_id=" + id + "&after=" + lastId).then(function (d) {
+        if (!cur || cur.id !== id) return;
+        var fresh = (d.messages || []).filter(function (m) { return m.id > lastId; });
+        var changed = fresh.length || d.seen !== seenId;
+        if (fresh.length) { msgs = msgs.concat(fresh); lastId = fresh[fresh.length - 1].id; }
+        seenId = d.seen;
+        if (changed && view === "chat") { var ta = card.querySelector("[data-ap-text]"), keep = ta ? ta.value : ""; draw(); var t2 = card.querySelector("[data-ap-text]"); if (t2) { t2.value = keep; if (!first) t2.focus(); } }
+        if (fresh.some(function (m) { return m.sender === "client"; })) inbox();
+      }).catch(function () {});
+    }
+    function send(text, file) {
+      if (sending) return; sending = true;
+      var go = function (extra) { return api(P + "&do=chat", { method: "POST", body: Object.assign({ client_id: cur.id, text: text || "" }, extra || {}) }); };
+      var p;
+      if (file) {
+        toast(T("Uploading " + file.name + "…", "بيرفع " + file.name + "…"));
+        p = (ov && ov.settings && ov.settings.r2
+          ? api(P + "&do=r2", { method: "POST", body: { client_id: cur.id, name: file.name, size: file.size } }).then(function (r) {
+              return fetch(r.url, { method: "PUT", body: file }).then(function (x) { if (!x.ok) throw new Error(T("Upload failed", "الرفع فشل")); return go({ r2_key: r.key, file_name: file.name, file_size: file.size }); });
+            })
+          : Files.upload(file).then(function (uid) { return go({ upload_id: uid, file_name: file.name }); }));
+      } else p = go();
+      return p.then(function () { return fetchChat(false); }).catch(function (e) { toast(e.message, true); }).then(function () { sending = false; });
+    }
+
+    /* requests */
+    function reqHtml() {
+      if (!ov) return '<p class="muted">' + esc(T("Loading…", "بيحمّل…")) + "</p>";
+      var mine = myZone();
+      if (!ov.requests.length) return '<p class="muted">' + esc(T("No requests yet. When they ask for a lesson from their page, their free times show up here.", "مفيش طلبات لسه. لما يطلب درس من صفحته، الأوقات اللي فاضي فيها هتظهر هنا.")) + "</p>";
+      return ov.requests.map(function (r) {
+        var head = '<div class="areq__top"><b>' + (r.kind === "book" ? "📅 " + T("New lesson", "درس جديد") : "🔁 " + T("Move a lesson", "تغيير ميعاد درس")) + "</b> · " + r.duration_min + T(" min", " دقيقة") +
+          ' · <span class="muted">' + esc(T("their zone ", "منطقته ") + Meet.zoneLabel(r.tz)) + '</span><span class="areq__st areq__st--' + r.status + '">' + esc(r.status) + "</span></div>" + (r.note ? '<p class="areq__note">💬 ' + esc(r.note) + "</p>" : "");
+        if (r.status !== "pending") {
+          var res = r.status === "approved" && r.chosen ? "✅ " + when(r.chosen, mine) : r.status === "countered" && r.counter ? "🕐 " + T("You offered ", "عرضت ") + when(r.counter.starts_at, mine) : "";
+          return '<div class="areq areq--done">' + head + (res ? '<p class="muted">' + esc(res) + "</p>" : "") + "</div>";
+        }
+        return '<div class="areq">' + head + '<div class="areq__slots">' + r.slots.map(function (x) {
+          var bad = x.clashes && x.clashes.length;
+          return '<div class="areq__slot' + (bad ? " is-bad" : "") + (x.past ? " is-past" : "") + '"><div><b>🏠 ' + esc(when(x.starts_at, mine)) + '</b><small>🧑 ' + esc(when(x.starts_at, r.tz)) + "</small>" +
+            (bad ? '<small class="areq__clash">⚠️ ' + x.clashes.map(function (c) { return esc((CLASH_ICON[c.kind] || "") + " " + c.title + " " + c.from + "–" + c.to); }).join(" · ") + "</small>" : '<small class="areq__free">✓ ' + esc(T("you're free", "إنت فاضي")) + "</small>") + "</div>" +
+            (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm" data-ap-ok="' + r.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? ' data-bad="1"' : "") + ">✅ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>";
+        }).join("") + "</div>" +
+          '<details class="areq__more"><summary>' + esc(T("🕐 Offer another time · ❌ Decline", "🕐 اعرض وقت تاني · ❌ ارفض")) + "</summary>" +
+          '<div class="areq__counter"><label>' + esc(T("Date", "التاريخ")) + '<input type="date" data-ap-cd="' + r.id + '" min="' + todayISO() + '" /></label><label>' + esc(T("Time", "الوقت")) + '<input type="time" step="900" data-ap-ct="' + r.id + '" /></label>' +
+          '<label>' + esc(T("In", "بتوقيت")) + '<select data-ap-cz="' + r.id + '"><option value="mine">🏠 ' + esc(T("my time", "توقيتي")) + '</option><option value="theirs">🧑 ' + esc(T("their time", "توقيته")) + "</option></select></label></div>" +
+          '<input class="areq__noteIn" data-ap-note="' + r.id + '" maxlength="300" placeholder="' + esc(T("A note for them (optional)", "ملاحظة ليه (اختياري)")) + '" />' +
+          '<div class="areq__acts"><button type="button" class="btn btn--ghost btn--sm" data-ap-counter="' + r.id + '">🕐 ' + esc(T("Send this time", "ابعت الوقت ده")) + '</button><button type="button" class="btn btn--ghost btn--sm areq__no" data-ap-no="' + r.id + '">❌ ' + esc(T("Decline", "ارفض")) + "</button></div></details></div>";
+      }).join("");
+    }
+    function decide(body, btn) {
+      busy(btn, true);
+      return api(P + "&do=decide", { method: "POST", body: Object.assign({ client_id: cur.id }, body) }).then(function () {
+        toast(body.action === "approve" ? T("Booked ✓ They were told.", "اتحجز ✓ واتبلّغ.") : body.action === "counter" ? T("Offer sent ✓", "العرض اتبعت ✓") : T("Declined — they were told.", "اترفض — واتبلّغ."));
+        if (Go.play) Go.play("coin");
+        return openClient(cur.id);
+      }).catch(function (e) {
+        busy(btn, false);
+        if (e.message && /overlap/i.test(e.message) && confirm(e.message + "\n\n" + T("Book anyway?", "تحجز برضه؟"))) { body.allow_overlap = true; return decide(body, btn); }
+        toast(e.message, true);
+      });
+    }
+
+    /* activity + offers */
+    function actHtml() {
+      if (!ov) return '<p class="muted">' + esc(T("Loading…", "بيحمّل…")) + "</p>";
+      var s = ov.stats || {}, sig = ov.signals || [];
+      var KIND = { "v:open": "👀 " + T("Opened the page", "فتح الصفحة"), "v:pack_view": "💳 " + T("Looked at packages", "شاف الباقات"), "v:book_start": "📅 " + T("Started booking", "بدأ يحجز"), "v:book_send": "📨 " + T("Sent a booking", "بعت طلب حجز"), request: "📅 " + T("Asked for a lesson", "طلب درس"), reschedule: "🔁 " + T("Asked to move", "طلب تغيير"), cancel: "🚫 " + T("Cancelled (in time)", "لغى (في الوقت)"), cancel_late: "⚠️ " + T("Cancelled late", "لغى متأخر"), paid: "💰 " + T("Paid", "دفع"), "v:pay_click": "💳 " + T("Clicked buy", "داس شراء"), pay_start: "💳 " + T("Opened Ziina", "فتح Ziina"), offer_sent: "🎁 " + T("You sent an offer", "بعتله عرض"), profile: "👤 " + T("Filled in their details", "كتب بياناته"), "v:chat_send": "💬 " + T("Sent a message", "بعت رسالة"), "v:cancel_open": "🤔 " + T("Thought about cancelling", "فكّر يلغي"), accepted_offer: "✅ " + T("Accepted your time", "وافق على وقتك") };
+      var evs = (ov.events || []).filter(function (e) { return KIND[e.kind]; }).slice(0, 25);
+      return '<div class="aact__stats">' +
+        stat(s.month || 0, T("visits (30 days)", "زيارة (30 يوم)")) + stat(s.packs || 0, T("looked at packages", "مرة شاف الباقات")) + stat(s.starts || 0, T("booking starts", "مرة بدأ يحجز")) + stat(s.requests || 0, T("requests", "طلب")) + stat(s.cancels || 0, T("cancels", "إلغاء")) + "</div>" +
+        '<h3 class="aact__h">' + esc(T("Signals", "إشارات")) + "</h3>" +
+        (sig.length ? sig.map(function (g) {
+          var o = ov.offers[g.offer] || {};
+          return '<div class="aact__sig aact__sig--' + g.level + '"><b>' + (g.level === "hot" ? "🔥 " : "🌡️ ") + esc(T(g.en, g.ar)) + "</b>" + '<button type="button" class="btn btn--primary btn--sm" data-ap-offer="' + esc(g.offer) + '" data-reason="' + esc(g.key) + '">🎁 ' + esc(T("Send an offer", "ابعت عرض")) + "</button>" +
+            '<p class="muted">' + esc(o.subject || "") + "</p></div>";
+        }).join("") : '<p class="muted">✅ ' + esc(T("All good — nothing worrying.", "كله تمام — مفيش حاجة تقلق.")) + "</p>") +
+        '<div class="aact__offer" id="apOffer" hidden></div>' +
+        '<h3 class="aact__h">' + esc(T("Payments", "المدفوعات")) + ' <button type="button" class="btn btn--ghost btn--sm" data-ap-recheck>↻ ' + esc(T("Check with Ziina", "شيّك مع Ziina")) + "</button></h3>" +
+        ((ov.payments || []).length ? ov.payments.map(function (p) { return '<div class="aact__row"><span>' + esc(fmtDate(p.created_at)) + " · " + fmtH(p.hours) + " · " + Number(p.amount) + " " + esc(p.currency) + (Number(p.vat) ? ' <small class="muted">(' + esc(T("incl. VAT ", "شامل ضريبة ")) + Number(p.vat) + ")</small>" : "") + '</span><b class="' + (p.status === "completed" ? "ok" : "") + '">' + esc(p.status) + (p.status === "completed" ? ' <button type="button" class="btn btn--ghost btn--sm" data-ap-inv="' + p.id + '">🧾</button>' : "") + "</b></div>"; }).join("") : '<p class="muted">' + esc(T("No online payments yet.", "مفيش مدفوعات أونلاين لسه.")) + "</p>") +
+        '<h3 class="aact__h">' + esc(T("Recent activity", "آخر نشاط")) + "</h3>" +
+        (evs.length ? '<ul class="aact__tl">' + evs.map(function (e) { return "<li><span>" + esc(KIND[e.kind]) + "</span><small>" + esc(rel(e.at)) + "</small></li>"; }).join("") + "</ul>" : '<p class="muted">' + esc(T("Nothing yet.", "لسه مفيش.")) + "</p>") +
+        '<p class="muted aact__prof">' + (ov.profile.onboarded ? "✅ " + esc(T("Filled in their details", "كتب بياناته")) : "⏳ " + esc(T("Hasn't filled in their details yet", "لسه مكتبش بياناته"))) + "</p>";
+    }
+    function stat(n, label) { return '<div class="aact__stat"><b>' + n + "</b><small>" + esc(label) + "</small></div>"; }
+    function fetchOverview() {
+      if (!cur) return;
+      var id = cur.id;
+      api(P + "&do=overview&client_id=" + id).then(function (d) { if (cur && cur.id === id) { ov = d; if (view !== "chat") draw(); else { var h = card.querySelector(".ap-tabs"); if (h) { var keep = card.querySelector("[data-ap-text]"); var v = keep ? keep.value : ""; draw(); var t2 = card.querySelector("[data-ap-text]"); if (t2) t2.value = v; } } } }).catch(function () {});
+    }
+
+    card.addEventListener("click", function (ev) {
+      var b = ev.target.closest("button, [data-ap-tab]"); if (!b || !cur) return;
+      var v;
+      if ((v = b.getAttribute("data-ap-tab"))) { view = v; draw(); if (v !== "chat") fetchOverview(); return; }
+      if ((v = b.getAttribute("data-ap-ok"))) {
+        if (b.hasAttribute("data-bad") && !confirm(T("This time overlaps your schedule. Book anyway?", "الوقت ده متداخل مع جدولك. تحجز برضه؟"))) return;
+        var note = card.querySelector('[data-ap-note="' + v + '"]');
+        return decide({ request_id: Number(v), action: "approve", starts_at: b.getAttribute("data-at"), note: note ? note.value : "", allow_overlap: b.hasAttribute("data-bad") }, b);
+      }
+      if ((v = b.getAttribute("data-ap-no"))) { var n2 = card.querySelector('[data-ap-note="' + v + '"]'); return decide({ request_id: Number(v), action: "decline", note: n2 ? n2.value : "" }, b); }
+      if ((v = b.getAttribute("data-ap-counter"))) {
+        var d = card.querySelector('[data-ap-cd="' + v + '"]').value, t = card.querySelector('[data-ap-ct="' + v + '"]').value, z = card.querySelector('[data-ap-cz="' + v + '"]').value;
+        if (!d || !t) return toast(T("Pick a date and a time", "اختار تاريخ ووقت"), true);
+        var r = ov.requests.filter(function (x) { return x.id === Number(v); })[0];
+        var n3 = card.querySelector('[data-ap-note="' + v + '"]');
+        return decide({ request_id: Number(v), action: "counter", counter: { local: d + "T" + t, tz: z === "theirs" ? r.tz : myZone() }, note: n3 ? n3.value : "" }, b);
+      }
+      if ((v = b.getAttribute("data-ap-offer"))) {
+        var o = ov.offers[v] || {}, box = card.querySelector("#apOffer");
+        box.hidden = false;
+        box.innerHTML = '<label>' + esc(T("Subject", "العنوان")) + '<input data-of-s value="' + esc(o.subject || "") + '" /></label><label>' + esc(T("Message", "الرسالة")) + '<textarea data-of-t rows="4">' + esc(o.text || "") + "</textarea></label>" +
+          '<p class="muted">' + esc(ov.settings.emails && ov.profile.email ? T("Goes to their chat and to " + ov.profile.email, "هيروح للشات بتاعه ولـ " + ov.profile.email) : T("Goes to their chat (emails are off or no email saved).", "هيروح للشات بتاعه (الإيميلات مقفولة أو مفيش إيميل).")) + "</p>" +
+          '<div class="aact__code"><span>🏷 ' + esc(T("Add a code just for them:", "ضيف كود ليه هو بس:")) + '</span><input type="number" min="1" max="100" value="10" data-of-pct /> % · ' + esc(T("valid", "صالح")) + ' <input type="number" min="1" max="60" value="7" data-of-days /> ' + esc(T("days", "يوم")) + ' <button type="button" class="btn btn--ghost btn--sm" data-of-code>' + esc(T("Make code", "اعمل كود")) + "</button></div>" +
+          '<div class="form__actions"><button type="button" class="btn btn--primary btn--sm" data-of-send="' + esc(b.getAttribute("data-reason")) + '">🎁 ' + esc(T("Send", "ابعت")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-of-x>' + esc(T("Cancel", "إلغاء")) + "</button></div>";
+        box.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (b.hasAttribute("data-of-x")) { card.querySelector("#apOffer").hidden = true; return; }
+      if (b.hasAttribute("data-of-code")) {
+        var pct = Number(card.querySelector("[data-of-pct]").value) || 10, days = Number(card.querySelector("[data-of-days]").value) || 7;
+        var code = (firstName(cur.name) || "VIP").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) + pct;
+        var until = new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+        busy(b, true);
+        return api(P + "&do=promo", { method: "POST", body: { code: code + Math.floor(Math.random() * 90 + 10), kind: "percent", value: pct, client_id: cur.id, max_uses: 1, expires_at: until, note: "offer" } })
+          .then(function (r) {
+            var ta = card.querySelector("[data-of-t]");
+            var link = cur.share_token ? location.origin + "/c/" + cur.share_token + "?code=" + r.code : "";
+            ta.value = ta.value.replace(/\n*🏷[\s\S]*$/, "") + "\n\n🏷 " + T("Your code: ", "الكود بتاعك: ") + r.code + " — " + pct + T("% off any package until ", "% خصم على أي باقة لحد ") + until + (link ? "\n" + link : "");
+            toast(T("Code " + r.code + " made ✓", "الكود " + r.code + " اتعمل ✓")); busy(b, false); packs();
+          }).catch(function (e) { toast(e.message, true); busy(b, false); });
+      }
+      if ((v = b.getAttribute("data-of-send"))) {
+        busy(b, true);
+        return api(P + "&do=offer", { method: "POST", body: { client_id: cur.id, reason: v, subject: card.querySelector("[data-of-s]").value, text: card.querySelector("[data-of-t]").value } })
+          .then(function (r) { toast(r.emailed ? T("Offer sent to the chat and by email ✓", "العرض اتبعت للشات وبالإيميل ✓") : T("Offer sent to their chat ✓", "العرض اتبعت للشات ✓")); msgs = []; lastId = 0; fetchChat(true); fetchOverview(); })
+          .catch(function (e) { toast(e.message, true); busy(b, false); });
+      }
+      if ((v = b.getAttribute("data-ap-inv"))) {
+        return api(P + "&do=invoice&id=" + v).then(function (r) { Invoice.open(r.invoice, { ar: !!(window.I18N && I18N.ar) }); }).catch(function (e) { toast(e.message, true); });
+      }
+      if (b.hasAttribute("data-ap-recheck")) {
+        busy(b, true);
+        return api(P + "&do=recheck", { method: "POST", body: { client_id: cur.id } }).then(function (r) { toast(r.credited ? T(r.credited + " payment(s) added ✓", "اتضاف " + r.credited + " دفع ✓") : T("Nothing new from Ziina", "مفيش جديد من Ziina")); if (r.credited) openClient(cur.id); else fetchOverview(); })
+          .catch(function (e) { toast(e.message, true); }).then(function () { busy(b, false); });
+      }
+    });
+    card.addEventListener("submit", function (ev) {
+      if (!ev.target.hasAttribute("data-ap-send")) return;
+      ev.preventDefault();
+      var ta = ev.target.querySelector("[data-ap-text]"), text = ta.value.trim(); if (!text) return;
+      ta.value = ""; send(text);
+    });
+    card.addEventListener("keydown", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-text") && ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); ev.target.form.requestSubmit(); } });
+    card.addEventListener("change", function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute("data-ap-file")) { var f = ev.target.files[0]; ev.target.value = ""; if (f) send("", f); } });
+
+    /* ---------- inbox across clients, polled; a browser notification when something new comes in ---------- */
+    function inbox() {
+      return api(P + "&inbox=1").then(function (d) {
+        var items = (d.inbox || []).filter(function (x) { return x.unread || x.pending; });
+        var total = (d.unread || 0) + (d.pending || 0);
+        if (lastUnread >= 0 && total > lastUnread && "Notification" in window && Notification.permission === "granted" && document.hidden) {
+          try { new Notification(T("New from a client", "جديد من عميل"), { body: items.map(function (x) { return x.name + (x.pending ? " · 📅" : "") + (x.unread ? " · 💬" + x.unread : ""); }).join("\n"), icon: "/logo/icon-192.png", tag: "admin-inbox" }); } catch (e) {}
+        }
+        lastUnread = total;
+        document.title = (total ? "(" + total + ") " : "") + document.title.replace(/^\(\d+\) /, "");
+        inboxEl.hidden = !items.length && !(d.inbox || []).length;
+        inboxEl.innerHTML = '<div class="card__head"><h2>📥 ' + esc(T("Inbox", "الوارد")) + (total ? ' <span class="count">' + total + "</span>" : "") + "</h2>" +
+          ("PushManager" in window && !pushed ? '<button type="button" class="btn btn--ghost btn--sm" data-ib-notif>🔔 ' + esc(T("Notify me on this device", "نبّهني على الجهاز ده")) + "</button>" : "") + "</div>" +
+          ((d.inbox || []).slice(0, 8).map(function (x) {
+            var l = x.last || {};
+            return '<button type="button" class="ib-row' + (x.unread || x.pending ? " is-new" : "") + '" data-ib="' + x.id + '"><span class="ib-av">' + esc((x.name || "?").charAt(0)) + '</span><span class="ib-t"><b>' + esc(x.name) + "</b><small>" + esc((l.sender === "admin" ? T("You: ", "إنت: ") : "") + (l.body || (l.file_name ? "📎 " + l.file_name : "")).slice(0, 90)) + "</small></span>" +
+              (x.pending ? '<span class="ib-chip">📅 ' + x.pending + "</span>" : "") + (x.unread ? '<span class="ib-badge">' + x.unread + "</span>" : "") + "</button>";
+          }).join("") || '<p class="muted">' + esc(T("Nothing new.", "مفيش جديد.")) + "</p>");
+      }).catch(function () {});
+    }
+    inboxEl.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-ib-notif]")) return pushOn().then(function () { toast("🔔 " + T("Notifications on — even with the admin closed.", "التنبيهات اشتغلت — حتى والأدمن مقفول.")); inbox(); }).catch(function (e) { toast(e.message, true); });
+      var b = ev.target.closest("[data-ib]"); if (!b) return;
+      view = "chat"; openClient(Number(b.getAttribute("data-ib"))).then(function () { card.scrollIntoView({ behavior: "smooth", block: "start" }); });
+    });
+    setInterval(function () { if (!document.hidden && state.loaded) inbox(); }, 25000);
+
+    /* notifications with the admin closed: this device subscribes once (Web Push via /portal-sw.js) */
+    var pushed = false;
+    function b64key(x) { var p = "=".repeat((4 - (x.length % 4)) % 4), r = atob((x + p).replace(/-/g, "+").replace(/_/g, "/")), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+    function pushOn() {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return Promise.reject(new Error(T("This browser can't do notifications.", "المتصفح ده مبيدعمش التنبيهات.")));
+      return api(P + "&do=pushkey").then(function (k) {
+        if (!k.key) throw new Error(T("Notification keys are not set up.", "مفاتيح التنبيهات مش متظبطة."));
+        return navigator.serviceWorker.register("/portal-sw.js", { scope: "/" }).then(function (reg) {
+          return Notification.requestPermission().then(function (perm) {
+            if (perm !== "granted") throw new Error(T("Notifications are blocked in this browser.", "التنبيهات مقفولة في المتصفح ده."));
+            return reg.pushManager.getSubscription().then(function (x) { return x || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(k.key) }); });
+          });
+        });
+      }).then(function (sub) { return api(P + "&do=push", { method: "POST", body: { sub: sub.toJSON() } }); }).then(function () { pushed = true; });
+    }
+    if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration("/").then(function (reg) { if (reg && reg.pushManager) reg.pushManager.getSubscription().then(function (x) { if (x) { pushed = true; api(P + "&do=push", { method: "POST", body: { sub: x.toJSON() } }).catch(function () {}); } }); }).catch(function () {});
+
+    /* ---------- packages for sale (Ziina) + portal settings ---------- */
+    var editing = null, promoEdit = null, PK = { packs: [], clients: [], promos: [] };
+    function promoLine(x) {
+      var pk = PK.packs.filter(function (y) { return y.id === x.pack_id; })[0];
+      var off = x.kind === "percent" ? x.value + "%" : x.value + " " + ((pk && pk.currency) || "AED");
+      var exp = x.expires_at ? String(x.expires_at).slice(0, 10) : "";
+      var dead = !x.active || (x.max_uses != null && x.used >= x.max_uses) || (exp && exp < todayISO());
+      return '<div class="pc' + (dead ? " is-off" : "") + '"><b class="pc__code">' + esc(x.code) + '</b><span class="pc__off">−' + esc(off) + "</span>" +
+        '<small class="muted">' + esc([pk ? T("only " + fmtH(pk.hours), "باقة " + fmtH(pk.hours) + " بس") : T("all packages", "كل الباقات"), x.client_name ? "👤 " + x.client_name : T("anyone", "أي حد"),
+          T("used ", "اتستخدم ") + x.used + (x.max_uses != null ? "/" + x.max_uses : ""), exp ? T("until ", "لحد ") + exp : "", x.active ? "" : T("off", "متوقف")].filter(Boolean).join(" · ")) + "</small>" +
+        '<span class="pk__acts"><button type="button" class="iconbtn" title="' + esc(T("Copy a link with this code", "انسخ لينك بالكود")) + '" data-pc-copy="' + esc(x.code) + '">🔗</button><button type="button" class="iconbtn" data-pc-edit="' + x.id + '">✎</button><button type="button" class="iconbtn" data-pc-del="' + x.id + '">✕</button></span></div>';
+    }
+    function promoForm(x) {
+      x = x || {};
+      return '<div class="pc pc--form" data-pc-form="' + (x.id || 0) + '">' +
+        '<input data-g="code" maxlength="24" placeholder="' + esc(T("CODE e.g. EXAM10", "الكود مثلاً EXAM10")) + '" value="' + esc(x.code || "") + '" />' +
+        '<select data-g="kind"><option value="percent"' + (x.kind !== "amount" ? " selected" : "") + ">% " + esc(T("off", "خصم")) + '</option><option value="amount"' + (x.kind === "amount" ? " selected" : "") + ">" + esc(T("fixed amount off", "مبلغ ثابت خصم")) + "</option></select>" +
+        '<input data-g="value" type="number" min="1" step="any" placeholder="' + esc(T("10", "10")) + '" value="' + esc(x.value || "") + '" />' +
+        '<select data-g="pack_id"><option value="">' + esc(T("All packages", "كل الباقات")) + "</option>" + PK.packs.map(function (y) { return '<option value="' + y.id + '"' + (x.pack_id === y.id ? " selected" : "") + ">" + esc(fmtH(y.hours) + " · " + y.price + " " + y.currency) + "</option>"; }).join("") + "</select>" +
+        '<select data-g="client_id"><option value="">' + esc(T("Anyone", "أي حد")) + "</option>" + PK.clients.map(function (c) { return '<option value="' + c.id + '"' + (x.client_id === c.id ? " selected" : "") + ">👤 " + esc(c.name) + "</option>"; }).join("") + "</select>" +
+        '<input data-g="max_uses" type="number" min="1" placeholder="' + esc(T("Max uses (∞)", "أقصى استخدام (∞)")) + '" value="' + esc(x.max_uses == null ? "" : x.max_uses) + '" />' +
+        '<label class="pc__lbl">' + esc(T("Until", "لحد")) + ' <input data-g="expires_at" type="date" value="' + esc(x.expires_at ? String(x.expires_at).slice(0, 10) : "") + '" /></label>' +
+        '<label class="pk__chk"><input type="checkbox" data-g="active"' + (x.active === false ? "" : " checked") + " /> " + esc(T("Active", "شغّال")) + "</label>" +
+        '<span class="pk__acts"><button type="button" class="btn btn--primary btn--sm" data-pc-ok>' + esc(T("Save", "احفظ")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-pc-x>' + esc(T("Cancel", "إلغاء")) + "</button></span></div>";
+    }
+    function packs() {
+      return api(P + "&packs=1").then(function (d) {
+        var st = d.settings || {};
+        PK = { packs: d.packs || [], clients: d.clients || [], promos: d.promos || [] };
+        packsEl.innerHTML = '<div class="card__head"><h2>🛒 ' + esc(T("Hours for sale on client pages", "الساعات المعروضة للبيع")) + "</h2></div>" +
+          '<div class="pk-status"><span class="' + (st.ziina ? "ok" : "off") + '">💳 Ziina: ' + esc(st.ziina ? (st.ziina_test ? T("test mode", "وضع تجربة") : T("live", "شغّال")) : T("not set up (ZIINA_API_KEY)", "مش متظبط (ZIINA_API_KEY)")) + "</span>" +
+          '<span class="' + (st.r2 ? "ok" : "off") + '">🗂 ' + esc(st.r2 ? T("Files: Cloudflare R2", "الملفات: Cloudflare R2") : T("Files: database (up to 20 MB) — R2 not set", "الملفات: قاعدة البيانات (لحد 20MB) — R2 مش متظبط")) + "</span>" +
+          '<span class="' + (st.emails ? "ok" : "off") + '">✉️ ' + esc(st.emails ? T("Portal emails on (from Ahmed Tarek)", "إيميلات البوابة شغالة (من Ahmed Tarek)") : T("Portal emails off (PORTAL_EMAILS=on)", "إيميلات البوابة مقفولة (PORTAL_EMAILS=on)")) + "</span>" +
+          '<span class="' + (st.hook ? "ok" : "off") + '">⚡ ' + esc(st.hook ? T("Instant payment confirmation on", "تأكيد الدفع الفوري شغّال") : T("Instant confirmation off", "التأكيد الفوري مقفول")) + "</span>" +
+          (st.ziina ? '<button type="button" class="btn btn--ghost btn--sm" data-pk-hook>⚡ ' + esc(st.hook ? T("Reconnect", "اربط تاني") : T("Turn on instant confirmation", "شغّل التأكيد الفوري")) + "</button>" : "") + "</div>" +
+          '<div class="pk-list">' + (d.packs || []).map(function (p) {
+            if (editing === p.id) return packForm(p);
+            return '<div class="pk' + (p.active ? "" : " is-off") + '"><b>' + fmtH(p.hours) + "</b><span>" + Number(p.price).toLocaleString() + " " + esc(p.currency) + '</span><small class="muted">' + esc((p.title || "") + " · " + p.months + T(" month(s)", " شهر") + (p.popular ? " · ⭐" : "") + (p.active ? "" : " · " + T("hidden", "مخفي"))) + "</small>" +
+              '<span class="pk__acts"><button type="button" class="iconbtn" data-pk-edit="' + p.id + '">✎</button><button type="button" class="iconbtn" data-pk-del="' + p.id + '">✕</button></span></div>';
+          }).join("") + (editing === 0 ? packForm({}) : "") + "</div>" +
+          (editing === null ? '<button type="button" class="btn btn--ghost btn--sm" data-pk-new>+ ' + esc(T("Add a package", "ضيف باقة")) + "</button>" : "") +
+          '<h3 class="pc-h">🏷 ' + esc(T("Promo codes", "أكواد الخصم")) + '</h3><p class="muted pc-hint">' + esc(T("% or a fixed amount off, on one package or all. They type it when paying, or open a link with the code already in it (🔗).", "خصم % أو مبلغ ثابت، على باقة واحدة أو الكل. العميل بيكتبه وهو بيدفع، أو يفتح لينك فيه الكود جاهز (🔗).")) + "</p>" +
+          '<div class="pk-list">' + PK.promos.map(function (x) { return promoEdit === x.id ? promoForm(x) : promoLine(x); }).join("") + (promoEdit === 0 ? promoForm() : "") + "</div>" +
+          (promoEdit === null ? '<button type="button" class="btn btn--ghost btn--sm" data-pc-new>+ ' + esc(T("New promo code", "كود خصم جديد")) + "</button>" : "") +
+          '<div class="pk-set"><label>' + esc(T("Free cancellation up to", "الإلغاء المجاني لحد")) + ' <input type="number" min="0" max="168" value="' + (st.cancel_hours != null ? st.cancel_hours : 24) + '" data-pk-cancel /> ' + esc(T("hours before", "ساعة قبل الدرس")) + "</label>" +
+          '<label>' + esc(T("Lesson lengths they can ask for (min)", "مدد الدروس المسموحة (دقيقة)")) + ' <input value="' + esc((st.lengths || []).join(", ")) + '" data-pk-lengths /></label>' +
+          '<label>' + esc(T("VAT added on top", "الضريبة فوق السعر")) + ' <input type="number" min="0" max="30" step="0.5" value="' + (st.vat != null ? st.vat : 5) + '" data-pk-vat /> %</label>' +
+          '<label>' + esc(T("TRN (on invoices)", "الرقم الضريبي (على الفواتير)")) + ' <input value="' + esc(st.trn || "") + '" data-pk-trn placeholder="100…" /></label>' +
+          '<label>' + esc(T("Invoice name", "الاسم على الفاتورة")) + ' <input value="' + esc(st.biz || "Ahmed Tarek") + '" data-pk-biz /></label>' +
+          '<label>' + esc(T("Address", "العنوان")) + ' <input value="' + esc(st.biz_address || "") + '" data-pk-addr /></label>' +
+          '<button type="button" class="btn btn--ghost btn--sm" data-pk-save>' + esc(T("Save", "احفظ")) + "</button></div>";
+        packsEl.hidden = false;
+      }).catch(function () { packsEl.hidden = true; });
+    }
+    function packForm(p) {
+      return '<div class="pk pk--form" data-pk-form="' + (p.id || 0) + '"><input type="number" min="0.5" step="0.5" placeholder="' + esc(T("Hours", "ساعات")) + '" value="' + esc(p.hours || "") + '" data-f="hours" />' +
+        '<input type="number" min="2" step="any" placeholder="' + esc(T("Price", "السعر")) + '" value="' + esc(p.price || "") + '" data-f="price" /><input maxlength="8" placeholder="AED" value="' + esc(p.currency || "AED") + '" data-f="currency" />' +
+        '<input type="number" min="1" max="24" placeholder="' + esc(T("Months valid", "شهور الصلاحية")) + '" value="' + esc(p.months || 1) + '" data-f="months" /><input maxlength="80" placeholder="' + esc(T("Title (optional)", "اسم (اختياري)")) + '" value="' + esc(p.title || "") + '" data-f="title" />' +
+        '<label class="pk__chk"><input type="checkbox" data-f="popular"' + (p.popular ? " checked" : "") + " /> ⭐ " + esc(T("Most popular", "الأكثر طلباً")) + '</label><label class="pk__chk"><input type="checkbox" data-f="active"' + (p.active === false ? "" : " checked") + " /> " + esc(T("On sale", "معروض")) + "</label>" +
+        '<span class="pk__acts"><button type="button" class="btn btn--primary btn--sm" data-pk-ok>' + esc(T("Save", "احفظ")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-pk-x>' + esc(T("Cancel", "إلغاء")) + "</button></span></div>";
+    }
+    packsEl.addEventListener("click", function (ev) {
+      var b = ev.target.closest("button"); if (!b) return; var v;
+      if (b.hasAttribute("data-pk-new")) { editing = 0; return packs(); }
+      if (b.hasAttribute("data-pk-hook")) {
+        busy(b, true);
+        return api(P + "&do=ziina_hook", { method: "POST" }).then(function () { toast("⚡ " + T("Ziina will now confirm payments instantly ✓", "Ziina هيأكّد الدفع فوراً ✓")); packs(); })
+          .catch(function (e) { toast(e.message, true); busy(b, false); });
+      }
+      if (b.hasAttribute("data-pc-new")) { promoEdit = 0; return packs(); }
+      if ((v = b.getAttribute("data-pc-edit"))) { promoEdit = Number(v); return packs(); }
+      if (b.hasAttribute("data-pc-x")) { promoEdit = null; return packs(); }
+      if ((v = b.getAttribute("data-pc-del"))) { if (!confirm(T("Delete this code?", "تمسح الكود ده؟"))) return; return api(P + "&promo=" + v, { method: "DELETE" }).then(packs); }
+      if ((v = b.getAttribute("data-pc-copy"))) {
+        var who = PK.promos.filter(function (x) { return x.code === v; })[0];
+        var hint = who && who.client_id ? T(" Open the client's page, copy their 🔗 Share link, and add ?code=" + v + " to the end.", " افتح صفحة العميل، انسخ 🔗 لينك المشاركة، وزوّد ?code=" + v + " في آخره.") : T(" Add ?code=" + v + " to the end of any client's share link.", " زوّد ?code=" + v + " في آخر لينك المشاركة لأي عميل.");
+        navigator.clipboard.writeText(v).then(function () { toast(T("Code copied ✓", "الكود اتنسخ ✓") + hint); }, function () { toast(v + hint); });
+        return;
+      }
+      if (b.hasAttribute("data-pc-ok")) {
+        var f2 = b.closest("[data-pc-form]"), g2 = function (k) { var el = f2.querySelector('[data-g="' + k + '"]'); return el.type === "checkbox" ? el.checked : el.value; };
+        return api(P + "&do=promo", { method: "POST", body: { id: Number(f2.getAttribute("data-pc-form")) || null, code: g2("code"), kind: g2("kind"), value: g2("value"), pack_id: g2("pack_id"), client_id: g2("client_id"), max_uses: g2("max_uses"), expires_at: g2("expires_at"), active: g2("active") } })
+          .then(function (r) { promoEdit = null; toast(T("Code " + r.code + " saved ✓", "الكود " + r.code + " اتحفظ ✓")); packs(); }).catch(function (e) { toast(e.message, true); });
+      }
+      if ((v = b.getAttribute("data-pk-edit"))) { editing = Number(v); return packs(); }
+      if (b.hasAttribute("data-pk-x")) { editing = null; return packs(); }
+      if ((v = b.getAttribute("data-pk-del"))) { if (!confirm(T("Remove this package from sale?", "تشيل الباقة دي من البيع؟"))) return; return api(P + "&pack=" + v, { method: "DELETE" }).then(packs); }
+      if (b.hasAttribute("data-pk-ok")) {
+        var f = b.closest("[data-pk-form]"), g = function (k) { var el = f.querySelector('[data-f="' + k + '"]'); return el.type === "checkbox" ? el.checked : el.value; };
+        return api(P + "&do=pack", { method: "POST", body: { id: Number(f.getAttribute("data-pk-form")) || null, hours: g("hours"), price: g("price"), currency: g("currency"), months: g("months"), title: g("title"), popular: g("popular"), active: g("active") } })
+          .then(function () { editing = null; toast(T("Saved ✓", "اتحفظ ✓")); packs(); }).catch(function (e) { toast(e.message, true); });
+      }
+      if (b.hasAttribute("data-pk-save")) {
+        var lens = packsEl.querySelector("[data-pk-lengths]").value.split(/[,\s]+/).map(Number).filter(function (n) { return n >= 15 && n <= 240; });
+        return api(P + "&do=settings", { method: "POST", body: { cancel_hours: Number(packsEl.querySelector("[data-pk-cancel]").value), lengths: lens, vat: packsEl.querySelector("[data-pk-vat]").value, trn: packsEl.querySelector("[data-pk-trn]").value, biz: packsEl.querySelector("[data-pk-biz]").value, biz_address: packsEl.querySelector("[data-pk-addr]").value } })
+          .then(function () { toast(T("Saved ✓", "اتحفظ ✓")); packs(); }).catch(function (e) { toast(e.message, true); });
+      }
+    });
+
+    return { load: load, inbox: inbox, packs: packs };
   })();
 
   /* ---------------- go ---------------- */

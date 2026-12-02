@@ -11,7 +11,8 @@
 import { db } from "./_lib/db.js";
 import { withErrors, json, safeEqual } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
-import { serveSessionFile, serveMeetingFile } from "./_lib/files.js";
+import { serveSessionFile, serveMeetingFile, handleUpload } from "./_lib/files.js";
+import { clientPortal, portalSummary, ziinaWebhook, portalCron } from "./_lib/portal.js";
 import { runReminders, remindersOn, shape, getSettings, adminZone, todayIn, calendarFeed } from "./_lib/meetings.js";
 
 
@@ -27,6 +28,15 @@ export default withErrors(async (req, res) => {
     return json(res, 200, { ok: true, sent: r.sent });
   }
 
+  // the client portal's daily clean-up: 30-day-old files go, Ziina payments nobody came back for are checked
+  if (req.query.cron === "portal" && (req.method === "GET" || req.method === "POST")) {
+    const r = await portalCron(await db());
+    res.setHeader("Cache-Control", "no-store");
+    return json(res, 200, { ok: true, ...r });
+  }
+  // Ziina tells us a payment changed; the status is read back from Ziina before anything is added
+  if (req.query.ziina === "webhook" && req.method === "POST") return ziinaWebhook(req, res, await db());
+
   // the private calendar feed, /cal/<token>.ics — a calendar app has no login,
   // so the long random token in the address is the key
   if (req.query.calendar !== undefined && req.method === "GET") {
@@ -41,13 +51,17 @@ export default withErrors(async (req, res) => {
     return res.status(200).send(body);
   }
 
-  if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" });
   const token = String(req.query.token || "");
   if (token.length < 16) return json(res, 404, { error: "Invalid link" });
 
   const sql = await db();
-  const [client] = await sql`SELECT id, name, gender, photo FROM clients WHERE share_token = ${token}`;
+  const [client] = await sql`SELECT * FROM clients WHERE share_token = ${token}`;
   if (!client) return json(res, 404, { error: "This link is not valid anymore" });
+
+  // the client portal (owner, 2026-12-02): chat, booking requests, cancelling, paying, files
+  if (req.query.do === "chunk" && req.method === "POST") return handleUpload(req, res, sql);
+  if (req.query.do) return clientPortal(req, res, sql, client);
+  if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" });
 
   const lectureId = Number(req.query.meeting);
   if (lectureId) return serveMeetingFile(sql, res, req.query, lectureId, client.id);
@@ -62,7 +76,7 @@ export default withErrors(async (req, res) => {
   const packages = await sql`SELECT id, hours, purchased_at, expires_at
     FROM hour_packages WHERE client_id = ${client.id} ORDER BY purchased_at DESC, id DESC`;
   const sessions = await sql`SELECT id, session_date, hours, topic, pdf_name, file_type,
-      coalesce(file_size, octet_length(pdf)) AS file_size, (pdf IS NOT NULL) AS has_pdf
+      coalesce(file_size, octet_length(pdf)) AS file_size, (pdf IS NOT NULL) AS has_pdf, pdf_deleted_at
     FROM client_sessions WHERE client_id = ${client.id} ORDER BY session_date DESC, id DESC`;
 
   // what is coming, and the last week of what has been — enough for the page
@@ -74,5 +88,6 @@ export default withErrors(async (req, res) => {
 
   const { timeline, totals } = computeClient(packages, sessions, todayIn(adminZone(await getSettings(sql))));
   res.setHeader("Cache-Control", "private, no-store");
-  return json(res, 200, { name: client.name, gender: client.gender, photo: client.photo, packages, sessions, timeline, totals, meetings });
+  const extra = await portalSummary(sql, client);
+  return json(res, 200, { name: client.name, gender: client.gender, photo: client.photo, packages, sessions, timeline, totals, meetings, ...extra });
 });
