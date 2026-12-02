@@ -215,6 +215,30 @@ async function serveFile(sql, res, msg) {
   return res.status(200).send(toBuf(f.data));
 }
 
+/* 🧪 test buyers (owner, 2026-12-02: "only for this account add a test button to buy"): the emails live in the
+   TEST_BUYER_EMAILS setting in Vercel, never in this code. Their test purchases go through Ziina test mode. */
+const isTestBuyer = (c) => !!(c && c.email) && String(process.env.TEST_BUYER_EMAILS || "").toLowerCase().split(/[,\s]+/).filter(Boolean).includes(String(c.email).toLowerCase());
+
+/* ---------------- exchange rates (owner, 2026-12-02: "choose a currency to see the pricing") ----------------
+   Prices are set and paid in AED; a client can see them in their own currency. Rates from AED, kept for 12 hours. */
+const FX = ["AED", "USD", "EUR", "GBP", "SAR", "EGP", "KWD", "QAR", "OMR", "BHD", "JOD", "TRY", "INR", "PKR", "CAD", "AUD", "MAD"];
+async function rates(sql) {
+  const [row] = await sql`SELECT value FROM app_settings WHERE key = 'fx'`;
+  let cur = null; try { cur = row ? JSON.parse(row.value) : null; } catch { cur = null; }
+  if (cur && Date.now() - new Date(cur.at).getTime() < 12 * 3600000) return cur;
+  try {
+    const r = await fetch("https://open.er-api.com/v6/latest/AED");
+    const d = await r.json();
+    if (d && d.rates) {
+      const pick = {}; for (const c of FX) if (d.rates[c]) pick[c] = d.rates[c];
+      const v = { at: new Date().toISOString(), base: "AED", rates: pick };
+      await sql`INSERT INTO app_settings (key, value) VALUES ('fx', ${JSON.stringify(v)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+      return v;
+    }
+  } catch (e) { console.error("fx", e); }
+  return cur || { at: null, base: "AED", rates: { AED: 1 } };
+}
+
 /* ---------------- hours ---------------- */
 
 async function balanceOf(sql, clientId) {
@@ -299,7 +323,7 @@ async function invoiceOf(sql, p) {
   const [promo] = p.promo_id ? await sql`SELECT code FROM portal_promos WHERE id = ${p.promo_id}` : [];
   const list = Number(p.list_price != null ? p.list_price : p.amount);
   return {
-    no: invoiceNo(p), status: p.status, issued: p.paid_at || p.created_at, created: p.created_at,
+    no: invoiceNo(p), status: p.status, test: !!p.is_test, issued: p.paid_at || p.created_at, created: p.created_at,
     seller: { name: ps.biz, address: ps.biz_address, trn: ps.trn, web: "ahmedtarek.tech" },
     buyer: { name: c ? c.name : "", email: c ? c.email : "", phone: c ? c.phone : "" },
     item: { hours: Number(p.hours), months: p.months, expires_on: p.expires_on },
@@ -336,7 +360,7 @@ async function confirmPayment(sql, intentId) {
   const today = todayIn(adminZone(await getSettings(sql)));
   const [pkg] = await sql`INSERT INTO hour_packages (client_id, hours, amount_paid, currency, purchased_at, expires_at, note)
     VALUES (${p.client_id}, ${p.hours}, ${p.amount}, ${p.currency}, ${today}::date, (${today}::date + make_interval(months => ${p.months}))::date,
-      ${"Paid with Ziina · " + intentId}) RETURNING id`;
+      ${(p.is_test ? "🧪 TEST (no money) · " : "Paid with Ziina · ") + intentId}) RETURNING id`;
   await sql`UPDATE portal_payments SET package_id = ${pkg.id}, expires_on = (SELECT expires_at FROM hour_packages WHERE id = ${pkg.id}) WHERE id = ${p.id}`;
   if (p.promo_id) await sql`UPDATE portal_promos SET used = used + 1 WHERE id = ${p.promo_id}`;
   await log(sql, p.client_id, "paid", { hours: Number(p.hours), amount: Number(p.amount), currency: p.currency });
@@ -394,11 +418,12 @@ export async function portalSummary(sql, client) {
   const requests = await sql`SELECT * FROM portal_requests WHERE client_id = ${client.id}
     AND (status IN ('pending', 'countered') OR decided_at > now() - interval '7 days') ORDER BY created_at DESC LIMIT 20`;
   const [u] = await sql`SELECT count(*)::int AS n FROM portal_messages WHERE client_id = ${client.id} AND sender = 'admin' AND read_at IS NULL`;
-  const payments = await sql`SELECT id, hours, amount, currency, status, created_at, paid_at, expires_on FROM portal_payments
+  const payments = await sql`SELECT id, hours, amount, currency, status, created_at, paid_at, expires_on, is_test FROM portal_payments
     WHERE client_id = ${client.id} ORDER BY created_at DESC LIMIT 20`;
   return {
-    profile: { name: client.name, email: client.email || "", phone: client.phone || "", timezone: client.timezone || "", onboarded: !!client.onboarded_at },
-    portal: { cancel_hours: ps.cancel_hours, lengths: ps.lengths, pay: ps.ziina, pay_test: ps.ziina_test, r2: ps.r2, vat: ps.vat, push_key: pushKey() },
+    profile: { name: client.name, email: client.email || "", phone: client.phone || "", timezone: client.timezone || "", onboarded: !!client.onboarded_at, currency: client.currency || "", has_photo: !!client.photo },
+    fx: await rates(sql),
+    portal: { test_buy: isTestBuyer(client), cancel_hours: ps.cancel_hours, lengths: ps.lengths, pay: ps.ziina, pay_test: ps.ziina_test, r2: ps.r2, vat: ps.vat, push_key: pushKey() },
     packs: packs.map((p) => ({ ...p, hours: Number(p.hours), price: Number(p.price) })),
     requests: requests.map(reqShape),
     unread: u.n,
@@ -451,13 +476,28 @@ export async function clientPortal(req, res, sql, client) {
     return json(res, 200, { invoice: await invoiceOf(sql, p) });
   }
 
+  if (act === "currency" && post) {
+    const c = String(b.currency || "").toUpperCase();
+    if (!FX.includes(c)) return json(res, 400, { error: "Unknown currency." });
+    await sql`UPDATE clients SET currency = ${c} WHERE id = ${client.id}`;
+    await log(sql, client.id, "currency", { c });
+    return json(res, 200, { ok: true });
+  }
   if (act === "profile" && post) {
     const name = clean(b.name, 200), email = clean(b.email, 200).toLowerCase(), phone = clean(b.phone, 40).replace(/[^\d+ ]/g, "");
     if (name.length < 2) return json(res, 400, { error: "Please write your full name." });
     if (!EMAIL_RE.test(email)) return json(res, 400, { error: "Please write a correct email." });
     if (!/^\+\d[\d ]{6,}$/.test(phone)) return json(res, 400, { error: "Please pick your country code and write your number." });
     const tz = isZone(b.timezone) ? b.timezone : client.timezone;
-    await sql`UPDATE clients SET name = ${name}, email = ${email}, phone = ${phone}, timezone = ${tz || null}, onboarded_at = coalesce(onboarded_at, now()) WHERE id = ${client.id}`;
+    const currency = FX.includes(String(b.currency || "").toUpperCase()) ? String(b.currency).toUpperCase() : client.currency || "AED";
+    // owner, 2026-12-02: every client has a photo — cropped on their side to a small square
+    let photo = client.photo;
+    if (typeof b.photo === "string" && b.photo) {
+      if (b.photo.length > 400000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(b.photo)) return json(res, 400, { error: "Please choose a JPEG, PNG or WebP photo." });
+      photo = b.photo;
+    }
+    if (!photo) return json(res, 400, { error: "Please add your photo.", photo: true });
+    await sql`UPDATE clients SET name = ${name}, email = ${email}, phone = ${phone}, timezone = ${tz || null}, currency = ${currency}, photo = ${photo}, onboarded_at = coalesce(onboarded_at, now()) WHERE id = ${client.id}`;
     await log(sql, client.id, "profile", { calendar: !!b.calendar });
     return json(res, 200, { ok: true });
   }
@@ -578,6 +618,8 @@ export async function clientPortal(req, res, sql, client) {
     if (!process.env.ZIINA_API_KEY) return json(res, 409, { error: "Online payment is not set up yet." });
     const [p] = await sql`SELECT * FROM portal_packs WHERE id = ${Number(b.pack_id) || 0} AND active`;
     if (!p) return json(res, 404, { error: "That package is not on sale any more." });
+    const testBuy = !!b.test;
+    if (testBuy && !isTestBuyer(client)) return json(res, 403, { error: "Test purchases aren't available for this account." });
     // owner, 2026-12-02: before paying they confirm the hours expire and what is not used is lost
     if (!b.agree) return json(res, 400, { error: "Please confirm the hours policy first.", policy: true });
     const psx = await portalSettings(sql);
@@ -614,14 +656,14 @@ export async function clientPortal(req, res, sql, client) {
       body: JSON.stringify({
         amount, currency_code: p.currency || "AED", message: `${Number(p.hours)}h of lessons — ${client.name}${promo ? " (code " + promo.code + ")" : ""}`.slice(0, 120),
         success_url: `${back}?paid={PAYMENT_INTENT_ID}`, cancel_url: `${back}?pay=cancelled`, failure_url: `${back}?pay=failed`,
-        test: String(process.env.ZIINA_TEST || "").toLowerCase() === "on",
+        test: testBuy || String(process.env.ZIINA_TEST || "").toLowerCase() === "on",
       }),
     });
     if (!intent.id || !intent.redirect_url) return json(res, 502, { error: "Ziina did not give a payment page." });
     await sql`INSERT INTO portal_payments (client_id, pack_id, intent_id, amount, currency, hours, months, status, promo_id, list_price,
-        discount, subtotal, vat, vat_rate, agreed_at, expires_on)
+        discount, subtotal, vat, vat_rate, agreed_at, expires_on, is_test)
       VALUES (${client.id}, ${p.id}, ${intent.id}, ${price}, ${p.currency || "AED"}, ${p.hours}, ${p.months}, ${intent.status || "created"}, ${promo ? promo.id : null}, ${Number(p.price)},
-        ${q.discount}, ${q.subtotal}, ${q.vat}, ${q.vat_rate}, now(), ${expiresOn}::date)`;
+        ${q.discount}, ${q.subtotal}, ${q.vat}, ${q.vat_rate}, now(), ${expiresOn}::date, ${testBuy})`;
     await log(sql, client.id, "pay_start", { pack: p.id, hours: Number(p.hours), price, code: promo ? promo.code : null });
     return json(res, 200, { url: intent.redirect_url });
   }

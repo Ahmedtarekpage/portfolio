@@ -13,7 +13,7 @@ window.Invoice = (function () {
     return '<div class="inv" dir="' + (ar ? "rtl" : "ltr") + '">' +
       '<div class="inv__top"><div class="inv__brand"><span class="inv__mark">A</span><div><b>' + esc(inv.seller.name) + "</b><small>" + esc(inv.seller.address) + "<br>" + esc(inv.seller.web) + (inv.seller.trn ? "<br>TRN " + esc(inv.seller.trn) : "") + "</small></div></div>" +
       '<div class="inv__title"><h2>' + (tax && inv.seller.trn ? T("Tax invoice", "فاتورة ضريبية") : T("Invoice", "فاتورة")) + "</h2><small>#" + esc(inv.no) + "</small>" +
-      '<span class="inv__paid">' + (inv.status === "completed" ? "✓ " + T("PAID", "مدفوعة") : esc(inv.status)) + "</span></div></div>" +
+      '<span class="inv__paid">' + (inv.status === "completed" ? "✓ " + T("PAID", "مدفوعة") : esc(inv.status)) + "</span>" + (inv.test ? '<span class="inv__test">🧪 ' + T("TEST — no money moved", "تجربة — مفيش فلوس اتحركت") + "</span>" : "") + "</div></div>" +
       '<div class="inv__meta"><div><span>' + T("Billed to", "إلى") + "</span><b>" + esc(inv.buyer.name) + "</b><small>" + esc([inv.buyer.email, inv.buyer.phone].filter(Boolean).join(" · ")) + "</small></div>" +
       "<div><span>" + T("Date", "التاريخ") + "</span><b>" + day(inv.issued, ar) + "</b><small>" + T("Paid with ", "الدفع: ") + esc(inv.method) + (inv.ref ? " · " + esc(inv.ref.slice(0, 18)) : "") + "</small></div></div>" +
       '<table class="inv__tbl"><thead><tr><th>' + T("Item", "البند") + '</th><th class="n">' + T("Amount", "المبلغ") + "</th></tr></thead><tbody>" +
@@ -32,7 +32,7 @@ window.Invoice = (function () {
     '.inv__mark{width:38px;height:38px;border-radius:10px;background:#121117;color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px}' +
     '.inv__title{text-align:end;display:grid;justify-items:end;gap:2px}.inv__title h2{margin:0;font-size:20px;letter-spacing:-.02em}.inv__title small{color:#6a697c}' +
     '.inv__paid{display:inline-block;margin-top:6px;font-weight:800;font-size:11px;letter-spacing:.08em;color:#12a150;border:2px solid #12a150;border-radius:6px;padding:2px 8px;transform:rotate(-4deg)}' +
-    '.inv__meta{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}.inv__meta span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6a697c}.inv__meta small{display:block;color:#6a697c}' +
+    '.inv__test{display:inline-block;margin-top:4px;font-weight:800;font-size:11px;color:#b45309;background:#fff4e5;border:1px dashed #f6b96a;border-radius:6px;padding:2px 8px}.inv__meta{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}.inv__meta span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6a697c}.inv__meta small{display:block;color:#6a697c}' +
     '.inv__tbl{width:100%;border-collapse:collapse}.inv__tbl th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6a697c;text-align:start;border-bottom:1px solid #e7e6ee;padding:8px 0}' +
     '.inv__tbl td{padding:10px 0;border-bottom:1px dashed #e7e6ee;vertical-align:top}.inv__tbl td small{display:block;color:#6a697c;font-size:12px}.inv__tbl .n{text-align:end;white-space:nowrap}.inv__off{color:#12a150}' +
     '.inv__sum{margin:14px 0 0 auto;max-width:300px;display:grid;gap:4px}.inv__sum div{display:flex;justify-content:space-between;gap:12px}.inv__sum span{color:#4d4c5c}' +

@@ -150,6 +150,10 @@ async function migrate(sql) {
   await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS expires_on DATE`;
   // a line under each package (owner, 2026-12-02) and the four packages from the pricing sheet, at 87.5% of it, added once
   await sql`ALTER TABLE portal_packs ADD COLUMN IF NOT EXISTS blurb TEXT`;
+  // the currency a client sees prices in (they still pay in AED)
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS currency TEXT`;
+  // a test purchase (Ziina test mode) by an account on TEST_BUYER_EMAILS
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS is_test BOOLEAN NOT NULL DEFAULT false`;
   const [seeded] = await sql`SELECT 1 FROM app_settings WHERE key = 'packs_seed_v1'`;
   if (!seeded) {
     const seed = [

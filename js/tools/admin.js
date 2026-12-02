@@ -2360,7 +2360,10 @@
       if (!("serviceWorker" in navigator) || !("PushManager" in window)) return Promise.reject(new Error(T("This browser can't do notifications.", "المتصفح ده مبيدعمش التنبيهات.")));
       return api(P + "&do=pushkey").then(function (k) {
         if (!k.key) throw new Error(T("Notification keys are not set up.", "مفاتيح التنبيهات مش متظبطة."));
-        return navigator.serviceWorker.register("/portal-sw.js", { scope: "/" }).then(function (reg) {
+        return navigator.serviceWorker.register("/portal-sw.js", { scope: "/" }).then(function () {
+      // subscribing needs an active worker: wait until it is ready (a fresh install is still "installing")
+      return navigator.serviceWorker.ready;
+    }).then(function (reg) {
           return Notification.requestPermission().then(function (perm) {
             if (perm !== "granted") throw new Error(T("Notifications are blocked in this browser.", "التنبيهات مقفولة في المتصفح ده."));
             return reg.pushManager.getSubscription().then(function (x) { return x || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(k.key) }); });
