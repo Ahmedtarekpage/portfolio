@@ -91,14 +91,47 @@
       if (saved && Meet.isZone(saved)) tz = saved;
       $("#view-loading").hidden = true; $("#view-app").hidden = false;
       render();
+      if (!firstTime) setTimeout(checkDecisions, 300);
       if (firstTime) {
         track("open");
+        if (d.profile.onboarded && d.profile.has_photo && d.profile.currency) setTimeout(checkDecisions, 900);
         if (!d.profile.onboarded) onboarding();
         else if (!d.profile.has_photo || !d.profile.currency) onboarding([].concat(d.profile.has_photo ? [] : ["photo"], d.profile.currency ? [] : ["place"]));
         afterPay();
       }
     });
   }
+
+  /* ---------------- what Ahmed decided: an animated popup (owner, 2026-12-02: "any action from my side, the client
+     sees a popup with animation to act or see what happened"). Each decision shows once, then it's remembered. */
+  function seenMap() { try { return JSON.parse(localStorage.getItem("pt-seen-dec") || "{}"); } catch (e) { return {}; } }
+  function markSeen(r) { var m = seenMap(); m[r.id] = r.status + "|" + (r.decided_at || ""); try { localStorage.setItem("pt-seen-dec", JSON.stringify(m)); } catch (e) {} }
+  function checkDecisions() {
+    if (!D || !$("#modal").hidden) return;
+    var m = seenMap();
+    var r = (D.requests || []).filter(function (x) { return ["approved", "declined", "countered"].indexOf(x.status) >= 0 && m[x.id] !== x.status + "|" + (x.decided_at || ""); })[0];
+    if (!r) return;
+    markSeen(r); track("decision_seen", { status: r.status });
+    var note = r.answer ? '<p class="dc-note">💬 ' + esc(r.answer) + "</p>" : "";
+    if (r.status === "approved") {
+      var lesson = r.chosen ? when(r.chosen) : "";
+      modal(scene("done", [[t("Confirmed! ✅", "اتأكد! ✅"), "sc__big sc__pop"], [esc(lesson), "sc__hl"], [r.repeat ? (r.repeat.interval === 2 ? t("every 2 weeks", "كل أسبوعين") : t("every week", "كل أسبوع")) : lenLabel(r.duration_min)]]) +
+        '<div class="pt-center dc"><h2>' + (r.kind === "reschedule" ? t("Your lesson was moved", "ميعاد درسك اتغيّر") : r.repeat ? t("Your lessons are booked", "دروسك اتحجزت") : t("Your lesson is booked", "درسك اتحجز")) + '</h2><p class="pt-muted">' + esc(lesson) + (r.repeat ? " · 🔁 " + t("repeats", "بيتكرر") : "") + "</p>" + note +
+        '<div class="pt-modal__acts"><a class="pt-btn pt-btn--ghost" target="_blank" rel="noopener" href="' + esc(gcalUrl()) + '">🗓 ' + t("Add to calendar", "ضيفه للكالندر") + '</a><a class="pt-btn pt-btn--main" href="#lessons" data-tab="lessons" data-close>' + t("See my lessons", "شوف دروسي") + "</a></div></div>", checkDecisions);
+    } else if (r.status === "countered") {
+      var cd = r.counter.duration_min && r.counter.duration_min !== r.duration_min ? lenLabel(r.counter.duration_min) + t(" (you asked " + lenLabel(r.duration_min) + ")", " (طلبت " + lenLabel(r.duration_min) + ")") : lenLabel(r.duration_min);
+      modal(scene("how", [[t("New time offered", "وقت جديد"), "sc__big sc__pop"], [esc(when(r.counter.starts_at)), "sc__hl"], [esc(cd)]], "sc--banner") +
+        '<div class="pt-center dc"><h2>' + t("Ahmed suggests another time", "أحمد بيقترح وقت تاني") + '</h2><p class="pt-muted">' + t("Your times didn't work — does this one?", "أوقاتك مكانتش مناسبة — الوقت ده ينفع؟") + "</p>" +
+        '<div class="dc-when"><b>' + esc(when(r.counter.starts_at)) + "</b><span>" + esc(cd) + "</span></div>" + note +
+        '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-ans="' + r.id + '" data-close>' + t("Decline", "لا مش مناسب") + '</button><button type="button" class="pt-btn pt-btn--main" data-ans="' + r.id + '" data-yes="1" data-close>✅ ' + t("Accept", "موافق") + "</button></div></div>", checkDecisions);
+    } else {
+      modal(scene("think", [[t("Not this time", "مش المرة دي"), "sc__big"], [t("those times don't work", "الأوقات دي مش مناسبة"), "sc__hl sc__hl--red"], [t("pick others →", "اختار غيرها ←")]], "sc--banner") +
+        '<div class="pt-center dc"><h2>' + t("Ahmed can't make those times", "أحمد مش هيقدر في الأوقات دي") + '</h2><p class="pt-muted">' + t("Pick a few other times and he'll confirm one.", "اختار أوقات تانية وهو هيأكّد واحد.") + "</p>" + note +
+        '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("OK", "تمام") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Pick other times", "اختار أوقات تانية") + "</button></div></div>", checkDecisions);
+    }
+  }
+  // the page checks quietly for news every 40 seconds while it's open
+  setInterval(function () { if (D && !document.hidden && $("#modal").hidden) load().then(checkDecisions).catch(function () {}); }, 40000);
 
   /* ---------------- tabs ---------------- */
   function go(x, quiet) {

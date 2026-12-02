@@ -472,3 +472,12 @@ img.pt-brand__mark { background: none !important; } /* the old black square behi
 .pt-meet span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--pk); color: #fff; font-size: .7rem; box-shadow: 0 0 0 0 rgba(255,46,126,.5); animation: pt-pulse 2s infinite; }
 @keyframes pt-pulse { 70% { box-shadow: 0 0 0 10px rgba(255,46,126,0); } 100% { box-shadow: 0 0 0 0 rgba(255,46,126,0); } }
 @media (prefers-reduced-motion: reduce) { .pt-meet span { animation: none; } }
+
+/* popups for Ahmed's decisions (owner, 2026-12-02) */
+.dc h2 { animation: rp-in .45s .15s cubic-bezier(.2,.9,.3,1.2) both; }
+.dc .pt-muted { animation: rp-in .45s .25s ease both; }
+.dc-when { display: inline-grid; gap: 2px; margin: 12px auto 0; padding: 12px 18px; border-radius: 16px; background: var(--pk-soft); border: 2px solid #ffc2da; animation: sc-pop .6s .35s cubic-bezier(.3,1.6,.5,1) both; }
+.dc-when b { font: 800 1.15rem "Bricolage Grotesque", Cairo, sans-serif; color: var(--pk-2); }
+.dc-when span { font-size: .84rem; color: var(--ink-2); font-weight: 600; }
+.dc-note { margin: 12px auto 0; max-width: 420px; padding: 10px 14px; border-radius: 12px; background: var(--wash); font-size: .9rem; animation: rp-in .45s .45s ease both; }
+.dc .pt-modal__acts { animation: rp-in .45s .5s ease both; }
