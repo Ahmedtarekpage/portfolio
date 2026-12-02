@@ -1103,6 +1103,13 @@ export async function adminPortal(req, res, sql) {
     const [r] = await sql`SELECT * FROM portal_requests WHERE id = ${Number(b.request_id) || 0} AND client_id = ${c.id} AND status = 'pending'`;
     if (!r) return json(res, 404, { error: "That request is not open any more." });
     const note = clean(b.note, 500);
+    if (b.action === "decline" && b.duplicate) {   // they asked for a time they already have (owner, 2026-12-02)
+      const why = note || "You already have a lesson at that time.";
+      await sql`UPDATE portal_requests SET status = 'declined', answer = ${why}, decided_at = now() WHERE id = ${r.id}`;
+      await addMessage(sql, c.id, "admin", `↩️ ${why} No need to book it twice — see you then! 🙂`, null, "system");
+      await mailClient(c, "You're already booked 🙂", "You already have this lesson", `${why}\n\nNo need to book it twice — see you then!`);
+      return json(res, 200, { ok: true });
+    }
     if (b.action === "decline") {
       await sql`UPDATE portal_requests SET status = 'declined', answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
       await addMessage(sql, c.id, "admin", `❌ I can't make ${r.kind === "book" ? "those times" : "that change"}${note ? ": " + note : "."} Please pick other times.`, null, "system");

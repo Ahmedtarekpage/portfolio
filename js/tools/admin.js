@@ -2459,6 +2459,13 @@
           return '<div class="rh__slot' + (bad ? " is-bad" : "") + (x.past ? " is-past" : "") + '"><div class="rh__top"><span><b>' + esc(when(x.starts_at, mine)) + "</b><small>🌍 " + esc(T("their time ", "توقيته ") + Meet.fmtTime(new Date(x.starts_at), r.tz)) + "</small></span>" +
             (x.past ? '<span class="muted">' + esc(T("passed", "فات")) + "</span>" : self.length ? '<span class="rh__dup">' + esc(T("duplicate", "مكرر")) + "</span>" : '<button type="button" class="btn btn--primary btn--sm rh__ok" data-rh-ok="' + r.id + '" data-cid="' + client.id + '" data-at="' + esc(x.starts_at) + '"' + (bad ? " data-bad" : "") + ">✓ " + esc(T("Confirm", "أكّد")) + "</button>") + "</div>" + clash + "</div>";
         }).join("") + "</div>" +
+        (function () {
+          var live = r.slots.filter(function (x) { return !x.past; });
+          var dup = live.length && live.every(function (x) { return (x.clashes || []).some(function (c) { return c.who && c.who.id === client.id; }); });
+          if (!dup) return "";
+          var w = live.map(function (x) { return when(x.starts_at, r.tz); }).join(", ");
+          return '<div class="rh__dupbar"><span>⚠️ <b>' + esc(T("Duplicate request", "طلب مكرر")) + "</b> — " + esc(T(String(client.name || "").split(" ")[0] + " already has a lesson at this time.", String(client.name || "").split(" ")[0] + " عنده درس في الوقت ده أصلاً.")) + '</span><button type="button" class="btn btn--primary btn--sm" data-rh-dup="' + r.id + '" data-cid="' + client.id + '" data-when="' + esc(w) + '">↩️ ' + esc(T("Decline · tell them it's a duplicate", "ارفض · وقوله إنه مكرر")) + "</button></div>";
+        })() +
         '<div class="rh__acts">' + (rp && r.slots.length > 1 ? '<button type="button" class="btn btn--primary btn--sm" data-rh-all="' + r.id + '" data-cid="' + client.id + '">✓ ' + esc(T("Confirm all weekly", "أكّد الكل أسبوعي")) + "</button>" : "") +
         '<button type="button" class="btn btn--ghost btn--sm" data-rh-offer="' + r.id + '" data-cid="' + client.id + '">🗓 ' + esc(T("Offer another time", "اعرض وقت تاني")) + '</button><button type="button" class="btn btn--ghost btn--sm rh__no" data-rh-no="' + r.id + '" data-cid="' + client.id + '">✕ ' + esc(T("Decline", "ارفض")) + "</button></div></div>";
     }
@@ -2471,6 +2478,7 @@
       if ((v = b.getAttribute("data-rh-ok"))) { if (b.hasAttribute("data-bad") && !confirm(T("This time overlaps your schedule. Book anyway?", "الوقت ده متداخل مع جدولك. تحجز برضه؟"))) return true; decideFor(cid, { request_id: Number(v), action: "approve", starts_at: b.getAttribute("data-at"), allow_overlap: b.hasAttribute("data-bad") }, b); return true; }
       if ((v = b.getAttribute("data-rh-all"))) { decideFor(cid, { request_id: Number(v), action: "approve", all: true, allow_overlap: true }, b); return true; }
       if ((v = b.getAttribute("data-rh-no"))) { if (confirm(T("Decline this request?", "ترفض الطلب ده؟"))) decideFor(cid, { request_id: Number(v), action: "decline" }, b); return true; }
+      if ((v = b.getAttribute("data-rh-dup"))) { decideFor(cid, { request_id: Number(v), action: "decline", duplicate: true, note: "You already have a lesson on " + b.getAttribute("data-when") + " (your time)." }, b); return true; }
       if ((v = b.getAttribute("data-rh-offer"))) { var r = findReq(Number(v)); if (r) offerTime(r, cid); return true; }
       return false;
     }

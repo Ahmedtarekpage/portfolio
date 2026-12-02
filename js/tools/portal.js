@@ -344,7 +344,7 @@
     }).join("") + "</div></div>" : '<div class="pt-card pt-empty"><h3>' + t("No past lessons yet", "مفيش دروس فاتت لسه") + "</h3></div>";
   }
   document.addEventListener("click", function (e) {
-    var mv = e.target.closest("[data-move]"); if (mv) return bookWizard(meetingById(Number(mv.getAttribute("data-move"))));
+    var mv = e.target.closest("[data-move]"); if (mv) return moveWizard(meetingById(Number(mv.getAttribute("data-move"))));
     var cn = e.target.closest("[data-cancel]"); if (cn) return cancelWizard(meetingById(Number(cn.getAttribute("data-cancel"))));
   });
   function laterInSeries(m) { if (!m || !m.series_id) return []; return upcoming().filter(function (x) { return x.series_id === m.series_id && new Date(x.starts_at) > new Date(m.starts_at); }); }
@@ -353,6 +353,145 @@
     return '<div class="scope"><span class="scope__q">🔁 ' + t("This lesson repeats. Change…", "الدرس ده بيتكرر. تغيّر…") + '</span><div class="scope__opts">' +
       '<button type="button" class="scope__o' + (scope === "one" ? " is-on" : "") + '" ' + attr + '="one"><b>' + t("Just this lesson", "الدرس ده بس") + "</b><small>" + esc(when(m.starts_at)) + "</small></button>" +
       '<button type="button" class="scope__o' + (scope === "following" ? " is-on" : "") + '" ' + attr + '="following"><b>' + t("This and all after it", "ده وكل اللي بعده") + "</b><small>" + t((later.length + 1) + " lessons", (later.length + 1) + " دروس") + "</small></button></div></div>";
+  }
+
+  /* 🔁 moving a lesson, step by step (owner, 2026-12-02: "make him offer 3 times; choose this-only or this-and-upcoming
+     first, then the date, then the hour — every step a popup with feedback"):
+     ① which lessons (only when it repeats) → ② a day on a calendar → ③ an hour on a clock → ✓ saved … ×3 → ④ review, send. */
+  function scopeCards(m, scope, attr, verb) {
+    var later = laterInSeries(m); if (!later.length) return "";
+    var dots = function (all) { var s = ""; for (var i = 0; i < Math.min(later.length + 1, 6); i++) s += '<i class="' + (i === 0 || all ? "on" : "") + '"></i>'; return '<span class="sc2__line"><em class="past"></em><em class="past"></em>' + s + (later.length + 1 > 6 ? "<b>…</b>" : "") + "</span>"; };
+    return '<div class="sc2">' +
+      '<button type="button" class="sc2__o' + (scope === "one" ? " is-on" : "") + '" ' + attr + '="one"><span class="sc2__ic">1️⃣</span><b>' + t("Only this lesson", "الدرس ده بس") + "</b><small>" + esc(when(m.starts_at)) + "</small>" + dots(false) + "<span class=\"sc2__note\">" + t("the rest stay as they are", "الباقي زي ما هو") + "</span></button>" +
+      '<button type="button" class="sc2__o' + (scope === "following" ? " is-on" : "") + '" ' + attr + '="following"><span class="sc2__ic">🔁</span><b>' + t("This and all upcoming", "ده وكل اللي جاي") + "</b><small>" + t((later.length + 1) + " lessons " + verb, (later.length + 1) + " دروس") + "</small>" + dots(true) + "<span class=\"sc2__note\">" + t("same day & time each week", "نفس اليوم والوقت كل أسبوع") + "</span></button></div>";
+  }
+  function moveWizard(m) {
+    if (!m) return;
+    if (window.Quips) Quips.say("move", true);
+    track("move_start");
+    var NEED = 3, later = laterInSeries(m);
+    var st = { step: later.length ? "scope" : "date", scope: "one", picks: [], i: 0, day: null, month: null, note: "", dir: 1 };
+    var mine = upcoming().filter(function (x) { return x.id !== m.id; }).map(function (x) { var a = new Date(x.starts_at).getTime(); return [a, a + x.duration_min * 60000]; });
+    var nowL = Meet.localFields(new Date(Date.now() + 60 * 60000), tz), last = addDaysIso(nowL.date, 60);
+    var ownAt = function (k) { var a = Meet.zonedToUtc(k, tz).getTime(), z = a + m.duration_min * 60000; return mine.some(function (w) { return w[0] < z && a < w[1]; }); };
+    var myDays = {}; upcoming().forEach(function (x) { myDays[Meet.localFields(new Date(x.starts_at), tz).date] = x.id === m.id ? "now" : "mine"; });
+    var nice = function (k) { var d = Meet.zonedToUtc(k, tz); return { day: Meet.fmt(d, tz, { weekday: "short", day: "numeric", month: "short" }), time: Meet.fmtTime(d, tz) }; };
+    st.month = nowL.date.slice(0, 7);
+
+    function steps() {
+      var list = (later.length ? [["scope", t("Which", "أنهي")]] : []).concat([["date", t("Day", "اليوم")], ["time", t("Hour", "الساعة")], ["review", t("Send", "ابعت")]]);
+      var at = list.map(function (x) { return x[0]; }).indexOf(st.step);
+      return '<div class="mw__steps">' + list.map(function (x, k) { return '<span class="' + (k < at ? "done" : k === at ? "on" : "") + '"><i>' + (k < at ? "✓" : k + 1) + "</i>" + x[1] + "</span>"; }).join('<em></em>') + "</div>";
+    }
+    function opts() {
+      var s = ""; for (var k = 0; k < NEED; k++) { var p = st.picks[k], n = p && nice(p);
+        s += '<button type="button" class="mw__opt' + (p ? " has" : "") + (k === st.i && st.step !== "review" ? " is-cur" : "") + '"' + (p ? ' data-mw-redo="' + k + '"' : " disabled") + "><small>" + t("Option " + (k + 1), "اختيار " + (k + 1)) + "</small>" + (p ? "<b>" + esc(n.day) + "</b><span>" + esc(n.time) + "</span>" : "<b>—</b>") + "</button>"; }
+      return '<div class="mw__opts">' + s + "</div>";
+    }
+    function scopeStep() {
+      return "<h2>" + t("What do you want to move?", "عايز تغيّر إيه؟") + '</h2><p class="pt-muted">' + t("This lesson repeats every week.", "الدرس ده بيتكرر كل أسبوع.") + "</p>" + scopeCards(m, st.scope, "data-mw-scope", "move") +
+        '<button type="button" class="pt-btn pt-btn--main pt-btn--block" data-mw-next>' + t("Next: pick a day →", "التالي: اختار يوم ←") + "</button>";
+    }
+    function dateStep() {
+      var y = Number(st.month.slice(0, 4)), mo = Number(st.month.slice(5, 7)), first = new Date(Date.UTC(y, mo - 1, 1)), dow = first.getUTCDay(), dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      var cells = ""; for (var k = 0; k < dow; k++) cells += "<span></span>";
+      for (var d = 1; d <= dim; d++) {
+        var iso = st.month + "-" + String(d).padStart(2, "0"), off = iso < nowL.date || iso > last, picked = st.picks.some(function (p) { return p.indexOf(iso) === 0; }), mark = myDays[iso];
+        cells += '<button type="button" class="mw__d' + (off ? " off" : "") + (st.day === iso ? " is-on" : "") + (picked ? " picked" : "") + (iso === nowL.date ? " today" : "") + '" data-mw-day="' + iso + '"' + (off ? " disabled" : "") + ">" + d + (mark ? '<i class="' + mark + '"></i>' : "") + "</button>";
+      }
+      var mName = first.toLocaleDateString(LOC, { month: "long", year: "numeric", timeZone: "UTC" });
+      var canPrev = st.month > nowL.date.slice(0, 7), canNext = st.month < last.slice(0, 7);
+      var wk = ""; for (var w = 0; w < 7; w++) wk += "<span>" + new Date(Date.UTC(2023, 0, 1 + w)).toLocaleDateString(LOC, { weekday: "narrow", timeZone: "UTC" }) + "</span>";
+      return "<h2>" + t("Option " + (st.i + 1) + " of " + NEED + ": pick a day", "اختيار " + (st.i + 1) + " من " + NEED + ": اختار يوم") + "</h2>" + opts() +
+        '<div class="mw__cal"><div class="mw__mhead"><button type="button" data-mw-month="-1"' + (canPrev ? "" : " disabled") + '>‹</button><b>' + esc(mName) + '</b><button type="button" data-mw-month="1"' + (canNext ? "" : " disabled") + ">›</button></div>" +
+        '<div class="mw__wk">' + wk + '</div><div class="mw__grid">' + cells + "</div>" +
+        '<div class="mw__legend"><span><i class="now"></i>' + t("this lesson now", "الدرس ده دلوقتي") + '</span><span><i class="mine"></i>' + t("your other lessons", "دروسك التانية") + "</span></div></div>";
+    }
+    function clock(hm) {
+      var h = hm ? Number(hm.slice(0, 2)) % 12 : 0, mi = hm ? Number(hm.slice(3, 5)) : 0, ha = (h + mi / 60) * 30, ma = mi * 6, ticks = "";
+      for (var k = 0; k < 12; k++) ticks += '<line x1="50" y1="8" x2="50" y2="' + (k % 3 ? 12 : 15) + '" transform="rotate(' + k * 30 + ' 50 50)"/>';
+      return '<svg class="mw__clock' + (hm ? " set" : "") + '" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46"/>' + ticks +
+        '<line class="hh" x1="50" y1="50" x2="50" y2="28" style="transform:rotate(' + ha + 'deg)"/><line class="mh" x1="50" y1="50" x2="50" y2="17" style="transform:rotate(' + ma + 'deg)"/><circle class="c" cx="50" cy="50" r="3.5"/></svg>';
+    }
+    function timeStep() {
+      var groups = [[t("Morning", "الصبح"), "🌅", 7, 12], [t("Afternoon", "بعد الضهر"), "☀️", 12, 17], [t("Evening", "بالليل"), "🌙", 17, 24]], html = "";
+      groups.forEach(function (g) {
+        var row = "";
+        for (var mm = g[2] * 60; mm < g[3] * 60; mm += 30) {
+          var hm = String(Math.floor(mm / 60)).padStart(2, "0") + ":" + String(mm % 60).padStart(2, "0"), k = st.day + "T" + hm;
+          if (st.day === nowL.date && hm <= nowL.time) continue;
+          var own = ownAt(k), used = st.picks.indexOf(k) >= 0 && st.picks.indexOf(k) !== st.i, cur2 = k === m.local;
+          row += '<button type="button" class="mw__t' + (own ? " own" : "") + (used ? " used" : "") + '" data-mw-time="' + k + '"' + (own || used ? " disabled" : "") + ' title="' + (own ? t("You have a lesson then", "عندك درس في الوقت ده") : used ? t("Already one of your options", "ده واحد من اختياراتك") : "") + '">' + ((Math.floor(mm / 60) % 12) || 12) + ":" + hm.slice(3) + "<small>" + (mm < 720 ? t("am", "ص") : t("pm", "م")) + "</small>" + (own ? '<em class="mw__why">' + t("you have a lesson", "عندك درس") + "</em>" : used ? '<em class="mw__why">' + t("option " + (st.picks.indexOf(k) + 1), "اختيار " + (st.picks.indexOf(k) + 1)) + "</em>" : "") + "</button>";
+        }
+        if (row) html += (html ? "" : (mine.length ? '<p class="mw__info">🔒 ' + t("Striped times overlap a lesson you already have, so they can't be picked.", "الأوقات المخططة متداخلة مع درس عندك أصلاً، فمش ممكن تختارها.") + "</p>" : "")) + '<div class="mw__tg"><span class="mw__tl">' + g[1] + " " + g[0] + '</span><div class="mw__tr">' + row + "</div></div>";
+      });
+      var dd = Meet.zonedToUtc(st.day + "T12:00", tz);
+      return "<h2>" + t("Option " + (st.i + 1) + ": pick the hour", "اختيار " + (st.i + 1) + ": اختار الساعة") + "</h2>" + opts() +
+        '<div class="mw__th">' + clock(st.hover || null) + '<div><b>' + esc(Meet.fmt(dd, tz, { weekday: "long", day: "numeric", month: "long" })) + '</b><button type="button" class="pt-link" data-mw-back>' + t("change day", "غيّر اليوم") + '</button><small class="pt-muted">' + t("Times in ", "بتوقيت ") + esc(Meet.zoneLabel(tz)) + " · " + lenLabel(m.duration_min) + "</small></div></div>" +
+        (html || '<p class="pt-muted">' + t("No times left on this day — pick another.", "مفيش أوقات في اليوم ده — اختار يوم تاني.") + "</p>");
+    }
+    function reviewStep() {
+      return "<h2>" + t("Ready to send ✓", "جاهز للإرسال ✓") + '</h2><p class="pt-muted">' + t("Ahmed picks one of your 3 times. Until then your lesson stays at ", "أحمد هيختار واحد من الـ3 أوقات. لحد كده درسك فاضل ") + "<b>" + esc(when(m.starts_at)) + "</b>.</p>" +
+        (later.length ? '<div class="mw__scopeTag">' + (st.scope === "following" ? "🔁 " + t("Moving this and all " + later.length + " lessons after it", "تغيير ده وكل الـ" + later.length + " دروس اللي بعده") : "1️⃣ " + t("Moving only this lesson", "تغيير الدرس ده بس")) + "</div>" : "") +
+        opts().replace('class="mw__opts"', 'class="mw__opts mw__opts--big"') + '<p class="mw__hint">' + t("Tap an option to change it.", "دوس على أي اختيار عشان تغيّره.") + "</p>" +
+        '<textarea id="mwNote" class="pt-input" rows="2" placeholder="' + t("A note for Ahmed (optional)", "ملاحظة لأحمد (اختياري)") + '">' + esc(st.note) + "</textarea>" +
+        '<button type="button" class="pt-btn pt-btn--main pt-btn--block" data-mw-send>' + t("Send my 3 times to Ahmed ✓", "ابعت الـ3 أوقات لأحمد ✓") + "</button>";
+    }
+    function draw() {
+      var body = st.step === "scope" ? scopeStep() : st.step === "date" ? dateStep() : st.step === "time" ? timeStep() : reviewStep();
+      var canBack = st.step !== (later.length ? "scope" : "date") || st.i > 0;
+      var box = $("#mwBox");
+      var html = '<div class="mw__top">' + (canBack ? '<button type="button" class="mw__back" data-mw-back aria-label="' + t("Back", "رجوع") + '">‹</button>' : "<span></span>") + steps() + "</div>" +
+        '<div class="mw__step ' + (st.dir > 0 ? "fwd" : "bwd") + '">' + body + "</div>";
+      if (!box) { modal(X + '<div id="mwBox" class="mw">' + html + "</div>"); box = $("#mwBox"); wire(box); } else box.innerHTML = html;
+      var n = $("#mwNote"); if (n) n.oninput = function () { st.note = this.value; };
+    }
+    function go2(step, dir) { st.step = step; st.dir = dir || 1; draw(); }
+    function saved(k) {
+      var n = nice(k), box = $("#mwBox"), f = document.createElement("div");
+      f.className = "mw__saved"; f.innerHTML = '<span class="mw__tick">✓</span><b>' + t("Option " + (st.i + 1) + " saved", "اختيار " + (st.i + 1) + " اتحفظ") + "</b><small>" + esc(n.day + " · " + n.time) + "</small>";
+      box.appendChild(f);
+      setTimeout(function () {
+        var next = -1; for (var q = 0; q < NEED; q++) if (!st.picks[q]) { next = q; break; }
+        if (next < 0) { st.i = NEED; go2("review"); } else { st.i = next; st.day = null; go2("date"); }
+      }, 900);
+    }
+    function wire(box) {
+      box.addEventListener("click", function (e) {
+        var b = e.target.closest("button"); if (!b || b.disabled) return; var v;
+        if ((v = b.getAttribute("data-mw-scope"))) { st.scope = v; box.querySelectorAll(".sc2__o").forEach(function (o) { o.classList.toggle("is-on", o === b); }); return; }
+        if (b.hasAttribute("data-mw-next")) return go2("date");
+        if ((v = b.getAttribute("data-mw-month"))) { var y = Number(st.month.slice(0, 4)), mo = Number(st.month.slice(5, 7)) - 1 + Number(v); st.month = new Date(Date.UTC(y, mo, 1)).toISOString().slice(0, 7); st.dir = Number(v); return draw(); }
+        if ((v = b.getAttribute("data-mw-day"))) { st.day = v; b.classList.add("is-on"); return setTimeout(function () { go2("time"); }, 160); }
+        if ((v = b.getAttribute("data-mw-time"))) {
+          st.picks[st.i] = v; b.classList.add("is-on");
+          var c = box.querySelector(".mw__clock"); if (c) c.outerHTML = clock(v.slice(11, 16));
+          return setTimeout(function () { saved(v); }, 350);
+        }
+        if ((v = b.getAttribute("data-mw-redo"))) { st.i = Number(v); st.day = st.picks[st.i].slice(0, 10); st.month = st.day.slice(0, 7); return go2("date", -1); }
+        if (b.hasAttribute("data-mw-back")) {
+          if (st.step === "time") return go2("date", -1);
+          if (st.step === "review") { st.i = NEED - 1; st.day = st.picks[st.i].slice(0, 10); return go2("time", -1); }
+          if (st.step === "date" && st.i > 0) { st.i--; st.day = st.picks[st.i].slice(0, 10); return go2("time", -1); }
+          if (st.step === "date" && later.length) return go2("scope", -1);
+          return;
+        }
+        if (b.hasAttribute("data-mw-send")) {
+          b.disabled = true; b.textContent = t("Sending…", "بيتبعت…");
+          api("request", { kind: "reschedule", meeting_id: m.id, scope: st.scope, duration_min: m.duration_min, tz: tz, note: st.note, slots: st.picks.map(function (p) { return { local: p }; }) })
+            .then(function () {
+              track("move_send", { slots: st.picks.length, scope: st.scope });
+              box.innerHTML = '<div class="mw__done"><div class="mw__plane">✈️</div><h2>' + t("Sent to Ahmed!", "اتبعت لأحمد!") + '</h2><p class="pt-muted">' + t("You'll get a popup and a notification when he confirms one of your times.", "هيجيلك تنبيه أول ما يأكّد واحد من أوقاتك.") + '</p><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Great", "تمام") + "</button></div>";
+              load();
+            }).catch(function (er) { toast(er.message, true); b.disabled = false; b.textContent = t("Send my 3 times to Ahmed ✓", "ابعت الـ3 أوقات لأحمد ✓"); });
+        }
+      });
+      box.addEventListener("mouseover", function (e) {
+        var b = e.target.closest("[data-mw-time]"); if (!b || b.disabled) return;
+        var c = box.querySelector(".mw__clock"); if (c) c.outerHTML = clock(b.getAttribute("data-mw-time").slice(11, 16));
+      });
+    }
+    draw();
   }
   function meetingById(id) { return (D.meetings || []).filter(function (m) { return m.id === id; })[0]; }
 
@@ -481,10 +620,10 @@
     modal(X + scene("think", late ? [[t("Less than " + win + "h left", "فاضل أقل من " + win + " ساعة"), "sc__big"], [t("cancelling now uses " + fmtH(lost), "الإلغاء دلوقتي بيخصم " + hrs(lost)), "sc__hl sc__hl--red"], [t("moving it may still work", "ممكن تغيّر الميعاد بدل كده")]] : [[t("Free cancellation", "إلغاء مجاني"), "sc__big"], [t("your " + fmtH(lost) + " come back", "الـ" + hrs(lost) + " هيرجعوا"), "sc__hl"]], "sc--banner") + "<h2>" + t("Cancel this lesson?", "تلغي الدرس ده؟") + '</h2><div class="pt-sum"><div><span>' + t("Lesson", "الدرس") + "</span><b>" + esc(when(m.starts_at)) + "</b></div><div><span>" + t("Length", "المدة") + "</span><b>" + lenLabel(m.duration_min) + "</b></div></div>" +
       (late ? '<div class="pt-alert pt-alert--bad"><b>⚠️ ' + t("Less than " + win + "h before the lesson", "فاضل أقل من " + win + " ساعة على الدرس") + "</b><span>" + t("If you cancel now, its " + fmtH(lost) + " are used and don't come back. Moving it instead may still be possible — ask Ahmed.", "لو لغيت دلوقتي، الـ" + hrs(lost) + " بتوعه هيتحسبوا ومش هيرجعوا. ممكن تغيّر الميعاد بدل كده — اسأل أحمد.") + "</span></div>"
         : '<div class="pt-alert pt-alert--ok"><b>✅ ' + t("Free cancellation", "إلغاء مجاني") + "</b><span>" + t("It's more than " + win + "h away: your " + fmtH(lost) + " go back to your balance.", "فاضل أكتر من " + win + " ساعة: الـ" + hrs(lost) + " هيرجعوا لرصيدك.") + "</span></div>") +
-      '<div id="cnScope">' + scopeChooser(m, cScope, "data-cscope") + "</div>" +
+      (laterInSeries(m).length ? '<p class="sc2__q">🔁 ' + t("This lesson repeats. What do you want to cancel?", "الدرس ده بيتكرر. عايز تلغي إيه؟") + "</p>" : "") + '<div id="cnScope">' + scopeCards(m, cScope, "data-cscope", "cancelled") + "</div>" +
       '<textarea id="cnWhy" class="pt-input" rows="2" placeholder="' + t("Reason (optional)", "السبب (اختياري)") + '"></textarea>' +
       '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-move="' + m.id + '" data-close>🔁 ' + t("Reschedule instead", "غيّر الميعاد بدل كده") + '</button><button type="button" class="pt-btn pt-btn--red-solid" id="cnGo">' + (late ? t("Cancel and lose " + fmtH(lost), "إلغاء وخسارة " + hrs(lost)) : t("Cancel lesson", "إلغاء الدرس")) + "</button></div>");
-    var sc = $("#cnScope"); if (sc) sc.onclick = function (e) { var o = e.target.closest("[data-cscope]"); if (!o) return; cScope = o.getAttribute("data-cscope"); sc.innerHTML = scopeChooser(m, cScope, "data-cscope"); };
+    var sc = $("#cnScope"); if (sc) sc.onclick = function (e) { var o = e.target.closest("[data-cscope]"); if (!o) return; cScope = o.getAttribute("data-cscope"); sc.innerHTML = scopeCards(m, cScope, "data-cscope", "cancelled"); };
     $("#cnGo").onclick = function () {
       var b = this; b.disabled = true;
       api("cancel", { meeting_id: m.id, accept_loss: late, reason: $("#cnWhy").value, scope: cScope }).then(function (r) {

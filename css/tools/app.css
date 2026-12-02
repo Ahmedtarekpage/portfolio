@@ -1326,3 +1326,5 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 .pw-dlg__code small { font: 600 .7rem var(--font-ui); color: var(--muted); letter-spacing: 0; }
 .pw-dlg__acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .pw-dlg__x { border: 0; background: none; color: var(--muted); font: 700 .85rem var(--font-ui); cursor: pointer; padding: 6px 14px; }
+
+.rh__dupbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 14px; background: rgba(245, 158, 11, .12); border: 1.5px solid rgba(245, 158, 11, .4); font-size: .88rem; animation: achat-nudge 3s ease-in-out 1; }
