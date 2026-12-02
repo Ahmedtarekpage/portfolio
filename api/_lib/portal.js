@@ -24,7 +24,7 @@
 //   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET   optional; files go to Cloudflare R2
 //   PORTAL_EMAILS=on         emails about requests, payments, messages and offers are sent
 import crypto from "node:crypto";
-import { json, safeEqual } from "./util.js";
+import { json, safeEqual, sign, verifyToken } from "./util.js";
 import { computeClient } from "./hours.js";
 import { getSettings, adminZone, todayIn, isZone, shape, clashesFor, zonedToUtc, tombstone, planSeries, creditFor } from "./meetings.js";
 import { toBuf } from "./files.js";
@@ -501,6 +501,101 @@ export async function portalSummary(sql, client) {
   };
 }
 
+
+/* ---------------- the client page's password (owner, 2026-12-02) ----------------
+   Everyone makes a password the first time they open their link; after that the link asks for it.
+   The session is a signed, HttpOnly cookie per client (so photos and files load too); it carries the
+   password's version, so a new or reset password signs every other device out.
+   Forgot → a flag for the admin, who makes a temporary password; the client must replace it on login. */
+const PASS_DAYS = 180;
+function hashPass(pw) {
+  const salt = crypto.randomBytes(16);
+  const h = crypto.scryptSync(String(pw), salt, 32, { N: 16384, r: 8, p: 1 });
+  return `s1$${salt.toString("base64url")}$${h.toString("base64url")}`;
+}
+function passOk(pw, stored) {
+  const [v, salt, hash] = String(stored || "").split("$");
+  if (v !== "s1" || !salt || !hash) return false;
+  const want = Buffer.from(hash, "base64url");
+  const got = crypto.scryptSync(String(pw), Buffer.from(salt, "base64url"), want.length, { N: 16384, r: 8, p: 1 });
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+function readCookie(req, name) {
+  const all = String(req.headers.cookie || "").split(/;\s*/);
+  for (const c of all) { const i = c.indexOf("="); if (i > 0 && c.slice(0, i) === name) return decodeURIComponent(c.slice(i + 1)); }
+  return "";
+}
+const passCookie = (c) => `pt_${c.id}`;
+export function clientSignedIn(req, c) {
+  if (!c.pass_hash) return false;
+  const p = verifyToken(readCookie(req, passCookie(c)));
+  return !!(p && p.c === c.id && p.v === Number(c.pass_ver || 0));
+}
+function setPassCookie(res, c, ver) {
+  const tok = sign({ c: c.id, v: ver, exp: Date.now() + PASS_DAYS * 864e5 });
+  res.setHeader("Set-Cookie", `${passCookie(c)}=${tok}; Path=/; Max-Age=${PASS_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`);
+}
+export function tempPassword() {
+  const abc = "abcdefghjkmnpqrstuvwxyz23456789", r = crypto.randomBytes(10);
+  let s = ""; for (let i = 0; i < 10; i++) { s += abc[r[i] % abc.length]; if (i === 4) s += "-"; }
+  return s;
+}
+const goodPass = (pw) => typeof pw === "string" && pw.length >= 8 && pw.length <= 200;
+
+/** the password screens' calls; returns a response, or null when the call is not one of them */
+export async function clientAuth(req, res, sql, c) {
+  const act = String(req.query.do || ""), b = req.body || {}, post = req.method === "POST";
+  if (!act.startsWith("auth")) return null;
+  res.setHeader("Cache-Control", "no-store");
+  const signed = clientSignedIn(req, c);
+  if (act === "auth" && req.method === "GET") {
+    return json(res, 200, { has_pass: !!c.pass_hash, signed_in: signed, must_change: signed && !!c.pass_temp,
+      reset_asked: !!c.pass_reset_asked_at, name: String(c.name || "").trim().split(/\s+/)[0], photo: c.photo || null });
+  }
+  if (!post) return json(res, 405, { error: "Method not allowed" });
+  if (act === "auth_create") {   // the first password, or replacing a temporary one after logging in with it
+    if (c.pass_hash && !(signed && c.pass_temp)) return json(res, 403, { error: "This page already has a password. Log in instead." });
+    if (!goodPass(b.password)) return json(res, 400, { error: "Use at least 8 characters." });
+    if (c.pass_hash && passOk(b.password, c.pass_hash)) return json(res, 400, { error: "Pick a new password, not the temporary one." });
+    const ver = Number(c.pass_ver || 0) + 1;
+    await sql`UPDATE clients SET pass_hash = ${hashPass(b.password)}, pass_ver = ${ver}, pass_temp = false, pass_reset_asked_at = NULL, pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
+    await log(sql, c.id, c.pass_hash ? "pass_changed" : "pass_set");
+    setPassCookie(res, c, ver);
+    return json(res, 200, { ok: true });
+  }
+  if (act === "auth_login") {
+    if (!c.pass_hash) return json(res, 409, { error: "Create your password first.", auth: "create" });
+    if (c.pass_locked_until && new Date(c.pass_locked_until) > new Date()) {
+      const mins = Math.ceil((new Date(c.pass_locked_until) - Date.now()) / 60000);
+      return json(res, 429, { error: `Too many tries. Wait ${mins} min, or tap “Forgot password”.` });
+    }
+    if (!passOk(b.password || "", c.pass_hash)) {
+      const fails = Number(c.pass_fails || 0) + 1;
+      if (fails >= 5) await sql`UPDATE clients SET pass_fails = 0, pass_locked_until = now() + interval '15 minutes' WHERE id = ${c.id}`;
+      else await sql`UPDATE clients SET pass_fails = ${fails} WHERE id = ${c.id}`;
+      return json(res, 401, { error: fails >= 5 ? "Too many tries. Wait 15 min, or tap “Forgot password”." : "That password is not right." });
+    }
+    await sql`UPDATE clients SET pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
+    await log(sql, c.id, "login");
+    setPassCookie(res, c, Number(c.pass_ver || 0));
+    return json(res, 200, { ok: true, must_change: !!c.pass_temp });
+  }
+  if (act === "auth_forgot") {
+    const recent = c.pass_reset_asked_at && Date.now() - new Date(c.pass_reset_asked_at).getTime() < 10 * 60000;
+    if (!recent) {
+      await sql`UPDATE clients SET pass_reset_asked_at = now() WHERE id = ${c.id}`;
+      await log(sql, c.id, "pass_forgot");
+      await mailAdmin(sql, `🔑 ${c.name} forgot their password`, "Open their page in the admin and tap “Reset password” to make a temporary one.", c.id);
+    }
+    return json(res, 200, { ok: true });
+  }
+  if (act === "auth_logout") {
+    res.setHeader("Set-Cookie", `${passCookie(c)}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 404, { error: "Not found" });
+}
+
 export async function clientPortal(req, res, sql, client) {
   const act = String(req.query.do || "");
   const b = req.body || {};
@@ -849,7 +944,8 @@ export async function adminPortal(req, res, sql) {
       x.current = r.current_starts_at ? { starts_at: new Date(r.current_starts_at).toISOString(), duration_min: r.current_duration, series: !!r.current_series } : null;
       out.push(x);
     }
-    return json(res, 200, { requests: out });
+    const resets = await sql`SELECT id, name, photo, gender, pass_reset_asked_at AS at FROM clients WHERE pass_reset_asked_at IS NOT NULL ORDER BY pass_reset_asked_at`;
+    return json(res, 200, { resets, requests: out });
   }
 
   // which of these start times clash with the diary (for planning an offered time)
@@ -997,6 +1093,7 @@ export async function adminPortal(req, res, sql) {
     return json(res, 200, {
       requests: out, payments: payments.map((p) => ({ ...p, hours: Number(p.hours), amount: Number(p.amount) })),
       events, stats: visits, ...sig, profile: { onboarded: !!c.onboarded_at, email: c.email, phone: c.phone, test_buyer: isTestBuyer(c) },
+      pass: { set: !!c.pass_hash, temp: !!c.pass_temp, reset_asked_at: c.pass_reset_asked_at || null },
       settings: await portalSettings(sql),
       offers: Object.fromEntries(Object.entries(OFFERS).map(([k, f]) => [k, f(c, sig)])),
     });
@@ -1048,6 +1145,20 @@ export async function adminPortal(req, res, sql) {
     return json(res, 200, { meeting: shape(m, { admin: true }) });
   }
 
+  // a temporary password for this client; they must make their own when they log in with it
+  if (req.method === "POST" && act === "reset_pass") {
+    const temp = tempPassword();
+    await sql`UPDATE clients SET pass_hash = ${hashPass(temp)}, pass_ver = pass_ver + 1, pass_temp = true, pass_reset_asked_at = NULL, pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
+    await log(sql, c.id, "pass_reset");
+    return json(res, 200, { temp, link: c.share_token ? `${SITE()}/c/${c.share_token}` : null, phone: c.phone || null, email: c.email || null });
+  }
+  if (req.method === "POST" && act === "mail_pass") {
+    const temp = clean(b.temp, 40);
+    if (!c.email) return json(res, 400, { error: "This client has no email." });
+    if (!temp) return json(res, 400, { error: "No password to send." });
+    await mailClient(c, "Your temporary password", "Here is your temporary password", `Your temporary password: ${temp}\n\nOpen your page, log in with it, then choose your own password.`);
+    return json(res, 200, { ok: true });
+  }
   if (req.method === "POST" && act === "test_buyer") {
     await sql`UPDATE clients SET test_buyer = ${!!b.on} WHERE id = ${c.id}`;
     return json(res, 200, { ok: true, on: !!b.on });

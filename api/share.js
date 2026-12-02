@@ -12,7 +12,7 @@ import { db } from "./_lib/db.js";
 import { withErrors, json, safeEqual } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
 import { serveSessionFile, serveMeetingFile, handleUpload } from "./_lib/files.js";
-import { clientPortal, portalSummary, ziinaWebhook, portalCron } from "./_lib/portal.js";
+import { clientPortal, portalSummary, ziinaWebhook, portalCron, clientAuth, clientSignedIn } from "./_lib/portal.js";
 import { ogImage, sharePage } from "./_lib/og.js";
 import { runReminders, remindersOn, shape, getSettings, adminZone, todayIn, calendarFeed } from "./_lib/meetings.js";
 
@@ -76,6 +76,15 @@ export default withErrors(async (req, res) => {
     res.setHeader("Content-Type", "image/png");
     res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400");
     return res.status(200).send(png);
+  }
+
+  // the password (owner, 2026-12-02): everything below needs the client signed in with their own password
+  const authReply = await clientAuth(req, res, sql, client);
+  if (authReply) return authReply;
+  const openCall = req.query.do === "ics" || req.query.do === "manifest";
+  if (!openCall && (!clientSignedIn(req, client) || client.pass_temp)) {
+    res.setHeader("Cache-Control", "no-store");
+    return json(res, 401, { error: "Please log in to your page.", auth: !client.pass_hash ? "create" : clientSignedIn(req, client) ? "change" : "login" });
   }
 
   // the client portal (owner, 2026-12-02): chat, booking requests, cancelling, paying, files

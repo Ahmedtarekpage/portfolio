@@ -1309,3 +1309,20 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 .photo-lb img { max-width: min(92vw, 720px); max-height: 86vh; border-radius: 22px; object-fit: contain; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); transform: scale(.9); transition: transform .28s cubic-bezier(.2, .8, .3, 1.2); }
 .photo-lb.is-on img { transform: none; }
 .photo-lb__x { position: absolute; top: 18px; right: 18px; width: 42px; height: 42px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .16); color: #fff; font-size: 1.1rem; cursor: pointer; }
+
+/* passwords */
+.ap-passbtn { border: 1.5px solid var(--glass-brd); background: transparent; color: var(--ink); border-radius: 99px; padding: 6px 12px; font: 700 .8rem var(--font-ui); cursor: pointer; }
+.ap-passbtn.is-ask { border-color: #f59e0b; background: rgba(245, 158, 11, .14); animation: achat-nudge 2.4s ease-in-out infinite; }
+.pw-ask { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 10px; border-radius: 16px; background: rgba(245, 158, 11, .1); border: 1.5px solid rgba(245, 158, 11, .35); }
+.pw-ask > span { flex: 1; display: grid; }
+.pw-ask small { color: var(--muted); font-size: .76rem; }
+.pw-dlg { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; padding: 18px; background: rgba(8, 10, 18, .6); backdrop-filter: blur(4px); opacity: 0; transition: opacity .2s; }
+.pw-dlg.is-on { opacity: 1; }
+.pw-dlg__card { width: min(400px, 100%); display: grid; gap: 12px; justify-items: center; text-align: center; padding: 26px 22px 18px; border-radius: 24px; background: var(--card, #fff); color: var(--card-ink, var(--ink)); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .5); transform: scale(.92); transition: transform .3s cubic-bezier(.2, 1.5, .4, 1); }
+.pw-dlg.is-on .pw-dlg__card { transform: none; }
+.pw-dlg__ic { font-size: 2.2rem; animation: pl-pop2 .5s cubic-bezier(.2, 1.8, .4, 1) both; }
+@keyframes pl-pop2 { from { transform: scale(0) rotate(-40deg); } }
+.pw-dlg__code { display: grid; gap: 2px; padding: 12px 22px; border-radius: 16px; border: 2px dashed var(--blue); background: var(--wash); color: var(--card-ink, var(--ink)); font: 800 1.5rem/1.2 ui-monospace, Menlo, monospace; letter-spacing: .06em; cursor: pointer; }
+.pw-dlg__code small { font: 600 .7rem var(--font-ui); color: var(--muted); letter-spacing: 0; }
+.pw-dlg__acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.pw-dlg__x { border: 0; background: none; color: var(--muted); font: 700 .85rem var(--font-ui); cursor: pointer; padding: 6px 14px; }

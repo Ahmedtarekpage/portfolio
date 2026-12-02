@@ -2166,9 +2166,10 @@
     function head() {
       var nReq = ov ? ov.requests.filter(function (r) { return r.status === "pending"; }).length : 0, nSig = ov ? ov.signals.length : 0;
       var seen = ov && ov.last_seen_at ? T("Last on their page " + rel(ov.last_seen_at), "آخر مرة فتح صفحته " + rel(ov.last_seen_at)) : T("Hasn't opened their page yet", "لسه مفتحش صفحته");
-      var tb = ov && ov.profile && ov.profile.test_buyer;
+      var tb = ov && ov.profile && ov.profile.test_buyer, ps = ov && ov.pass;
+      var passBtn = ps ? '<button type="button" class="ap-passbtn' + (ps.reset_asked_at ? " is-ask" : "") + '" data-ap-resetpass>' + esc(ps.reset_asked_at ? T("🔑 Forgot password — reset", "🔑 نسي الباسورد — اعمل جديد") : !ps.set ? T("🔑 No password yet", "🔑 لسه معملش باسورد") : ps.temp ? T("🔑 Temporary password sent", "🔑 اتبعتله باسورد مؤقت") : T("🔑 Reset password", "🔑 باسورد جديد")) + "</button>" : "";
       return '<div class="card__head"><h2>💬 ' + esc(T("Client portal", "بوابة العميل")) + '</h2><span class="muted ap-seen">' + esc(seen) + "</span>" +
-        (ov ? '<button type="button" class="ap-testbtn' + (tb ? " is-on" : "") + '" data-ap-testtoggle title="' + esc(T("Shows a “Test buy (no money)” button on their page — Ziina test mode", "بيظهر زرار «شراء تجريبي (من غير فلوس)» في صفحته — Ziina وضع التجربة")) + '">🧪 ' + esc(tb ? T("Test buy: ON", "الشراء التجريبي: شغّال") : T("Test buy: off", "الشراء التجريبي: مقفول")) + "</button>" : "") + "</div>" +
+        (ov ? '<button type="button" class="ap-testbtn' + (tb ? " is-on" : "") + '" data-ap-testtoggle title="' + esc(T("Shows a “Test buy (no money)” button on their page — Ziina test mode", "بيظهر زرار «شراء تجريبي (من غير فلوس)» في صفحته — Ziina وضع التجربة")) + '">🧪 ' + esc(tb ? T("Test buy: ON", "الشراء التجريبي: شغّال") : T("Test buy: off", "الشراء التجريبي: مقفول")) + "</button>" : "") + passBtn + "</div>" +
         '<div class="ap-tabs" role="tablist">' +
         '<button type="button" class="ap-tab" data-pop-open>💬 ' + esc(T("Chat", "الشات")) + "</button>" +
         tabBtn("req", "📅 " + T("Requests", "الطلبات") + (nReq ? ' <i class="ap-n">' + nReq + "</i>" : "")) +
@@ -2323,6 +2324,7 @@
       var b = ev.target.closest("button, [data-ap-tab]"); if (!b || !cur) return;
       var v;
       if (b.hasAttribute("data-pop-open")) return openPop();
+      if (b.hasAttribute("data-ap-resetpass")) return resetPass(cur, b);
       if (b.hasAttribute("data-ap-testtoggle")) {
         var on = !(ov && ov.profile && ov.profile.test_buyer);
         busy(b, true);
@@ -2554,15 +2556,51 @@
       draw(); odlg.showModal();
     }
 
+
+    /* a temporary password for a client: make it, then copy / WhatsApp / email it (owner, 2026-12-02) */
+    function resetPass(client, btn) {
+      if (!client) return;
+      if (!confirm(T("Make a temporary password for " + client.name + "? Their current password stops working.", "تعمل باسورد مؤقت لـ " + client.name + "؟ الباسورد القديم هيبطل يشتغل."))) return;
+      if (btn) btn.disabled = true;
+      api(P + "&do=reset_pass", { method: "POST", body: { client_id: client.id } }).then(function (d) {
+        if (btn) btn.disabled = false;
+        var first = String(client.name || "").split(" ")[0];
+        var msg = "Hi " + first + "! Your temporary password: " + d.temp + "\nOpen your page" + (d.link ? " " + d.link : "") + ", log in with it, then choose your own password.";
+        var phone = String(d.phone || "").replace(/[^\d]/g, "");
+        var box = document.createElement("div"); box.className = "pw-dlg";
+        box.innerHTML = '<div class="pw-dlg__card"><div class="pw-dlg__ic">🔑</div><h3>' + esc(T("Temporary password for ", "باسورد مؤقت لـ ") + client.name) + "</h3>" +
+          '<button type="button" class="pw-dlg__code" data-pw-copy title="' + esc(T("Copy", "انسخ")) + '">' + esc(d.temp) + "<small>" + esc(T("tap to copy", "دوس عشان تنسخ")) + "</small></button>" +
+          '<p class="muted">' + esc(T("They log in with it once, then must pick their own.", "هيدخل بيه مرة واحدة، وبعدين لازم يختار باسورد خاص بيه.")) + "</p>" +
+          '<div class="pw-dlg__acts">' + (phone ? '<a class="btn btn--primary btn--sm pw-wa" target="_blank" rel="noopener" href="https://wa.me/' + phone + "?text=" + encodeURIComponent(msg) + '">🟢 WhatsApp</a>' : "") +
+          (d.email ? '<button type="button" class="btn btn--ghost btn--sm" data-pw-mail>📧 ' + esc(T("Email it", "ابعته إيميل")) + "</button>" : "") +
+          '<button type="button" class="btn btn--ghost btn--sm" data-pw-msg>📋 ' + esc(T("Copy message", "انسخ الرسالة")) + '</button></div><button type="button" class="pw-dlg__x" data-pw-x>' + esc(T("Done", "تمام")) + "</button></div>";
+        document.body.appendChild(box); requestAnimationFrame(function () { box.classList.add("is-on"); });
+        var copy = function (s, what) { (navigator.clipboard ? navigator.clipboard.writeText(s) : Promise.reject()).then(function () { toast("✓ " + what); }).catch(function () { prompt(T("Copy this:", "انسخ ده:"), s); }); };
+        box.addEventListener("click", function (ev) {
+          var b = ev.target.closest("button"); if (ev.target === box || (b && b.hasAttribute("data-pw-x"))) { box.classList.remove("is-on"); setTimeout(function () { box.remove(); }, 200); return; }
+          if (!b) return;
+          if (b.hasAttribute("data-pw-copy")) return copy(d.temp, T("Password copied", "الباسورد اتنسخ"));
+          if (b.hasAttribute("data-pw-msg")) return copy(msg, T("Message copied", "الرسالة اتنسخت"));
+          if (b.hasAttribute("data-pw-mail")) { b.disabled = true; api(P + "&do=mail_pass", { method: "POST", body: { client_id: client.id, temp: d.temp } }).then(function () { toast("📧 " + T("Emailed to ", "اتبعت لـ ") + d.email); b.textContent = "✓ " + T("Emailed", "اتبعت"); }).catch(function (e) { toast(e.message, true); b.disabled = false; }); }
+        });
+        if (cur && cur.id === client.id) fetchOverview();
+        reqHome();
+      }).catch(function (e) { if (btn) btn.disabled = false; toast(e.message, true); });
+    }
     function reqHome() {
       return api(P + "&requests=1").then(function (d) {
         homeReqs = d.requests || [];
-        reqHomeEl.hidden = !homeReqs.length;
-        if (!homeReqs.length) { reqHomeEl.innerHTML = ""; return; }
+        var resets = d.resets || [];
+        reqHomeEl.hidden = !homeReqs.length && !resets.length;
+        if (!homeReqs.length && !resets.length) { reqHomeEl.innerHTML = ""; return; }
+        var resetHtml = resets.map(function (x) {
+          return '<div class="pw-ask">' + avatarHtml(x, "avatar--sm") + "<span><b>" + esc(x.name) + "</b> " + esc(T("forgot their password", "نسي الباسورد")) + "<small>" + esc(rel(x.at)) + '</small></span><button type="button" class="btn btn--primary btn--sm" data-pw-reset="' + x.id + '">🔑 ' + esc(T("Reset", "اعمل جديد")) + "</button></div>";
+        }).join("");
         if (window.Quips && !reqHome.said) { reqHome.said = true; Quips.say("admin-requests", true); }
         var mine = myZone();
         reqHomeEl.innerHTML = '<div class="card__head"><h2>📥 ' + esc(T("Requests waiting for you", "طلبات مستنياك")) + ' <span class="count">' + homeReqs.length + "</span></h2></div>" +
-          '<div class="rh-list">' + homeReqs.map(function (r) { return rhCard(r, r.client, true); }).join("") + "</div>";
+          resetHtml + '<div class="rh-list">' + homeReqs.map(function (r) { return rhCard(r, r.client, true); }).join("") + "</div>";
+        reqHomeEl.querySelectorAll("[data-pw-reset]").forEach(function (b) { b.onclick = function () { var id = Number(b.getAttribute("data-pw-reset")), x = resets.filter(function (r) { return r.id === id; })[0]; resetPass(x, b); }; });
       }).catch(function () {});
     }
     reqHomeEl.addEventListener("click", function (ev) {

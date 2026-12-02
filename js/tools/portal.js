@@ -39,7 +39,7 @@
     var opt = { method: method || (body ? "POST" : "GET"), headers: { "Content-Type": "application/json" } };
     if (body) opt.body = JSON.stringify(body);
     return fetch(url, opt).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var e = new Error(d.error || t("Something went wrong", "حصلت مشكلة")); e.data = d; e.status = r.status; throw e; } return d; });
+      return r.json().catch(function () { return {}; }).then(function (d) { if (r.status === 401 && d.auth) { location.reload(); return new Promise(function () {}); } if (!r.ok) { var e = new Error(d.error || t("Something went wrong", "حصلت مشكلة")); e.data = d; e.status = r.status; throw e; } return d; });
     });
   }
   function track(kind, meta) { fetch(base + "&do=track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: kind, meta: meta || null }), keepalive: true }).catch(function () {}); }
@@ -111,7 +111,7 @@
 
   /* ---------------- load ---------------- */
   function load(firstTime) {
-    return fetch(base).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || t("Invalid link", "اللينك مش شغال")); return d; }); }).then(function (d) {
+    return fetch(base).then(function (r) { return r.json().then(function (d) { if (r.status === 401 && d.auth && !firstTime) { location.reload(); return new Promise(function () {}); } if (!r.ok) throw new Error(d.error || t("Invalid link", "اللينك مش شغال")); return d; }); }).then(function (d) {
       D = d;
       var saved = null; try { saved = localStorage.getItem("pt-tz"); } catch (e) {}
       if (d.profile && d.profile.timezone && Meet.isZone(d.profile.timezone)) tz = d.profile.timezone;
@@ -897,6 +897,78 @@
   });
   var rT; window.addEventListener("resize", function () { clearTimeout(rT); rT = setTimeout(renderChart, 150); });
 
+
+  /* ---------------- the password (owner, 2026-12-02) ----------------
+     First visit: make one. After that: log in. Forgot: Ahmed gets a flag and sends a temporary one,
+     which must be replaced right after logging in with it. */
+  function gate() {
+    return fetch(base + "&do=auth", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (a) {
+      if (a.signed_in && !a.must_change) return;
+      return new Promise(function (done) { lockScreen(a, done); });
+    });
+  }
+  function lockScreen(a, done) {
+    $("#view-loading").hidden = true;
+    var mode = !a.has_pass ? "create" : a.must_change ? "change" : "login";
+    var el = document.createElement("div"); el.className = "pl"; document.body.appendChild(el);
+    var who = a.photo ? '<img src="' + esc(a.photo) + '" alt="" />' : "<b>" + esc((a.name || "?").charAt(0).toUpperCase()) + "</b>";
+    function eye(id) { return '<button type="button" class="pl__eye" data-eye="' + id + '" aria-label="' + t("Show", "اظهر") + '">👁</button>'; }
+    function strength(v) { var s = 0; if (v.length >= 8) s++; if (v.length >= 12) s++; if (/[A-Z]/.test(v) && /[a-z]/.test(v)) s++; if (/\d/.test(v)) s++; if (/[^\w]/.test(v)) s++; return Math.min(4, s); }
+    function draw(msg) {
+      var title, sub, body;
+      if (mode === "create") { title = t("Hi " + a.name + " — make your password", "أهلاً " + a.name + " — اعمل الباسورد بتاعك"); sub = t("Your page has your lessons, chat and payments. A password keeps it yours.", "صفحتك فيها دروسك والشات والمدفوعات. الباسورد بيخليها ليك إنت بس."); }
+      else if (mode === "change") { title = t("Now choose your own password", "دلوقتي اختار باسورد خاص بيك"); sub = t("You logged in with a temporary password from Ahmed. Pick a new one to continue.", "إنت دخلت بباسورد مؤقت من أحمد. اختار واحد جديد عشان تكمّل."); }
+      else if (mode === "sent") { title = t("Ahmed got your request ✓", "أحمد وصله طلبك ✓"); sub = t("He'll send you a temporary password on WhatsApp or email. Then log in with it here.", "هيبعتلك باسورد مؤقت على واتساب أو الإيميل. وبعدين ادخل بيه هنا."); }
+      else { title = t("Welcome back, " + a.name + " 👋", "أهلاً بيك تاني يا " + a.name + " 👋"); sub = t("Enter your password to open your page.", "اكتب الباسورد عشان تفتح صفحتك."); }
+      if (mode === "sent") body = '<div class="pl__sent">📨</div><button type="button" class="pt-btn pt-btn--main pt-btn--block" data-pl="login">' + t("I have it — log in", "وصلني — ادخل") + "</button>";
+      else if (mode === "login") body = '<label class="pl__f"><span>' + t("Password", "الباسورد") + '</span><div class="pl__in"><input type="password" id="plP" autocomplete="current-password" required />' + eye("plP") + "</div></label>" +
+        '<button type="submit" class="pt-btn pt-btn--main pt-btn--block">' + t("Log in", "ادخل") + "</button>" +
+        '<button type="button" class="pl__link" data-pl="forgot">' + t("Forgot password?", "نسيت الباسورد؟") + "</button>";
+      else body = '<label class="pl__f"><span>' + t("New password", "باسورد جديد") + '</span><div class="pl__in"><input type="password" id="plP" autocomplete="new-password" minlength="8" required />' + eye("plP") + '</div><i class="pl__meter"><b></b></i><small class="pl__hint">' + t("At least 8 characters", "8 حروف على الأقل") + "</small></label>" +
+        '<label class="pl__f"><span>' + t("Type it again", "اكتبه تاني") + '</span><div class="pl__in"><input type="password" id="plP2" autocomplete="new-password" required />' + eye("plP2") + "</div></label>" +
+        '<button type="submit" class="pt-btn pt-btn--main pt-btn--block">' + (mode === "change" ? t("Save and open my page", "احفظ وافتح صفحتي") : t("Create and open my page", "اعمل وافتح صفحتي")) + "</button>";
+      el.innerHTML = '<form class="pl__card" novalidate><div class="pl__pics"><span class="pl__ahmed"><img src="/assets/ahmed-logo-192.png" alt="Ahmed" /></span><span class="pl__lock">' + (mode === "sent" ? "✉️" : "🔒") + '</span><span class="pl__me">' + who + "</span></div>" +
+        "<h1>" + esc(title) + '</h1><p class="pl__sub">' + esc(sub) + "</p>" + (msg ? '<p class="pl__err" role="alert">' + esc(msg) + "</p>" : "") + body + "</form>";
+      requestAnimationFrame(function () { el.classList.add("is-on"); var i = el.querySelector("input"); if (i) i.focus(); });
+      var p = el.querySelector("#plP"), meter = el.querySelector(".pl__meter b");
+      if (p && meter) p.oninput = function () { var s = strength(p.value); meter.style.width = (s * 25) + "%"; meter.className = "s" + s; };
+    }
+    function busy(on) { var b = el.querySelector("[type=submit]"); if (b) { b.disabled = on; b.classList.toggle("is-busy", on); } }
+    function shake(msg) { draw(msg); var c = el.querySelector(".pl__card"); c.classList.remove("is-shake"); void c.offsetWidth; c.classList.add("is-shake"); }
+    function post(act, body) {
+      return fetch(base + "&do=" + act, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var e = new Error(d.error || t("Something went wrong", "حصلت مشكلة")); e.data = d; throw e; } return d; }); });
+    }
+    function finish() { el.classList.add("is-done"); setTimeout(function () { el.remove(); }, 650); $("#view-loading").hidden = false; done(); }
+    el.addEventListener("click", function (ev) {
+      var e2 = ev.target.closest("[data-eye]"); if (e2) { var i = $("#" + e2.getAttribute("data-eye")); i.type = i.type === "password" ? "text" : "password"; return; }
+      var b = ev.target.closest("[data-pl]"); if (!b) return;
+      var v = b.getAttribute("data-pl");
+      if (v === "login") { mode = "login"; return draw(); }
+      if (v === "forgot") { b.disabled = true; post("auth_forgot").then(function () { mode = "sent"; draw(); }).catch(function (er) { shake(er.message); }); }
+    });
+    el.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var p = $("#plP"), p2 = $("#plP2");
+      if (mode === "login") {
+        if (!p.value) return shake(t("Type your password.", "اكتب الباسورد."));
+        busy(true);
+        return post("auth_login", { password: p.value }).then(function (d) {
+          if (d.must_change) { mode = "change"; return draw(); }
+          finish();
+        }).catch(function (er) { if (er.data && er.data.auth === "create") { mode = "create"; return draw(); } shake(er.message); });
+      }
+      if (p.value.length < 8) return shake(t("Use at least 8 characters.", "استخدم 8 حروف على الأقل."));
+      if (p.value !== p2.value) return shake(t("The two passwords don't match.", "الباسوردين مش زي بعض."));
+      busy(true);
+      post("auth_create", { password: p.value }).then(function () {
+        var c = el.querySelector(".pl__card"); c.innerHTML = '<div class="pl__ok">✓</div><h1>' + esc(t("All set!", "تمام!")) + '</h1><p class="pl__sub">' + esc(t("Your page is protected. Opening it now…", "صفحتك بقت محمية. بنفتحها دلوقتي…")) + "</p>";
+        setTimeout(finish, 1100);
+      }).catch(function (er) { shake(er.message); });
+    });
+    draw();
+  }
+
   /* ---------------- go ---------------- */
   setInterval(function () { if (D && !document.hidden && tab === "home") renderNext(); }, 60000);
   document.addEventListener("visibilitychange", function () {
@@ -904,7 +976,7 @@
     $$(".pt-tab:not([hidden]) video[loop]").forEach(function (v) { v.play().catch(function () {}); });
     if (D) load();
   });
-  load(true).then(function () { go((location.hash || "#home").slice(1), true); }).catch(function (e) {
+  gate().then(function () { return load(true); }).then(function () { go((location.hash || "#home").slice(1), true); }).catch(function (e) {
     $("#view-loading").hidden = true; $("#errorMsg").textContent = e.message || t("This link is not valid anymore.", "اللينك ده مبقاش شغال."); $("#view-error").hidden = false;
   });
 })();

@@ -156,6 +156,14 @@ async function migrate(sql) {
   await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS is_test BOOLEAN NOT NULL DEFAULT false`;
   // or switched on per client from admin (owner, 2026-12-02)
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS test_buyer BOOLEAN NOT NULL DEFAULT false`;
+  // the client page's password (owner, 2026-12-02): scrypt hash, a version that signs everyone out when it changes,
+  // a temporary one the admin made (must be changed), the "forgot" flag, and a lock after too many wrong tries
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS pass_hash TEXT`;
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS pass_ver INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS pass_temp BOOLEAN NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS pass_reset_asked_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS pass_fails INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS pass_locked_until TIMESTAMPTZ`;
   // a client can ask for a repeating lesson: { interval: 1|2, until: credit|count|date, count, until_date }
   await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS repeat JSONB`;
   await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS series_id TEXT`;
