@@ -357,3 +357,4 @@ img.pt-avatar--lg { display: block; object-fit: cover; }
   .pt-tab--chat.is-pop .chat { border-radius: 0; }
   body.pt-chatpop .pt-tabbar { display: none; }
 }
+#navBadge { display: none !important; } /* Messages left the top bar: the floating button carries the count */

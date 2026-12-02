@@ -620,7 +620,8 @@
           (D.portal && D.portal.test_buy && D.portal.pay ? '<button type="button" class="pt-btn pt-btn--test pt-btn--block" data-pay="' + p.id + '" data-test>🧪 ' + t("Test buy (no money)", "شراء تجريبي (من غير فلوس)") + "</button>" : "") + "</div>";
       }).join("");
     }
-    var hist = D.payments || [];
+    // only finished payments: a Ziina page opened and left is not a payment (owner, 2026-12-02)
+    var hist = (D.payments || []).filter(function (p) { return p.status === "completed"; });
     $("#payHist").hidden = !hist.length;
     $("#payHist").innerHTML = '<div class="pt-card__head"><h3>' + t("Your payments", "مدفوعاتك") + "</h3></div>" + hist.map(function (p) {
       var ok = p.status === "completed";

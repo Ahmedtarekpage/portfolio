@@ -2120,7 +2120,9 @@
     function head() {
       var nReq = ov ? ov.requests.filter(function (r) { return r.status === "pending"; }).length : 0, nSig = ov ? ov.signals.length : 0;
       var seen = ov && ov.last_seen_at ? T("Last on their page " + rel(ov.last_seen_at), "آخر مرة فتح صفحته " + rel(ov.last_seen_at)) : T("Hasn't opened their page yet", "لسه مفتحش صفحته");
-      return '<div class="card__head"><h2>💬 ' + esc(T("Client portal", "بوابة العميل")) + '</h2><span class="muted ap-seen">' + esc(seen) + "</span></div>" +
+      var tb = ov && ov.profile && ov.profile.test_buyer;
+      return '<div class="card__head"><h2>💬 ' + esc(T("Client portal", "بوابة العميل")) + '</h2><span class="muted ap-seen">' + esc(seen) + "</span>" +
+        (ov ? '<button type="button" class="ap-testbtn' + (tb ? " is-on" : "") + '" data-ap-testtoggle title="' + esc(T("Shows a “Test buy (no money)” button on their page — Ziina test mode", "بيظهر زرار «شراء تجريبي (من غير فلوس)» في صفحته — Ziina وضع التجربة")) + '">🧪 ' + esc(tb ? T("Test buy: ON", "الشراء التجريبي: شغّال") : T("Test buy: off", "الشراء التجريبي: مقفول")) + "</button>" : "") + "</div>" +
         '<div class="ap-tabs" role="tablist">' +
         '<button type="button" class="ap-tab" data-pop-open>💬 ' + esc(T("Chat", "الشات")) + "</button>" +
         tabBtn("req", "📅 " + T("Requests", "الطلبات") + (nReq ? ' <i class="ap-n">' + nReq + "</i>" : "")) +
@@ -2263,6 +2265,13 @@
       var b = ev.target.closest("button, [data-ap-tab]"); if (!b || !cur) return;
       var v;
       if (b.hasAttribute("data-pop-open")) return openPop();
+      if (b.hasAttribute("data-ap-testtoggle")) {
+        var on = !(ov && ov.profile && ov.profile.test_buyer);
+        busy(b, true);
+        return api(P + "&do=test_buyer", { method: "POST", body: { client_id: cur.id, on: on } })
+          .then(function () { if (ov) ov.profile.test_buyer = on; toast(on ? T("🧪 Test buy is ON — open their page → Buy hours", "🧪 الشراء التجريبي اشتغل — افتح صفحته ← اشتري ساعات") : T("Test buy is off", "الشراء التجريبي اتقفل")); draw(); })
+          .catch(function (e) { toast(e.message, true); busy(b, false); });
+      }
       if ((v = b.getAttribute("data-ap-tab"))) { view = v; draw(); fetchOverview(); return; }
       if ((v = b.getAttribute("data-ap-ok"))) {
         if (b.hasAttribute("data-bad") && !confirm(T("This time overlaps your schedule. Book anyway?", "الوقت ده متداخل مع جدولك. تحجز برضه؟"))) return;
