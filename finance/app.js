@@ -1543,8 +1543,10 @@ function analyticsData(c) {
   let debt = R.debt, stab = R.stabilityAED, inv = R.growthAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next), debtDone = debt <= 0.5, firstFull = false;
   const rew = Math.max(0, R.rewardAED), proj = [], events = [];
   // 💼 (owner, 2026-12-04) المحفظة كلها بعد كل قبض: الأساسيات والدين والأمان والاستثمار، والصافي سالب ولا موجب
-  const wallet = { now: { t: today0, v: net, debt: R.debt, stab: R.stabilityAED, inv: R.growthAED, rew, ess: essNow }, rows: [] };
-  let plus = net > 0.5, afterPlus = 0;
+  // "الحقيقي" (owner, 2026-12-04: "real wallet"): الأساسيات والفلوس الحرّة بتتصرف، فاللي بيفضلك = أمان + استثمار − ديون
+  const real0 = R.stabilityAED + R.growthAED - R.debt;
+  const wallet = { now: { t: today0, v: real0, all: net, debt: R.debt, stab: R.stabilityAED, inv: R.growthAED, rew, ess: essNow }, rows: [] };
+  let plus = real0 > 0.5, afterPlus = 0;
   const pending = spareList(R).map(t => ({ n: t.name, amt: t.amt })).filter(t => stab < t.amt - 0.5).sort((a, b) => a.amt - b.amt);
   // 💳 (owner, 2026-12-04) كل دين لوحده بصورته وإمتى يخلص، بنفس ترتيب السداد اللي في المحرّك (الأول في الليستة الأول)
   const dq = debts().filter(d => R.debts[d.id]?.on && (R.debts[d.id].left || 0) > 0.5).map(d => ({ d, left: R.debts[d.id].left, start: R.debts[d.id].left, paidM: 0 }));
@@ -1573,14 +1575,14 @@ function analyticsData(c) {
     payQ(pay, t, i);
     if (!debtDone && debt <= 0.5) { debtDone = true; events.push({ t, i: '💳', h: dq.length > 1 ? L('🎉 كل الديون خلصت', '🎉 All debts paid off') : L(`${esc(dName())} يخلص`, `${esc(dName())} paid off`), s: L('ومن بعدها الأمان الأول 🛟: 85% من اللي فاضل للأمان، 10% استثمار، 5% فلوس حرّة', 'After that, Safety first 🛟: 85% of what is left to Safety, 10% investing, 5% free money'), kind: 'win' }); }
     while (pending.length && stab >= pending[0].amt - 0.5) { const m = pending.shift(); events.push({ t, i: '🛟', h: L(`محطة الأمان: ${esc(m.n)}`, `Safety milestone: ${esc(m.n)}`), s: L(`الأمان يوصل ${fmt(m.amt)} Đ`, `Safety reaches ${fmt(m.amt)} Đ`), kind: 'win' }); }
-    const nv = stab + inv + rew + essNow - debt;
+    const nv = stab + inv + rew + essNow - debt, rv = stab + inv - debt;
     if (i < 36) proj.push({ t, v: nv }); // الأساسيات اللي معاك ثابتة (كل دورة بتتملى وتتصرف)
     if (wallet.rows.length < 36 && (afterPlus < 6 || wallet.rows.length < 12)) {
       const gross = sf.amount + SH.half;
-      wallet.rows.push({ t, gross, sad: gross - (sf.amount + SH.half) * (1 - (debt + pay > SAD_DEBT ? 0 : c.sadFull)), ess: a.essentials, debtPay: pay, stabAdd: st, invAdd: g - pay, fun: a.reward, debt, stab, inv, v: nv, cross: !plus && nv > 0.5 });
+      wallet.rows.push({ t, gross, sad: gross - (sf.amount + SH.half) * (1 - (debt + pay > SAD_DEBT ? 0 : c.sadFull)), ess: a.essentials, debtPay: pay, stabAdd: st, invAdd: g - pay, fun: a.reward, debt, stab, inv, v: rv, all: nv, cross: !plus && rv > 0.5 });
       if (plus) afterPlus++;
     }
-    if (!plus && nv > 0.5) { plus = true; events.push({ t, i: '💼', h: L('الصافي يبقى موجب 🎉', 'Net worth turns positive 🎉'), s: L(`كل اللي معاك ناقص كل اللي عليك = <b dir="ltr">+${fmt(nv)}</b> Đ`, `Everything you have minus everything you owe = <b dir="ltr">+${fmt(nv)}</b> Đ`), kind: 'win' }); }
+    if (!plus && rv > 0.5) { plus = true; events.push({ t, i: '💼', h: L('محفظتك الحقيقية تبقى موجبة 🎉', 'Your real wallet turns positive 🎉'), s: L(`أمان + استثمار − كل الديون = <b dir="ltr">+${fmt(rv)}</b> Đ (بعد الأساسيات والفلوس الحرّة)`, `Safety + investing − all debts = <b dir="ltr">+${fmt(rv)}</b> Đ (after essentials and free money)`), kind: 'win' }); }
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
   }
   for (const m of pending) events.push({ t: Infinity, far: true, i: '🛟', h: L(`محطة الأمان: ${esc(m.n)}`, `Safety milestone: ${esc(m.n)}`), s: L(`أبعد من 30 سنة بالمعدل الحالي. محتاج دخل أعلى عشان توصل ${fmt(m.amt)} Đ.`, `More than 30 years away at the current rate. You need a higher income to reach ${fmt(m.amt)} Đ.`), kind: 'far' });
