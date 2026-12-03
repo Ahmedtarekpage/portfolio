@@ -21,6 +21,26 @@ import { mailConfig, renderEmail, renderText, sendBatch } from "./mail.js";
 import { computeClient } from "./hours.js";
 import { push } from "./push.js";
 import { xlsx } from "./xlsx.js";
+import { liveFx } from "./finance.js";
+
+/** EGP for 1 unit of each currency, at the moment the message is made: live market rates (Yahoo, via Floosy),
+ *  falling back to the rates Floosy last saved (AED per unit). Owner, 2026-12-03: every number with its EGP. */
+async function egpRates(sql) {
+  try {
+    const f = await liveFx();
+    if (f && f.egp && f.aed) {
+      const perUsd = { USD: 1, EGP: f.egp, AED: f.aed, ...(f.sar ? { SAR: f.sar } : {}), ...(f.eurusd ? { EUR: 1 / f.eurusd } : {}) };
+      const rate = {}; for (const [c, u] of Object.entries(perUsd)) rate[c] = f.egp / u;
+      return { rate, at: f.time ? new Date(f.time * 1000).toISOString() : new Date().toISOString(), live: true };
+    }
+  } catch { /* fall through */ }
+  try {
+    const [row] = await sql`SELECT data->'rates' AS rates FROM finance_state WHERE id = 1`;
+    const r = row && row.rates;
+    if (r && r.EGP) { const rate = {}; for (const [c, v] of Object.entries(r)) if (+v > 0) rate[c] = +v / +r.EGP; rate.AED = rate.AED || 1 / +r.EGP; rate.EGP = 1; return { rate, at: new Date().toISOString(), live: false }; }
+  } catch { /* none */ }
+  return null;
+}
 
 export const WARN_DAYS = 30;
 export const SEND_DAYS = 37;   // the trusted people's statement
@@ -40,6 +60,8 @@ async function ensure(sql) {
       relation TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`;
+    // 'f' / 'm': the letter talks to her or to him (owner, 2026-12-03)
+    await sql`ALTER TABLE trusted_people ADD COLUMN IF NOT EXISTS gender TEXT`;
     await sql`CREATE TABLE IF NOT EXISTS missed_meetings (
       meeting_id INTEGER PRIMARY KEY,
       client_id INTEGER NOT NULL,
@@ -137,7 +159,10 @@ export async function statement(sql, asOf = new Date()) {
   const totals = {};
   for (const d of debts) totals[d.cur] = (totals[d.cur] || 0) + d.left;
   for (const c of owed) for (const [cur, v] of Object.entries(c.refund)) totals[cur] = (totals[cur] || 0) + v;
-  return { asOf: day, debts, clients: owed, totals };
+  const fx = await egpRates(sql);
+  const egp = (v, c) => (fx && fx.rate[c] ? v * fx.rate[c] : null);
+  const allEgp = fx && Object.keys(totals).every((c) => fx.rate[c]) ? Object.entries(totals).reduce((n, [c, v]) => n + egp(v, c), 0) : null;
+  return { asOf: day, debts, clients: owed, totals, fx, allEgp };
 }
 
 const KIND_AR = { card: "كارت", tabby: "تابي / تمارا", loan: "قرض", person: "سلفة من شخص", other: "دين" };
@@ -203,7 +228,9 @@ const CUR_COLOR = { AED: ["#E7F6EE", "#05603A"], EGP: ["#FFF4C2", "#8A5A00"], US
 const he = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const pill = (txt, bg, fg) => `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${bg};color:${fg};font-size:13px;font-weight:700;white-space:nowrap;">${txt}</span>`;
 const curPill = (c) => { const [bg, fg] = CUR_COLOR[c] || ["#EEF0F4", "#374151"]; return pill(he(c), bg, fg); };
-const amount = (v, c) => `<span dir="ltr" style="font-size:17px;font-weight:800;color:#17181f;white-space:nowrap;">${money(v)}</span> ${curPill(c)}`;
+let FX = null; // set by the renderer for the message being built
+const egpLine = (v, c) => (FX && c !== "EGP" && FX.rate[c] ? `<br><small dir="rtl" style="color:#8A5A00;font-weight:700;white-space:nowrap;">≈ ${money(v * FX.rate[c])} جنيه</small>` : "");
+const amount = (v, c) => `<span dir="ltr" style="font-size:17px;font-weight:800;color:#17181f;white-space:nowrap;">${money(v)}</span> ${curPill(c)}${egpLine(v, c)}`;
 const sumBy = (rows) => { const t = {}; for (const [c, v] of rows) t[c] = (t[c] || 0) + v; return t; };
 const subtotal = (t) => Object.entries(t).map(([c, v]) => amount(v, c)).join(" &nbsp; ") || "—";
 const contactHtml = (x) => [x.phone && `📞 <span dir="ltr">${he(x.phone)}</span>`, x.email && `✉️ <a dir="ltr" href="mailto:${he(x.email)}" style="color:#5e50b5;">${he(x.email)}</a>`].filter(Boolean).join("<br>") || `<span style="color:#B42318;">⚠️ مفيش بيانات تواصل</span>`;
@@ -213,7 +240,8 @@ const TH = (t) => `<th style="padding:10px 8px;background:#1F2937;color:#fff;fon
 const TD = (t, x = "") => `<td style="padding:10px 8px;border-bottom:1px solid #eceef4;font-size:14px;color:#3f4152;vertical-align:middle;${x}">${t}</td>`;
 
 function trustedHtml(st, p, dates, alive) {
-  const fem = /ماما|امي|أمي|والدتي|مراتي|زوجتي|اختي|أختي|بنتي|خالتي|عمتي|mum|mom|mother|wife|sister|daughter|aunt/i.test(String(p.relation || "") + " " + String(p.name || ""));
+  FX = st.fx;
+  const fem = p.gender === "f" ? true : p.gender === "m" ? false : /ماما|امي|أمي|والدتي|مراتي|زوجتي|اختي|أختي|بنتي|خالتي|عمتي|mum|mom|mother|wife|sister|daughter|aunt/i.test(String(p.relation || "") + " " + String(p.name || ""));
   const G = (f, m) => (fem ? f : m);
   const debtT = sumBy(st.debts.map((d) => [d.cur, d.left]));
   const stuT = sumBy(st.clients.flatMap((c) => Object.entries(c.refund)));
@@ -239,6 +267,8 @@ ${P(`أحمد كان مطمّن إن${G("ك إنتِ اللي هتشيلي", "ك
 <div style="background:#17181f;border-radius:16px;padding:18px;margin:8px 0 6px 0;text-align:center;">
  <div style="color:#c9cbe0;font-size:14px;margin-bottom:10px;">💰 ده كل اللي عليه، مكتوب ومحسوب ومفيش حاجة مخبّية (كل عملة لوحدها)</div>
  ${curs.map(([c, v]) => { const [bg, fg] = CUR_COLOR[c] || ["#EEF0F4", "#374151"]; return `<div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:${bg};"><span dir="ltr" style="font-size:24px;font-weight:900;color:${fg};">${money(v)}</span> <b style="color:${fg};">${he(c)}</b></div>`; }).join("") || `<b style="color:#fff;">مفيش ✅</b>`}
+ ${st.allEgp != null ? `<div style="margin:10px auto 0;max-width:420px;padding:12px;border-radius:12px;background:#FFF4C2;"><small style="color:#8A5A00;">${curs.length > 1 ? "الإجمالي بكل العملات" : "يعني بالمصري"}</small><br><span dir="ltr" style="font-size:28px;font-weight:900;color:#8A5A00;">≈ ${money(st.allEgp)}</span> <b style="color:#8A5A00;">جنيه مصري</b></div>` : ""}
+ ${st.fx ? `<div style="color:#9aa3b2;font-size:12px;margin-top:8px;" dir="rtl">💱 سعر ${st.fx.live ? "السوق" : "آخر حفظ"} وقت الرسالة: ${curs.filter(([c]) => c !== "EGP" && st.fx.rate[c]).map(([c]) => `<span dir="ltr">1 ${he(c)} = ${money(st.fx.rate[c])} EGP</span>`).join(" · ")}</div>` : ""}
  <div style="color:#9aa3b2;font-size:12px;margin-top:8px;">📎 كل ده في ملف Excel مع الرسالة، ممكن ${G("تبعتيه", "تبعته")} لأي حد من العيلة يساعد${G("ك", "ك")}</div>
 </div>
 
@@ -283,28 +313,32 @@ ${P(`— ${B("الوكيل بتاع أحمد طارق")} (عقله التاني)
 /** the same statement as an Excel file: a summary, the debts, the students — coloured, right-to-left */
 export function statementXlsx(st, dates) {
   const H = (t) => ({ v: t, s: "head" });
+  const R = st.fx ? st.fx.rate : {};
+  const E = (v, c) => (R[c] ? { v: +(v * R[c]).toFixed(2), s: "money" } : "");
   const sum = [
     [{ v: "🕊 أمانة أحمد طارق — كشف الديون وحقوق الطلبة", s: "title" }],
     [{ v: `آخر ظهور: ${isoDay(dates.from)} · النهارده: ${isoDay(dates.to)} · غايب ${dates.days} يوم`, s: "note" }],
     [],
-    [H("العملة"), H("ديون فلوسي"), H("حق الطلبة"), H("المجموع")],
+    [H("العملة"), H("ديون فلوسي"), H("حق الطلبة"), H("المجموع"), H("≈ بالجنيه"), H("سعر الجنيه")],
   ];
   const dT = {}, sT = {};
   for (const d of st.debts) dT[d.cur] = (dT[d.cur] || 0) + d.left;
   for (const c of st.clients) for (const [k, v] of Object.entries(c.refund)) sT[k] = (sT[k] || 0) + v;
-  for (const c of Object.keys(st.totals)) sum.push([{ v: c, s: "cur" }, { v: +(dT[c] || 0).toFixed(2), s: "money" }, { v: +(sT[c] || 0).toFixed(2), s: "money" }, { v: +st.totals[c].toFixed(2), s: "total" }]);
+  for (const c of Object.keys(st.totals)) sum.push([{ v: c, s: "cur" }, { v: +(dT[c] || 0).toFixed(2), s: "money" }, { v: +(sT[c] || 0).toFixed(2), s: "money" }, { v: +st.totals[c].toFixed(2), s: "total" }, E(st.totals[c], c), R[c] ? { v: +R[c].toFixed(4), s: "cell" } : ""]);
+  if (st.allEgp != null) sum.push([{ v: "الإجمالي بكل العملات", s: "totalLbl" }, null, null, null, { v: +st.allEgp.toFixed(2), s: "total" }, { v: "جنيه مصري", s: "cur" }]);
+  if (st.fx) sum.push([{ v: `السعر: ${st.fx.live ? "سعر السوق" : "آخر سعر محفوظ في فلوسي"} وقت الرسالة ${String(st.fx.at).slice(0, 16).replace("T", " ")}`, s: "note" }]);
   sum.push([], [{ v: "الترتيب الشرعي", s: "bold" }], ["١. تجهيزه ودفنه بالمعروف"], ["٢. الديون (الشيتين التانيين) — قبل الوصية والميراث"], ["٣. الوصية — لحد التلت ولغير وارث"], ["٤. الميراث — الباقي للورثة"]);
-  const debts = [[H("#"), H("لمين"), H("النوع"), H("المبلغ"), H("العملة"), H("التليفون"), H("الإيميل"), H("اتسدّ؟")]];
-  st.debts.forEach((d, i) => debts.push([i + 1, { v: d.name + (d.item ? ` (${d.item})` : ""), s: "bold" }, { v: KIND_AR[d.kind] || "دين", s: KIND_COLOR[d.kind] ? d.kind : "other" }, { v: d.left, s: "money" }, { v: d.cur, s: "cur" }, d.phone, d.email, "☐"]));
-  for (const [c, v] of Object.entries(dT)) debts.push([null, { v: "المجموع", s: "totalLbl" }, null, { v: +v.toFixed(2), s: "total" }, { v: c, s: "cur" }]);
-  const stu = [[H("#"), H("الطالب"), H("الساعات الفاضلة"), H("يرجعله"), H("العملة"), H("آخر حصة"), H("التليفون"), H("الإيميل"), H("اتحوّل؟")]];
+  const debts = [[H("#"), H("لمين"), H("النوع"), H("المبلغ"), H("العملة"), H("≈ بالجنيه"), H("التليفون"), H("الإيميل"), H("اتسدّ؟")]];
+  st.debts.forEach((d, i) => debts.push([i + 1, { v: d.name + (d.item ? ` (${d.item})` : ""), s: "bold" }, { v: KIND_AR[d.kind] || "دين", s: KIND_COLOR[d.kind] ? d.kind : "other" }, { v: d.left, s: "money" }, { v: d.cur, s: "cur" }, E(d.left, d.cur), d.phone, d.email, "☐"]));
+  for (const [c, v] of Object.entries(dT)) debts.push([null, { v: "المجموع", s: "totalLbl" }, null, { v: +v.toFixed(2), s: "total" }, { v: c, s: "cur" }, E(v, c)]);
+  const stu = [[H("#"), H("الطالب"), H("الساعات الفاضلة"), H("يرجعله"), H("العملة"), H("≈ بالجنيه"), H("آخر حصة"), H("التليفون"), H("الإيميل"), H("اتحوّل؟")]];
   let n = 0;
-  for (const c of st.clients) for (const [k, v] of Object.entries(c.refund).length ? Object.entries(c.refund) : [["", 0]]) stu.push([++n, { v: c.name, s: "bold" }, { v: c.hours, s: "student" }, { v: +v.toFixed(2), s: "money" }, k ? { v: k, s: "cur" } : "", c.lastSession || "", c.phone, c.email, "☐"]);
-  for (const [c, v] of Object.entries(sT)) stu.push([null, { v: "المجموع", s: "totalLbl" }, null, { v: +v.toFixed(2), s: "total" }, { v: c, s: "cur" }]);
+  for (const c of st.clients) for (const [k, v] of Object.entries(c.refund).length ? Object.entries(c.refund) : [["", 0]]) stu.push([++n, { v: c.name, s: "bold" }, { v: c.hours, s: "student" }, { v: +v.toFixed(2), s: "money" }, k ? { v: k, s: "cur" } : "", k ? E(v, k) : "", c.lastSession || "", c.phone, c.email, "☐"]);
+  for (const [c, v] of Object.entries(sT)) stu.push([null, { v: "المجموع", s: "totalLbl" }, null, { v: +v.toFixed(2), s: "total" }, { v: c, s: "cur" }, E(v, c)]);
   return xlsx([
-    { name: "الملخص", rtl: true, widths: [14, 18, 18, 18], rows: sum },
-    { name: "الديون", rtl: true, widths: [5, 26, 16, 14, 9, 20, 26, 9], rows: debts },
-    { name: "حق الطلبة", rtl: true, widths: [5, 22, 14, 14, 9, 13, 20, 26, 9], rows: stu },
+    { name: "الملخص", rtl: true, widths: [22, 16, 16, 16, 18, 12], rows: sum },
+    { name: "الديون", rtl: true, widths: [5, 26, 16, 14, 9, 16, 20, 26, 9], rows: debts },
+    { name: "حق الطلبة", rtl: true, widths: [5, 22, 14, 14, 9, 16, 13, 20, 26, 9], rows: stu },
   ]);
 }
 
@@ -320,7 +354,8 @@ function trustedMessage(p, st, dates) {
     attachments: [{ filename: `amanat-ahmed-tarek-${isoDay(dates.to)}.xlsx`, content: statementXlsx(st, dates).toString("base64") }],
   };
 }
-function clientHtml(c, dates) {
+function clientHtml(c, dates, fx) {
+  FX = fx;
   const rows = Object.entries(c.refund);
   const body = `
 ${P(`أنا ${B("الوكيل بتاع أحمد طارق")} — العقل التاني بتاعه.`)}
@@ -333,7 +368,7 @@ ${P(`أحمد ما ظهرش من ساعتها وما ردّش على تحذير 
 ${P(`عشان كده ${pill("🔒 ساعاتك اتجمّدت", "#E6F0FF", "#1E40AF")} على حالها يوم ${B(arDay(dates.from))}، ومش هتنتهي ولا ساعة منها لأن الغياب ده مش ذنبك.`)}
 <div style="background:#17181f;border-radius:16px;padding:18px;margin:8px 0 16px 0;text-align:center;">
  <div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:#D8F5E6;"><small style="color:#05603A;">الساعات الفاضلة</small><br><span style="font-size:26px;font-weight:900;color:#05603A;">⏱ ${c.hours}</span></div>
- ${rows.map(([k, v]) => { const [bg, fg] = CUR_COLOR[k] || ["#EEF0F4", "#374151"]; return `<div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:${bg};"><small style="color:${fg};">حقّك يرجعلك</small><br><span dir="ltr" style="font-size:26px;font-weight:900;color:${fg};">${money(v)}</span> <b style="color:${fg};">${he(k)}</b></div>`; }).join("")}
+ ${rows.map(([k, v]) => { const [bg, fg] = CUR_COLOR[k] || ["#EEF0F4", "#374151"]; return `<div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:${bg};"><small style="color:${fg};">حقّك يرجعلك</small><br><span dir="ltr" style="font-size:26px;font-weight:900;color:${fg};">${money(v)}</span> <b style="color:${fg};">${he(k)}</b>${egpLine(v, k)}</div>`; }).join("")}
  <div style="color:#9aa3b2;font-size:12px;margin-top:8px;">الساعات الفاضلة × سعر الساعة اللي دفعته · آخر حصة: ${c.lastSession ? arDay(c.lastSession) : "—"}</div>
 </div>
 ${P(`لو أحمد رجع، هتكمّل ساعاتك عادي وهيتزوّد عليها الأيام اللي غابها. ولو ما رجعش، أهله معاهم الكشف وهيرجّعولك فلوسك، لأن ده ${B("دين عليه")}.`)}
@@ -351,11 +386,11 @@ ${P(`— ${B("الوكيل بتاع أحمد طارق")}`)}
  <tr><td style="padding:16px 26px 22px 26px;border-top:1px solid #e4e5ee;font-size:12px;color:#6b7280;text-align:right;">وصلتك الرسالة دي عشان عندك ساعات مدفوعة مع أحمد طارق.</td></tr>
 </table></td></tr></table></body></html>`;
 }
-function clientMessage(c, dates) {
+function clientMessage(c, dates, fx) {
   const cfg = mailConfig(), r = refundTxt(c.refund);
   const subject = `${c.name}، ساعاتك الفاضلة مع أحمد طارق — Your remaining hours`;
   return {
-    from: cfg.from, to: [c.email], reply_to: cfg.replyTo, subject, html: clientHtml(c, dates),
+    from: cfg.from, to: [c.email], reply_to: cfg.replyTo, subject, html: clientHtml(c, dates, fx),
     text: renderText({ heading: `أهلًا ${c.name}`, body: `أنا الوكيل بتاع أحمد طارق. أحمد ما ظهرش من ${arDay(dates.from)} (${dates.days} يوم). ساعاتك اتجمّدت: ${c.hours} ساعة، وحقّك ${r}.` }),
   };
 }
@@ -420,7 +455,7 @@ export async function estateCron(sql) {
   if (days >= CLIENT_DAYS && stage.sent_at && !stage.clients_at && cfg.configured) {
     const st = await statement(sql, new Date(last));
     const dates = { from: last, to: new Date().toISOString(), days, warned: stage.warned_at };
-    const msgs = st.clients.filter((c) => c.email && EMAIL_RE.test(c.email)).map((c) => clientMessage(c, dates));
+    const msgs = st.clients.filter((c) => c.email && EMAIL_RE.test(c.email)).map((c) => clientMessage(c, dates, st.fx));
     const r = await sendBatch(msgs);
     out.clients = r.sent;
     stage.clients_at = new Date().toISOString();
@@ -451,7 +486,7 @@ export async function handleEstate(req, res, sql) {
 
   if (req.method === "GET") {
     const last = await getKey(sql, "owner_last_seen");
-    const trusted = await sql`SELECT id, name, email, phone, relation FROM trusted_people ORDER BY id`;
+    const trusted = await sql`SELECT id, name, email, phone, relation, gender FROM trusted_people ORDER BY id`;
     const missed = await sql`SELECT mm.meeting_id, mm.client_id, mm.starts_at, c.name AS client_name, m.topic, m.duration_min
       FROM missed_meetings mm JOIN clients c ON c.id = mm.client_id LEFT JOIN meetings m ON m.id = mm.meeting_id
       WHERE mm.who IS NULL ORDER BY mm.starts_at`;
@@ -463,7 +498,7 @@ export async function handleEstate(req, res, sql) {
   }
 
   if (req.query.part === "trusted") {
-    const row = { name: clean(b.name, 120), email: clean(b.email, 200), phone: clean(b.phone, 40), relation: clean(b.relation, 60) };
+    const row = { name: clean(b.name, 120), email: clean(b.email, 200), phone: clean(b.phone, 40), relation: clean(b.relation, 60), gender: b.gender === "f" ? "f" : b.gender === "m" ? "m" : null };
     if (req.method === "DELETE") {
       if (!id) return json(res, 400, { error: "id needed" });
       await sql`DELETE FROM trusted_people WHERE id = ${id}`;
@@ -473,11 +508,11 @@ export async function handleEstate(req, res, sql) {
     if (row.email && !EMAIL_RE.test(row.email)) return json(res, 400, { error: "الإيميل مش مظبوط" });
     if (!row.email && !row.phone) return json(res, 400, { error: "اكتب إيميل أو رقم" });
     if (req.method === "POST") {
-      const [p] = await sql`INSERT INTO trusted_people (name, email, phone, relation) VALUES (${row.name}, ${row.email}, ${row.phone}, ${row.relation}) RETURNING id, name, email, phone, relation`;
+      const [p] = await sql`INSERT INTO trusted_people (name, email, phone, relation, gender) VALUES (${row.name}, ${row.email}, ${row.phone}, ${row.relation}, ${row.gender}) RETURNING id, name, email, phone, relation, gender`;
       return json(res, 200, { person: p });
     }
     if (req.method === "PATCH" && id) {
-      const [p] = await sql`UPDATE trusted_people SET name = ${row.name}, email = ${row.email}, phone = ${row.phone}, relation = ${row.relation} WHERE id = ${id} RETURNING id, name, email, phone, relation`;
+      const [p] = await sql`UPDATE trusted_people SET name = ${row.name}, email = ${row.email}, phone = ${row.phone}, relation = ${row.relation}, gender = ${row.gender} WHERE id = ${id} RETURNING id, name, email, phone, relation, gender`;
       return p ? json(res, 200, { person: p }) : json(res, 404, { error: "not found" });
     }
   }
@@ -510,7 +545,7 @@ export async function handleEstate(req, res, sql) {
     m.subject = "🧪 تجربة — " + m.subject;
     const sample = st.clients.find((c) => c.email);
     const msgs = [m];
-    if (sample) { const c = clientMessage({ ...sample, email: to }, { ...dates, from: new Date(now - CLIENT_DAYS * DAY).toISOString(), days: CLIENT_DAYS }); c.subject = "🧪 تجربة (رسالة الطالب) — " + c.subject; msgs.push(c); }
+    if (sample) { const c = clientMessage({ ...sample, email: to }, { ...dates, from: new Date(now - CLIENT_DAYS * DAY).toISOString(), days: CLIENT_DAYS }, st.fx); c.subject = "🧪 تجربة (رسالة الطالب) — " + c.subject; msgs.push(c); }
     const r = await sendBatch(msgs);
     return json(res, r.sent ? 200 : 502, { ok: !!r.sent, to, error: r.error });
   }

@@ -160,7 +160,7 @@ async function quote(symbol) {
   return [Number(meta.regularMarketPrice), Number(meta.regularMarketTime)];
 }
 
-async function liveFx() {
+export async function liveFx() {
   if (_fx.data && Date.now() - _fx.at < 60_000) return _fx.data;
   const out = {};
   let newest = 0;

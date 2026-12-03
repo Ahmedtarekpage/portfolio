@@ -14,8 +14,8 @@
 .est .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}\
 .est button.b{background:#2c3242;color:#eef0f4;border:1px solid #3a4154;border-radius:999px;padding:5px 12px;font:inherit;font-size:14px;cursor:pointer}\
 .est button.b:hover{background:#384057}.est button.p{background:#3ecf8e;color:#0b1a12;border-color:#3ecf8e}.est button.r{color:#ff8a7d}\
-.est input{background:#0f1218;color:#eef0f4;border:1px solid #3a4154;border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;min-width:0}\
-.est .f{display:grid;grid-template-columns:1fr 1fr;gap:6px}.est .f input{width:100%}\
+.est input,.est select{background:#0f1218;color:#eef0f4;border:1px solid #3a4154;border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;min-width:0}\
+.est .f{display:grid;grid-template-columns:1fr 1fr;gap:6px}.est .f input,.est .f select{width:100%}\
 .est .bar{height:8px;background:#2c3242;border-radius:9px;overflow:hidden;margin:6px 0}.est .bar i{display:block;height:100%;background:linear-gradient(90deg,#3ecf8e,#ffb44d,#ff6b5b)}\
 .est ol{padding-right:20px;margin:4px 0}.est .tot{font-weight:700;color:#3ecf8e}\
 .est .msg{color:#ffb44d;min-height:1em;font-size:14px}\
@@ -24,7 +24,9 @@
   var state = null, root = null;
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function money(n) { return (Math.round(n * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
-  function refund(r) { var k = Object.keys(r || {}); return k.length ? k.map(function (c) { return money(r[c]) + " " + c; }).join(" + ") : "—"; }
+  var FX = null;
+  function egp(v, c) { return FX && c !== "EGP" && FX.rate[c] ? ' <small style="color:#ffd36b">≈ ' + money(v * FX.rate[c]) + ' ج.م</small>' : ""; }
+  function refund(r) { var k = Object.keys(r || {}); return k.length ? k.map(function (c) { return money(r[c]) + " " + c + egp(r[c], c); }).join(" + ") : "—"; }
   function day(iso) { try { return new Date(iso).toLocaleDateString("ar-EG", { weekday: "short", day: "numeric", month: "short" }); } catch (e) { return iso; } }
   function call(url, opt) {
     opt = opt || {};
@@ -39,7 +41,7 @@
   function say(t) { var m = root && root.querySelector(".msg"); if (m) m.textContent = t || ""; }
 
   function draw() {
-    var s = state, st = s.statement, pct = Math.min(100, Math.round((s.days / s.send_days) * 100));
+    var s = state, st = s.statement; FX = st.fx; var pct = Math.min(100, Math.round((s.days / s.send_days) * 100));
     var stage = s.stage && s.stage.sent_at ? "🔴 الكشف اتبعت" : s.stage && s.stage.warned_at ? "🟠 اتبعتلك تحذير" : "🟢 عادي";
     var h = '<div class="est" role="dialog" aria-modal="true" aria-label="الأمانة"><button class="x" data-est="close" aria-label="اقفل">✕</button>';
     h += '<h2>🕊 الأمانة</h2><small>لو غبت ' + s.warn_days + ' يوم: تحذير ليك · يوم ' + s.send_days + ': الكشف للأمناء · يوم ' + s.client_days + ': كل عميل رصيده</small>';
@@ -59,22 +61,22 @@
     s.trusted.forEach(function (p) {
       h += '<div class="card"><div class="f" data-person="' + p.id + '">' +
         '<input name="name" value="' + esc(p.name) + '" placeholder="الاسم"><input name="relation" value="' + esc(p.relation) + '" placeholder="صلة القرابة">' +
-        '<input name="email" type="email" dir="ltr" value="' + esc(p.email) + '" placeholder="email"><input name="phone" dir="ltr" value="' + esc(p.phone) + '" placeholder="+20…"></div>' +
+        '<input name="email" type="email" dir="ltr" value="' + esc(p.email) + '" placeholder="email"><input name="phone" dir="ltr" value="' + esc(p.phone) + '" placeholder="+20…">' + sex(p.gender) + '</div>' +
         '<div class="row" style="margin-top:6px"><button class="b" data-est="save" data-id="' + p.id + '">💾 احفظ</button><button class="b r" data-est="del" data-id="' + p.id + '">🗑 امسح</button></div></div>';
     });
-    h += '<div class="card"><div class="f" data-person="new"><input name="name" placeholder="الاسم"><input name="relation" placeholder="صلة القرابة (أخ، زوجة…)"><input name="email" type="email" dir="ltr" placeholder="email"><input name="phone" dir="ltr" placeholder="+20…"></div>' +
+    h += '<div class="card"><div class="f" data-person="new"><input name="name" placeholder="الاسم"><input name="relation" placeholder="صلة القرابة (أخ، زوجة…)"><input name="email" type="email" dir="ltr" placeholder="email"><input name="phone" dir="ltr" placeholder="+20…">' + sex("") + '</div>' +
       '<div class="row" style="margin-top:6px"><button class="b p" data-est="add">＋ ضيف شخص أمين</button></div></div>';
     if (!s.trusted.length) h += '<p class="msg">ضيف شخص واحد على الأقل، وإلا الكشف مش هيوصل لحد.</p>';
 
     h += '<h3>📋 الكشف لو اتبعت النهارده</h3>';
     h += '<div class="card"><b>١. التجهيز والدفن</b> · <b>٢. الديون</b> · <b>٣. الوصية ≤ ⅓</b> · <b>٤. الميراث</b></div>';
     h += '<div class="card"><b>ديون فلوسي (' + st.debts.length + ')</b><ol>' + (st.debts.map(function (d) {
-      return '<li>' + esc(d.name || d.kind) + (d.item ? " · " + esc(d.item) : "") + ' — <b dir="ltr">' + money(d.left) + " " + esc(d.cur) + '</b> <span class="mut">' + (esc([d.phone, d.email].filter(Boolean).join(" · ")) || "⚠️ مفيش تواصل — ضيفه في فلوسي") + '</span></li>';
+      return '<li>' + esc(d.name || d.kind) + (d.item ? " · " + esc(d.item) : "") + ' — <b dir="ltr">' + money(d.left) + " " + esc(d.cur) + '</b>' + egp(d.left, d.cur) + ' <span class="mut">' + (esc([d.phone, d.email].filter(Boolean).join(" · ")) || "⚠️ مفيش تواصل — ضيفه في فلوسي") + '</span></li>';
     }).join("") || '<li class="mut">مفيش</li>') + '</ol></div>';
     h += '<div class="card"><b>حق العملاء (' + st.clients.length + ')</b> <small>الساعات الفاضلة × سعر الساعة اللي دفعه</small><ol>' + (st.clients.map(function (c) {
       return '<li>' + esc(c.name) + ' — ' + c.hours + ' ساعة — <b dir="ltr">' + refund(c.refund) + '</b> <span class="mut">' + (esc([c.phone, c.email].filter(Boolean).join(" · ")) || "⚠️ مفيش تواصل") + '</span></li>';
     }).join("") || '<li class="mut">مفيش</li>') + '</ol></div>';
-    h += '<div class="card tot">الإجمالي: <span dir="ltr">' + refund(st.totals) + '</span></div>';
+    h += '<div class="card tot">الإجمالي: <span dir="ltr">' + refund(st.totals) + '</span>' + (st.allEgp != null ? '<div style="font-size:20px;color:#ffd36b">الإجمالي بكل العملات ≈ ' + money(st.allEgp) + ' جنيه مصري</div>' : "") + (st.fx ? '<small>💱 ' + (st.fx.live ? "سعر السوق" : "آخر سعر محفوظ") + ' دلوقتي: ' + Object.keys(st.totals).filter(function (c) { return c !== "EGP" && st.fx.rate[c]; }).map(function (c) { return "1 " + c + " = " + money(st.fx.rate[c]) + " ج.م"; }).join(" · ") + '</small>' : "") + '</div>';
     h += '<div class="row"><button class="b" data-est="preview">🧪 ابعتلي الكشف ده على إيميلي (تجربة)</button></div><p class="msg"></p></div>';
     root.innerHTML = h;
   }
@@ -88,7 +90,8 @@
     load().catch(function (e) { root.innerHTML = '<div class="est"><button class="x" data-est="close">✕</button><p>⚠️ ' + esc(e.message) + '</p></div>'; });
   }
   function close() { if (root) root.remove(); root = null; }
-  function person(box) { var o = {}; box.querySelectorAll("input").forEach(function (i) { o[i.name] = i.value; }); return o; }
+  function person(box) { var o = {}; box.querySelectorAll("input,select").forEach(function (i) { o[i.name] = i.value; }); return o; }
+  function sex(v) { return '<select name="gender" aria-label="ولد ولا بنت"><option value="">👤 ولد ولا بنت؟</option><option value="f"' + (v === "f" ? " selected" : "") + '>👩 بنت / ست (الرسالة تكلّمها)</option><option value="m"' + (v === "m" ? " selected" : "") + '>👨 ولد / راجل (الرسالة تكلّمه)</option></select>'; }
 
   function onClick(e) {
     if (e.target === root) return close();
