@@ -2680,6 +2680,7 @@ document.addEventListener('change', e => {
     v = window.PhoneCC.join(cc, num);
   } else v = t.value.trim().slice(0, 200);
   if (v) x[k] = v; else delete x[k];
+  if (x.kind === 'person') for (const y of sameLender(x)) { if (v) y[k] = v; else delete y[k]; }
   save(); sfx.select();
 });
 /* 📞 owner, 2026-12-03: anyone he borrowed money from (🤝 سلفة من حد) MUST have a number with its country code,
@@ -2687,10 +2688,22 @@ document.addEventListener('change', e => {
    a new one is asked as soon as it has a name and an amount. "بعدين" only puts it off until the next opening. */
 const needsPhone = d => d && d.kind === 'person' && d.name && !d.phone && (UI.R ? dLeft(UI.R, d) : +d.balance || 0) > 0.5;
 const PH = { asked: new Set(), open: false };
+// one person can have a row per currency (owner, 2026-12-03: "asked me twice for the same person — has to be the same data"):
+// they are the same person by name, so the number and email live on all of their rows
+const pKey = d => String(d?.name || '').trim().toLowerCase();
+const sameLender = d => debts().filter(x => x.kind === 'person' && pKey(x) && pKey(x) === pKey(d));
+function shareContact(d) { for (const x of sameLender(d)) { if (d.phone) x.phone = d.phone; else delete x.phone; if (d.email) x.email = d.email; else delete x.email; } }
+/** a row with no number takes it from another row of the same person */
+function fillFromSiblings() {
+  let changed = false;
+  for (const d of debts()) if (d.kind === 'person' && !d.phone) { const s = sameLender(d).find(x => x.phone); if (s) { d.phone = s.phone; if (!d.email && s.email) d.email = s.email; changed = true; } }
+  if (changed) save();
+}
 function askPhones(only) {
   if (PH.open || !window.PhoneCC) return;
   if (!$('#pin').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) { setTimeout(() => askPhones(only), 1500); return; }
-  const list = debts().filter(d => needsPhone(d) && (!only || !PH.asked.has(d.id)));
+  fillFromSiblings();
+  const seen = new Set(), list = debts().filter(d => needsPhone(d) && (!only || !PH.asked.has(d.id)) && !seen.has(pKey(d)) && seen.add(pKey(d)));
   if (!list.length) return;
   PH.open = true;
   let i = 0;
@@ -2698,12 +2711,13 @@ function askPhones(only) {
   const close = () => { box.remove(); PH.open = false; };
   const step = () => {
     if (i >= list.length) { close(); render(); toast?.(L('✅ كل الأرقام اتسجّلت', '✅ All numbers saved')); return; }
-    const d = list[i]; PH.asked.add(d.id);
+    const d = list[i]; for (const x of sameLender(d)) PH.asked.add(x.id);
+    const rows = sameLender(d), owed = rows.map(x => `<b dir="ltr">${fmt(dLeft(UI.R || ctx().R, x), 2)} ${CUR[cOf(x)].s}</b>`).join(' + ');
     const ph = window.PhoneCC.split('', D_CC[cOf(d)] || '+20');
     box.innerHTML = `<form class="glass ctl" autocomplete="off" style="text-align:right;direction:rtl">
       <small>📞 ${L(`خطوة ${i + 1} من ${list.length}`, `Step ${i + 1} of ${list.length}`)}</small>
       <b>${L(`رقم <span class="dmask">${esc(d.name)}</span> اللي خدت منه سلفة`, `The number of <span class="dmask">${esc(d.name)}</span>, who lent you money`)}</b>
-      <small>${L('عليك له', 'You owe')} <b dir="ltr">${fmt(dLeft(UI.R || ctx().R, d), 2)} ${CUR[cOf(d)].s}</b> · ${L('الرقم ده بيروح في كشف الأمانة عشان أهلك يقدروا يوصلوله ويسدّوه.', 'It goes in the estate statement so your family can reach and repay them.')}</small>
+      <small>${L('عليك له', 'You owe')} ${owed} · ${L('الرقم ده بيروح في كشف الأمانة عشان أهلك يقدروا يوصلوله ويسدّوه.', 'It goes in the estate statement so your family can reach and repay them.')}</small>
       <div style="display:flex;gap:6px;direction:ltr">${window.PhoneCC.select('data-ph-cc style="max-width:48%;font:inherit;padding:8px;border-radius:12px"', ph.cc)}<input data-ph-num inputmode="tel" required placeholder="10 1234 5678" style="flex:1;font:inherit;padding:8px;border-radius:12px;letter-spacing:normal;font-size:1.1rem"></div>
       <input data-ph-mail type="email" dir="ltr" placeholder="${L('الإيميل (لو تعرفه)', 'Email (if you know it)')}" style="font:inherit;padding:8px;border-radius:12px;letter-spacing:normal;font-size:1rem">
       <small data-ph-err style="color:#ff8a7d"></small>
@@ -2715,8 +2729,8 @@ function askPhones(only) {
       e.preventDefault();
       const v = window.PhoneCC.join(f.querySelector('[data-ph-cc]').value, num.value), m = f.querySelector('[data-ph-mail]').value.trim();
       if (v.replace(/\D/g, '').length < 7) { f.querySelector('[data-ph-err]').textContent = L('اكتب الرقم كامل', 'Type the full number'); sfx.err?.(); return; }
-      d.phone = v; if (m) d.email = m.slice(0, 200);
-      save(); sfx.select(); i++; step();
+      d.phone = v; if (m) d.email = m.slice(0, 200); else if (!d.email) delete d.email;
+      shareContact(d); save(); sfx.select(); i++; step();
     });
     f.querySelector('[data-ph-later]').addEventListener('click', () => { close(); render(); });
   };
