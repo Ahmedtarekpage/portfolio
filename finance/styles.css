@@ -1661,3 +1661,5 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .lg-when .nt { color: var(--mute); font-weight: 600; }
 .tl .ti img.dav { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
 .tl .ti .dav--e { width: 34px; height: 34px; display: grid; place-items: center; }
+.live-at { grid-column: 1 / -1; margin: 0 4px 4px; font-size: .8rem; color: var(--mute); }
+.live-at b { color: #34d399; }

@@ -517,6 +517,15 @@ export function sideAverage(s, R, ym, rate) {
   return s.tx.filter(x => x.type === 'income' && x.kind !== 'salary' && keep.has(periodOf(x.date, pd))).reduce((a, x) => a + x.amount * (x.rate || rate(curOf(x))), 0) / AVG_MIN;
 }
 
+/** (owner, 2026-12-04) نص متوسط الدخل الجانبي في آخر 3 دورات خلصت (أو اللي موجود منهم)، عشان التوقعات تبقى منطقية من غير ما تعتمد عليه كله */
+export const SIDE_SHARE = 0.5;
+export function sideHalf(s, R, ym, rate) {
+  const past = pastIncomeMonths(R, ym).slice(-3); if (!past.length) return { avg: 0, half: 0, n: 0 };
+  const keep = new Set(past), pd = paydayOf(s);
+  const avg = s.tx.filter(x => x.type === 'income' && x.kind !== 'salary' && keep.has(periodOf(x.date, pd))).reduce((a, x) => a + x.amount * (x.rate || rate(curOf(x))), 0) / past.length;
+  return { avg, half: avg * SIDE_SHARE, n: past.length };
+}
+
 /** عدد الشهور اللي الدخل فيها ورا بعض >= المطلوب (قاعدة "ثابت = 3 شهور"). */
 export function stableStreak(R, ym, need) {
   let n = 0;

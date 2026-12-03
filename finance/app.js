@@ -1,7 +1,7 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
 import { sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
-  expectedIncome, sideAverage, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
+  expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
 import { JOKES, GREET, RISK, VIDEO } from './content.js';
 import { sfx, VOLS, haptic } from './sfx.js';
@@ -1064,17 +1064,17 @@ const spareList = R => [
 function spareDates(c) {
   const { R } = c, pd = paydayOf(S), pi = payInfo(c), n0 = new Date(), out = new Map();
   const cycles = Math.max(1, Object.keys(R.months).length);
-  const sideAvg = sideAverage(S, R, c.ym, rate); // صفر لحد 4 دورات بيانات
+  const sideAvg = sideAverage(S, R, c.ym, rate), SH = sideHalf(S, R, c.ym, rate);
   let debt = R.debt, stab = R.stabilityAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next);
   const goals = [...new Set(spareList(R).map(t => t.amt))].filter(a => stab < a - 0.5).sort((a, b) => a - b);
   for (let i = 0; i < 480 && goals.length; i++) {
-    const I = salaryFor(P).amount * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)); // المرتب بس (الدخل الجانبي مش مضمون)
+    const I = (salaryFor(P).amount + SH.half) * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)); // المرتب + نص متوسط الجانبي
     const a = splitIncome({ net: I, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare });
     debt -= Math.min(a.growth, debt); stab += a.stability;
     while (goals.length && stab >= goals[0] - 0.5) out.set(goals.shift(), new Date(P));
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
   }
-  return { at: amt => out.get(amt) || null, sideAvg, salary: pi.none ? 0 : +S.salary || 0 };
+  return { at: amt => out.get(amt) || null, sideAvg, SH, salary: pi.none ? 0 : +S.salary || 0 };
 }
 function cardSpare(c) {
   const { R } = c, have = R.stabilityAED, pace = stabilityPace(c), parts = inside('stability', R), sd = spareDates(c);
@@ -1094,7 +1094,7 @@ function cardSpare(c) {
     <ul class="how">${parts.map(x => `<li><span><i class="dot" style="background:${x.c}"></i>${x.n} <small>${x.native}</small></span><b dir="ltr">${fmt(x.aed)} ${L('د', 'AED')} · ${fmt(have ? x.aed / have * 100 : 0, 1)}%</b></li>`).join('')}</ul>` : '';
   return card('c-spare', L('🛟 أهداف الأمان <small>(أوتوماتيك)</small>', '🛟 Safety targets <small>(automatic)</small>'), `
     <div class="kv"><span>${L('معاك في الأمان', 'You have in Safety')}</span><b dir="ltr">${fmt(have)}</b> <small>${L('درهم', 'AED')}</small> <button class="pill" data-why="stability">${L('ⓘ جاي منين', 'ⓘ Where from')}</button></div>
-    <p class="note">${L(`📅 التواريخ محسوبة على الشهور الجاية بنفس القواعد: ${sd.salary ? `المرتب بس <b dir="ltr">${fmt(sd.salary)}</b>` : 'من غير مرتب'} (الدخل الجانبي مش مضمون فمش محسوب، وأي دخل جانبي يقرّب التاريخ)، والدين بيتسد الأول. ${pace.hist ? `في سجلّك الأمان زاد حوالي <b dir="ltr">${fmt(pace.v)}</b> في الشهر.` : ''} بتتحدث مع كل معاملة.`, `📅 Dates are worked out over the coming months using the same rules: ${sd.salary ? `salary only <b dir="ltr">${fmt(sd.salary)}</b>` : 'no salary'} (side income isn't guaranteed so it's not counted; any side income brings the date closer), and the debt gets paid off first. ${pace.hist ? `In your history, Safety grew by about <b dir="ltr">${fmt(pace.v)}</b> a month.` : ''} Updates with every transaction.`)}</p>
+    <p class="note">${L(`📅 التواريخ محسوبة على الشهور الجاية بنفس القواعد: ${sd.salary ? `المرتب <b dir="ltr">${fmt(sd.salary)}</b>` : 'من غير مرتب'}${sd.SH.half > 0.5 ? ` + نص متوسط الدخل الجانبي <b dir="ltr">${fmt(sd.SH.half)}</b> (من ${fmt(sd.SH.avg)} في آخر ${plural(sd.SH.n, 'دورة', 'دورتين', 'دورات', 'دورة')})` : ' (لسه مفيش دخل جانبي في الدورات اللي فاتت)'}، والدين بيتسد الأول. ${pace.hist ? `في سجلّك الأمان زاد حوالي <b dir="ltr">${fmt(pace.v)}</b> في الشهر.` : ''} بتتحدث مع كل معاملة.`, `📅 Dates are worked out over the coming months using the same rules: ${sd.salary ? `salary <b dir="ltr">${fmt(sd.salary)}</b>` : 'no salary'}${sd.SH.half > 0.5 ? ` + half your average side income <b dir="ltr">${fmt(sd.SH.half)}</b> (of ${fmt(sd.SH.avg)} over the last ${EN_N(sd.SH.n, 'cycle')})` : ' (no side income in past cycles yet)'}, and the debt gets paid off first. ${pace.hist ? `In your history, Safety grew by about <b dir="ltr">${fmt(pace.v)}</b> a month.` : ''} Updates with every transaction.`)}</p>
     ${mix}
     <h3>${L('الأهداف', 'Targets')}</h3>
     <ul class="list">${rows}</ul>
@@ -1539,7 +1539,7 @@ function analyticsData(c) {
 
   // التوقع: شهر بشهر بنفس القواعد
   const pi = payInfo(c), lastSpare = R.lastSpare;
-  const sideAvg = sideAverage(S, R, c.ym, rate);
+  const sideAvg = sideAverage(S, R, c.ym, rate), SH = sideHalf(S, R, c.ym, rate);
   let debt = R.debt, stab = R.stabilityAED, inv = R.growthAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next), debtDone = debt <= 0.5, firstFull = false;
   const rew = Math.max(0, R.rewardAED), proj = [], events = [];
   const pending = spareList(R).map(t => ({ n: t.name, amt: t.amt })).filter(t => stab < t.amt - 0.5).sort((a, b) => a.amt - b.amt);
@@ -1560,7 +1560,8 @@ function analyticsData(c) {
   };
   for (let i = 0; i < 360; i++) {
     const sf = salaryFor(P), t = Math.max(P.getTime(), today0);
-    const a = splitIncome({ net: sf.amount * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)), // المرتب بس: الدخل الجانبي مش مضمون (زي كارت الفلوس الحرّة)
+    const a = splitIncome({ net: (sf.amount + SH.half) * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)), // + نص متوسط الجانبي
+      // المرتب بس: الدخل الجانبي مش مضمون (زي كارت الفلوس الحرّة)
       need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: lastSpare });
     let g = a.growth, st = a.stability;
     const pay = Math.min(g, debt); debt -= pay; inv += g - pay; stab += st;
@@ -1585,7 +1586,7 @@ function analyticsData(c) {
     ],
     allocNote: (mo.carry > 0.5 || mo.toSafety > 0.5) ? L(`مش محسوب هنا: ${mo.carry > 0.5 ? `${fmt(mo.carry)} اترحّلوا للأساسيات من الدورة اللي فاتت` : ''}${mo.carry > 0.5 && mo.toSafety > 0.5 ? '، و' : ''}${mo.toSafety > 0.5 ? `${fmt(mo.toSafety)} زيادة اتنقلت من الأساسيات للأمان` : ''}. دول مش من دخل الدورة دي.`, `Not counted here: ${mo.carry > 0.5 ? `${fmt(mo.carry)} carried into Essentials from last cycle` : ''}${mo.carry > 0.5 && mo.toSafety > 0.5 ? ', and ' : ''}${mo.toSafety > 0.5 ? `${fmt(mo.toSafety)} surplus moved from Essentials to Safety` : ''}. They're not from this cycle's income.`) : '',
     net: { actual, proj },
-    assume: L(`التوقع ماشي على: ${pi.none ? 'من غير مرتب' : `مرتب ${fmt(S.salary)} Đ`} بس (الدخل الجانبي مش مضمون فمش محسوب${sideAvg ? `، ومتوسطه ${fmt(sideAvg)} Đ في الدورة` : ''}؛ أي دخل جانبي يقرّب التواريخ)، وصدقة ${c.sadPaused ? `واقفة وقت الدين، وبترجع ${fmt(c.sadFull * 100, 2)}% بعد ما يخلص` : `${fmt(c.sadFull * 100, 2)}%`}، وأساسيات ${fmt(R.E)} Đ، وإن الفلوس الحرّة بتتصرف كلها. أي معاملة جديدة بتغيّره.`, `The forecast assumes: ${pi.none ? 'no salary' : `a salary of ${fmt(S.salary)} Đ`} only (side income isn't guaranteed so it's not counted${sideAvg ? `; it averages ${fmt(sideAvg)} Đ per cycle` : ''}, and any side income brings the dates closer), sadaqa ${c.sadPaused ? `paused during the debt and back to ${fmt(c.sadFull * 100, 2)}% once it's paid off` : `of ${fmt(c.sadFull * 100, 2)}%`}, essentials of ${fmt(R.E)} Đ, and that Fun free money gets fully spent. Any new transaction changes it.`),
+    assume: L(`التوقع ماشي على: ${pi.none ? 'من غير مرتب' : `مرتب ${fmt(S.salary)} Đ`} ${SH.half > 0.5 ? ` + <b>نص</b> متوسط الدخل الجانبي (${fmt(SH.half)} Đ من ${fmt(SH.avg)} Đ في آخر ${plural(SH.n, 'دورة', 'دورتين', 'دورات', 'دورة')}) عشان التوقع يبقى منطقي` : ' بس (لسه مفيش دخل جانبي في الدورات اللي فاتت)'}، وصدقة ${c.sadPaused ? `واقفة وقت الدين، وبترجع ${fmt(c.sadFull * 100, 2)}% بعد ما يخلص` : `${fmt(c.sadFull * 100, 2)}%`}، وأساسيات ${fmt(R.E)} Đ، وإن الفلوس الحرّة بتتصرف كلها. أي معاملة جديدة بتغيّره.`, `The forecast assumes: ${pi.none ? 'no salary' : `a salary of ${fmt(S.salary)} Đ`} ${SH.half > 0.5 ? ` + <b>half</b> your average side income (${fmt(SH.half)} Đ of ${fmt(SH.avg)} Đ over the last ${EN_N(SH.n, 'cycle')}) to keep it realistic` : ' only (no side income in past cycles yet)'}, sadaqa ${c.sadPaused ? `paused during the debt and back to ${fmt(c.sadFull * 100, 2)}% once it's paid off` : `of ${fmt(c.sadFull * 100, 2)}%`}, essentials of ${fmt(R.E)} Đ, and that Fun free money gets fully spent. Any new transaction changes it.`),
   };
 }
 const AH = {
@@ -1593,7 +1594,13 @@ const AH = {
   short: d => d.toLocaleDateString(LOC(), { month: 'short', year: '2-digit' }),
   day: d => d.toLocaleDateString(LOC(), { day: 'numeric', month: 'short', year: 'numeric' }),
 };
-function renderStats(c) { $('#stats').innerHTML = renderAnalytics(analyticsData(c), AH); }
+// ⚡ (owner, 2026-12-04: "analytics has to be realtime") بتترسم تاني مع أي معاملة أو حفظ من جهاز تاني (كل 8 ثواني وإنت عليها) أو سعر جديد (كل دقيقة)
+function renderStats(c) {
+  const sy = scrollY;
+  $('#stats').innerHTML = `<p class="live-at">🟢 ${L('لايف', 'Live')} · ${L('اتحدّثت', 'updated')} <b dir="ltr">${new Date().toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</b> · ${L('بتتحدث لوحدها مع كل معاملة وكل سعر جديد', 'updates by itself with every transaction and every new rate')}</p>` + renderAnalytics(analyticsData(c), AH);
+  if (Math.abs(scrollY - sy) > 2) scrollTo(0, sy);
+}
+setInterval(() => { if ((UI.page === 'stats' || UI.page === 'log') && !document.hidden) syncFile(); }, 8000);
 
 /* ───────────── صفحة السجل: كل المعاملات بأسعارها، بفلتر الوقت والنوع والعملة (logpage.js) ───────────── */
 UI.logF = LOG_F();
@@ -4931,6 +4938,7 @@ async function loadRates() {
     if (g.price > 0) { S.goldUsd = g.price; UI.goldLive = !S.manual.XAU; ok = true; if (!S.manual.XAU) S.rates.XAU = g.price * S.rates.USD / OZ; }
   } catch { UI.goldLive = false; }
   if (ok) { S.ratesAt = Date.now(); saveLocal(); }
+  if (ok && (UI.page === 'stats' || UI.page === 'log') && !document.hidden) try { const c = ctx(); UI.page === 'stats' ? renderStats(c) : renderLogs(c); } catch {} // ⚡ التحليلات لايف: بتتحدث مع السعر
   // 📈 أسعار السوق كبلاطات واضحة: الرقم، الوحدة، ووقت آخر تحديث ولايف ولا لأ (طلب صاحب الحساب، 2026-11-25)
   const at = S.ratesAt ? new Date(S.ratesAt).toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit' }) : '';
   const mf = (n, d) => (+n || 0).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }); // أسعار السوق مش سر: بتبان حتى والأرقام مقفولة
