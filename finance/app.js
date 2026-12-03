@@ -1583,7 +1583,7 @@ const LH = () => ({
   cycleStart: () => { const pd = paydayOf(S); return `${periodOf(today(), pd)}-${String(pd).padStart(2, '0')}`; },
   itemName: id => S.essentials.find(e => e.id === id)?.name || '',
   debtName: id => debts().find(d => d.id === id)?.name || dName(),
-  dayLabel: d => AH.day(new Date(d + 'T00:00:00')),
+  dayLabel: d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
 });
 // ✏️ تعديل/مسح معاملة من السجل. المسح بالرقم السري زي أي مسح معاملة، والتعديل محتاج الأرقام مفتوحة
 async function editTx(id) {

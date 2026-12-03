@@ -1653,3 +1653,9 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 @media (prefers-reduced-motion: reduce) { .cal-d { transition: none; } }
 .lg-time { white-space: nowrap; }
 .lg-time small { display: inline !important; color: var(--mute); }
+/* ⚡ (2026-12-04) الكروت الكبيرة من غير blur ورا منها: الـ blur كان بيتحسب تاني مع كل سكرول لكل كارت. لون أتقل شوية بدل منه */
+#cards > .card.glass, #logs .card.glass, #stats .card.glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(30, 36, 58, .82); }
+#cards > .card { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+.lg-when { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding: 4px 10px; border-radius: 10px; background: rgba(245, 197, 66, .12); border: 1px solid rgba(245, 197, 66, .28); color: #f5d98a; font-size: .8rem; font-weight: 700; width: fit-content; }
+.lg-when .tz { background: rgba(255,255,255,.08); border-radius: 8px; padding: 1px 7px; color: #e8ecf6; }
+.lg-when .nt { color: var(--mute); font-weight: 600; }

@@ -37,10 +37,21 @@ export function txOrder(tx) {
 
 /* 🕒 الساعة بتوقيت المكان اللي إنت فيه دلوقتي (الجهاز)، ولو اتسجلت في بلد تاني بيقول كانت كام هناك */
 const ZONES = { 'Asia/Dubai': ['🇦🇪', 'الإمارات', 'UAE'], 'Africa/Cairo': ['🇪🇬', 'مصر', 'Egypt'], 'Asia/Riyadh': ['🇸🇦', 'السعودية', 'KSA'], 'Asia/Kuwait': ['🇰🇼', 'الكويت', 'Kuwait'], 'Asia/Qatar': ['🇶🇦', 'قطر', 'Qatar'], 'Europe/London': ['🇬🇧', 'لندن', 'London'], 'Europe/Istanbul': ['🇹🇷', 'تركيا', 'Turkey'] };
-export const hereTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
+let TZ0 = '', TZT = 0;
+export const hereTz = () => { if (Date.now() - TZT > 6e4) { TZT = Date.now(); try { TZ0 = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { TZ0 = 'UTC'; } } return TZ0; };
 const zoneName = (tz, L) => { const z = ZONES[tz]; return z ? `${z[0]} ${L(z[1], z[2])}` : `🌍 ${String(tz).split('/').pop().replace(/_/g, ' ')}`; };
 const clock = (d, tz, L) => { try { return d.toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit', timeZone: tz }); } catch { return ''; } };
 const dayIn = (d, tz) => { try { return d.toLocaleDateString('en-CA', { timeZone: tz }); } catch { return ''; } };
+
+/** شريط الوقت تحت كل معاملة في السجل: 📅 اليوم بالاسم · 🕒 الساعة والدقيقة · المنطقة الزمنية */
+export function txWhen(t, L) {
+  const here = hereTz(), d = t.at ? new Date(t.at) : null, ok = d && !isNaN(d) && dayIn(d, t.tz || here) === t.date;
+  const day = new Date(t.date + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'short' });
+  if (!ok) return `<span class="lg-when">📅 ${day} <span class="nt">· 🕒 ${L('الساعة ما اتسجلتش (معاملة قديمة)', 'time not saved (older entry)')}</span></span>`;
+  const from = t.tz || here, away = from !== here && clock(d, from, L) !== clock(d, here, L);
+  const dayHere = d.toLocaleDateString(L('ar-EG', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'short', timeZone: here });
+  return `<span class="lg-when">📅 ${dayHere} · 🕒 <b dir="ltr">${clock(d, here, L)}</b> <span class="tz">${zoneName(here, L)}</span>${away ? `<span class="nt">(${L('اتسجلت', 'logged')} <b dir="ltr">${clock(d, from, L)}</b> ${zoneName(from, L)})</span>` : ''}</span>`;
+}
 /** " · 🕒 3:45 م 🇪🇬 مصر" — فاضي للمعاملات القديمة اللي ملهاش ساعة أو اللي تاريخها اتعدّل */
 export function txTime(t, L) {
   if (!t.at) return '';
@@ -114,7 +125,7 @@ export function renderLog(tx, R, f, h) {
     if (k !== 'transfer' && t.bucket && B[t.bucket]) sub.unshift(`${B[t.bucket].i} ${B[t.bucket].n}`);
     if (k !== 'transfer' && c !== 'AED') sub.push(`${L('السعر', 'Rate')} <span dir="ltr">${px(c, t.rate || h.rate(c))}</span> · ≈ <b dir="ltr">${fmt(v, 2)} Đ</b>`);
     return `<li class="row tx lg-${k}"><button type="button" class="lg-hit" data-ltx="${t.id}" aria-label="${L('عدّل أو امسح', 'Edit or delete')}"></button><span class="badge">${ICON[k]}</span>
-      <div class="grow"><b>${title}</b><small>${sub.join(' · ')}${txTime(t, L)}</small>${extra}</div>
+      <div class="grow"><b>${title}</b>${sub.length ? `<small>${sub.join(' · ')}</small>` : ''}${txWhen(t, L)}${extra}</div>
       <span class="amt">${amt}</span><span class="lg-ed" aria-hidden="true">✏️</span></li>`;
   };
   let day = '', rows = '';

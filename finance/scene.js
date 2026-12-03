@@ -160,7 +160,11 @@ export function initScene(canvas, host, onLabel) {
 
   const clock = new THREE.Clock(), v = new THREE.Vector3();
   camera.position.set(0, 0.1, camera.position.z);
+  // ⚡ (2026-12-04) المشهد ما بيترسمش وهو برّه الشاشة أو الصفحة مستخبية — كان بيرسم 60 مرة في الثانية على طول
+  let onScreen = true;
+  new IntersectionObserver(es => { onScreen = es.some(e => e.isIntersecting); }).observe(host);
   function frame() {
+    if (document.hidden || !onScreen || !host.offsetParent) { requestAnimationFrame(frame); return; }
     const t = still ? 0 : clock.getElapsedTime();
     coin.userData.kick = (coin.userData.kick || 0) * 0.94;
     coin.rotation.y = t * 1.1 + coin.userData.kick * 6;
