@@ -737,15 +737,25 @@ const eta = n => {
     'in ' + [y && EN_N(y, 'year'), m && EN_N(m, 'month')].filter(Boolean).join(' and '));
 };
 // 📱 على الموبايل الكروت مقفولة (العنوان بس)، ودوسة على العنوان تفتحها، والتطبيق بيفتكر اللي فتحته (سنيك 2026-11-21). الكمبيوتر مش بيتأثر (CSS جوّه max-width: 560px)
-const OPEN = (() => { try { return new Set(JSON.parse(localStorage.getItem('floosy.open') || '["c-cta"]')); } catch { return new Set(['c-cta']); } })();
+// 2026-12-03: كل كارت بيتقفل ويتفتح على أي شاشة، و"افتح الكل / اقفل الكل"، والحالة بتتحفظ (floosy.closed = المقفول)
+const CLOSED = (() => { try { return new Set(JSON.parse(localStorage.getItem('floosy.closed') || '[]')); } catch { return new Set(); } })();
+const OPEN = { has: id => !CLOSED.has(id), add: id => CLOSED.delete(id), delete: id => CLOSED.add(id) };
+const saveFold = () => { try { localStorage.setItem('floosy.closed', JSON.stringify([...CLOSED])); } catch {} };
 const card = (id, title, body, cls = '') => `<article class="card glass ${cls} ${OPEN.has(id) ? '' : 'fold'}" id="${id}"><h2 data-fold="${id}">${title}<i class="fold-chev" aria-hidden="true">⌄</i></h2>${body}</article>`;
+const foldBar = () => `<div class="fold-all"><button type="button" class="pill" data-foldall="1">📂 ${L('افتح الكل', 'Open all')}</button><button type="button" class="pill" data-foldall="0">📁 ${L('اقفل الكل', 'Close all')}</button></div>`;
 document.addEventListener('click', e => {
-  const h = e.target.closest('[data-fold]'); if (!h || !matchMedia('(max-width: 560px)').matches || e.target.closest('button,a,input,select,[contenteditable="true"]')) return;
+  const b = e.target.closest('[data-foldall]'); if (!b) return;
+  const open = b.dataset.foldall === '1';
+  document.querySelectorAll('.card > h2[data-fold]').forEach(h => { const id = h.dataset.fold, el = document.getElementById(id); if (!el) return; el.classList.toggle('fold', !open); open ? CLOSED.delete(id) : CLOSED.add(id); });
+  saveFold(); sfx.tap?.(); haptic();
+});
+document.addEventListener('click', e => {
+  const h = e.target.closest('[data-fold]'); if (!h || e.target.closest('button,a,input,select,[contenteditable="true"]')) return;
   const id = h.dataset.fold, el = document.getElementById(id); if (!el) return;
   // فتح/قفل ناعم: الارتفاع بيتحرك من القديم للجديد في ربع ثانية (ومن غير حركة لو "تقليل الحركة" شغال)
   const h0 = el.offsetHeight, open = el.classList.contains('fold');
   if (open) { el.classList.remove('fold'); OPEN.add(id); } else OPEN.delete(id);
-  try { localStorage.setItem('floosy.open', JSON.stringify([...OPEN])); } catch {}
+  saveFold();
   sfx.tap?.(); haptic();
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (open) {
@@ -877,6 +887,8 @@ function cardEssentials(c) {
   const ymE = periodOf(today(), paydayOf(S)), sitE = sitOn(S, today());
   const essCurs = [...new Set(S.essentials.map(e => cOf(e)))], essF = essCurs.includes(UI.essF) ? UI.essF : '';
   const MODE_T = e => e.where ? (e.whereMode === 'both' ? `👫 ${L('حسب إنت ومراتك فين', 'by you + wife')}` : `📍 ${L('حسب إنت فين', 'by where you are')}`) : `📌 ${L('ثابت', 'fixed')}`;
+  let DPx = null; try { DPx = dailyPlan(c); } catch {}
+  const dRow = id => DPx?.rows?.find(r => r.id === id);
   const rows = S.essentials.filter(e => !essF || cOf(e) === essF).map(e => {
     const cu = cOf(e), k = 1 / rate(cu); // الصرف والميزانية بعملة البند نفسه
     const sp = (V.items[e.id] || 0) * k, bud = V.share(e) * k, month = itemFor(S, e, ymE), nowAmt = amtAt(e, sitE);
@@ -886,7 +898,8 @@ function cardEssentials(c) {
         <span class="grow"><b class="en">${esc(e.name)}</b>
           <span class="etags"><span class="etag">${CUR[cu].f} ${PLACE_N[cu] || CUR[cu].n}</span><span class="etag">${MODE_T(e)}</span>${e.paidUntil ? (e.paidUntil >= today() ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${new Date(e.paidUntil + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'short' })}</span>` : '') : e.paidTo && e.paidTo >= ymE ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${monthName(new Date(+e.paidTo.slice(0, 4), +e.paidTo.slice(5, 7) - 1, 1))}</span>` : ''}</span>
           ${bar(sp / (bud || 1), sp > bud + 0.5 ? '#f87171' : B.essentials.c)}
-          <small>${L(`اتصرف ${fmt(sp)} من ${fmt(bud, V.mode === 'day' ? 2 : 0)}`, `Spent ${fmt(sp)} of ${fmt(bud, V.mode === 'day' ? 2 : 0)}`)}${sp > bud + 0.5 ? ` · <b style="color:#f87171">${L(`زيادة ${fmt(sp - bud)}`, `${fmt(sp - bud)} over`)}</b>` : ''}</small></span>
+          <small>${L(`اتصرف ${fmt(sp)} من ${fmt(bud, V.mode === 'day' ? 2 : 0)}`, `Spent ${fmt(sp)} of ${fmt(bud, V.mode === 'day' ? 2 : 0)}`)}${bud > 0.005 ? ` · <b class="epct" dir="ltr">${fmt(sp / bud * 100)}%</b>` : ''}${sp > bud + 0.5 ? ` · <b style="color:#f87171">${L(`زيادة ${fmt(sp - bud)}`, `${fmt(sp - bud)} over`)}</b>` : bud > 0.005 ? ` · <b class="eleft">${L('فاضل', 'Left')} <span dir="ltr">${fmt(bud - sp, V.mode === 'day' ? 2 : 0)}</span></b>` : ''}</small>
+          ${(() => { const d = e.daily && dRow(e.id); return d && d.remain > 0.005 ? `<small class="eday">📆 ${L(`تقدر تصرف <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> في اليوم · لـ ${plural(DPx.daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')} فاضلين`, `You can spend <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> a day · for ${EN_N(DPx.daysLeft, 'day')} left`)}</small>` : ''; })()}</span>
         <span class="eamt"><b dir="ltr">${fmt(month)}</b><small><span dir="ltr">${CUR[cu].s}</span> · ${L('الشهر ده', 'this month')}</small>${e.where && !(e.paidTo && e.paidTo >= ymE) && Math.abs(nowAmt - month) > 0.5 ? `<small>${L('دلوقتي', 'now')} ${fmt(nowAmt)}/${L('شهر', 'mo')}</small>` : ''}</span>
         <span class="echev" aria-hidden="true">${L('‹', '›')}</span>
       </button><button type="button" class="pill dly ${e.daily ? 'on' : ''}" data-daily="${e.id}" title="${L('ينفع يتقسم على الأيام (لو ما صرفتش يوم، الباقي يزيد على الأيام الجاية)', 'Can be spread over the days (skip a day and the rest grows for the coming days)')}">📆 ${L('يومي', 'Daily')}</button>${del(`essentials:${e.id}`)}</li>`;
@@ -1811,11 +1824,11 @@ function render() {
   const focusP = document.activeElement?.dataset?.p;
   const cv = cardView();
   let hv = c, restHtml = ''; // hv = حسابات الدولة اللي بتتعرض (أو الكل) للهيرو
-  if (cv === 'ALL') cardsEl.innerHTML = cardCTA(c) + cardPay(c) + cardMonth(c) + cardEssentials(c) + cardLife(c) + cardSpare(c) + cardFun(c) + cardGoals(c) + cardSadaqa(c) + cardInvest(c) + cardWallets(c) + cardXfers() + cardRules() + cardTx(c);
+  if (cv === 'ALL') cardsEl.innerHTML = foldBar() + cardCTA(c) + cardPay(c) + cardMonth(c) + cardEssentials(c) + cardLife(c) + cardSpare(c) + cardFun(c) + cardGoals(c) + cardSadaqa(c) + cardInvest(c) + cardWallets(c) + cardXfers() + cardRules() + cardTx(c);
   else {
     // عرض دولة: الكروت من نسخة الدولة دي بعملتها، والمحافظ (كل العملات والأسعار) من البيانات كلها
     const real = S; let html;
-    try { S = viewState(cv); const v = ctx(); hv = v; restHtml = heroRest(v); html = countryBanner(cv) + cardCTA(v) + cardPay(v) + cardMonth(v) + cardEssentials(v) + cardLife(v) + cardSpare(v) + cardFun(v) + cardGoals(v) + cardSadaqa(v) + cardInvest(v) + '<!--W-->' + cardRules() + cardTx(v); }
+    try { S = viewState(cv); const v = ctx(); hv = v; restHtml = heroRest(v); html = foldBar() + countryBanner(cv) + cardCTA(v) + cardPay(v) + cardMonth(v) + cardEssentials(v) + cardLife(v) + cardSpare(v) + cardFun(v) + cardGoals(v) + cardSadaqa(v) + cardInvest(v) + '<!--W-->' + cardRules() + cardTx(v); }
     finally { S = real; UI.R = c.R; }
     const [a, b] = html.split('<!--W-->'), t = document.createElement('template');
     t.innerHTML = a + b; relabel(t.content, cv);
