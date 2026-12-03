@@ -3,7 +3,7 @@
 // الملف ده بيرسم بس؛ الحالة (S) والحسابات (R) بتيجي من app.js في h.
 
 /** الفلتر الافتراضي */
-export const LOG_F = () => ({ t: 'cycle', type: 'all', cur: 'ALL', q: '', from: '', to: '' });
+export const LOG_F = () => ({ t: 'all', type: 'all', cur: 'ALL', q: '', from: '', to: '' });
 
 const TYPES = ['income', 'expense', 'transfer', 'debt', 'invest'];
 const typeOf = t => t.type === 'essout' || t.type === 'essadj' ? 'split' : t.type === 'debtpay' || t.type === 'debtadj' ? 'debt' : t.type === 'divest' ? 'invest' : t.type === 'income' || t.type === 'transfer' || t.type === 'invest' ? t.type : 'expense';
@@ -26,7 +26,29 @@ export function filterTx(tx, f, h) {
     && (f.type === 'all' || typeOf(t) === f.type)
     && (f.cur === 'ALL' || h.cOf(t) === f.cur || t.to === f.cur)
     && (!q || [t.note, t.desc, t.cat, t.sub, t.item && h.itemName(t.item)].some(x => String(x || '').toLowerCase().includes(q))))
-    .sort((x, y) => y.date.localeCompare(x.date) || (y.id > x.id ? 1 : -1));
+    .sort(txOrder(tx));
+}
+
+/** ترتيب الأحدث الأول: بالتاريخ، وبعدين بالساعة (at)، وبعدين باللي اتسجل الأخير */
+export function txOrder(tx) {
+  const ix = new Map(tx.map((t, i) => [t.id, i]));
+  return (x, y) => y.date.localeCompare(x.date) || String(y.at || '').localeCompare(String(x.at || '')) || ix.get(y.id) - ix.get(x.id);
+}
+
+/* 🕒 الساعة بتوقيت المكان اللي إنت فيه دلوقتي (الجهاز)، ولو اتسجلت في بلد تاني بيقول كانت كام هناك */
+const ZONES = { 'Asia/Dubai': ['🇦🇪', 'الإمارات', 'UAE'], 'Africa/Cairo': ['🇪🇬', 'مصر', 'Egypt'], 'Asia/Riyadh': ['🇸🇦', 'السعودية', 'KSA'], 'Asia/Kuwait': ['🇰🇼', 'الكويت', 'Kuwait'], 'Asia/Qatar': ['🇶🇦', 'قطر', 'Qatar'], 'Europe/London': ['🇬🇧', 'لندن', 'London'], 'Europe/Istanbul': ['🇹🇷', 'تركيا', 'Turkey'] };
+export const hereTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
+const zoneName = (tz, L) => { const z = ZONES[tz]; return z ? `${z[0]} ${L(z[1], z[2])}` : `🌍 ${String(tz).split('/').pop().replace(/_/g, ' ')}`; };
+const clock = (d, tz, L) => { try { return d.toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit', timeZone: tz }); } catch { return ''; } };
+const dayIn = (d, tz) => { try { return d.toLocaleDateString('en-CA', { timeZone: tz }); } catch { return ''; } };
+/** " · 🕒 3:45 م 🇪🇬 مصر" — فاضي للمعاملات القديمة اللي ملهاش ساعة أو اللي تاريخها اتعدّل */
+export function txTime(t, L) {
+  if (!t.at) return '';
+  const d = new Date(t.at); if (isNaN(d)) return '';
+  const from = t.tz || hereTz(), here = hereTz();
+  if (dayIn(d, from) !== t.date) return '';
+  const away = from !== here && clock(d, from, L) !== clock(d, here, L);
+  return ` · <span class="lg-time" dir="auto">🕒 <b dir="ltr">${clock(d, here, L)}</b> ${zoneName(here, L)}${away ? ` <small>(${L('اتسجلت', 'logged')} <b dir="ltr">${clock(d, from, L)}</b> ${zoneName(from, L)})</small>` : ''}</span>`;
 }
 
 export function renderLog(tx, R, f, h) {
@@ -92,7 +114,7 @@ export function renderLog(tx, R, f, h) {
     if (k !== 'transfer' && t.bucket && B[t.bucket]) sub.unshift(`${B[t.bucket].i} ${B[t.bucket].n}`);
     if (k !== 'transfer' && c !== 'AED') sub.push(`${L('السعر', 'Rate')} <span dir="ltr">${px(c, t.rate || h.rate(c))}</span> · ≈ <b dir="ltr">${fmt(v, 2)} Đ</b>`);
     return `<li class="row tx lg-${k}"><button type="button" class="lg-hit" data-ltx="${t.id}" aria-label="${L('عدّل أو امسح', 'Edit or delete')}"></button><span class="badge">${ICON[k]}</span>
-      <div class="grow"><b>${title}</b>${sub.length ? `<small>${sub.join(' · ')}</small>` : ''}${extra}</div>
+      <div class="grow"><b>${title}</b><small>${sub.join(' · ')}${txTime(t, L)}</small>${extra}</div>
       <span class="amt">${amt}</span><span class="lg-ed" aria-hidden="true">✏️</span></li>`;
   };
   let day = '', rows = '';
@@ -105,6 +127,7 @@ export function renderLog(tx, R, f, h) {
   const curs = [...new Set(tx.flatMap(t => [h.cOf(t), t.to]).filter(Boolean))];
   return `<article class="card glass wide lg">
     <h2>📒 ${L('السجل', 'Log')}</h2>
+    <p class="note">🕒 ${L('الساعات بتوقيت', 'Times in')} ${zoneName(hereTz(), L)} — ${L('بتتغيّر لوحدها لما تسافر', 'they switch by themselves when you travel')}</p>
     <div class="chips-c lg-add"><button type="button" class="pill" data-ladd="spend">➕ 💸 ${L('مصروف', 'Expense')}</button><button type="button" class="pill" data-ladd="side">➕ 🤑 ${L('دخل', 'Income')}</button><button type="button" class="pill" data-ladd="salary">➕ 💰 ${L('مرتب', 'Salary')}</button><button type="button" class="pill" data-ladd="transfer">➕ 🔁 ${L('تحويل', 'Transfer')}</button></div>
     <p class="note">✏️ ${L('دوس على أي معاملة عشان تعدّلها أو تمسحها.', 'Tap any transaction to edit or delete it.')}</p>
     <div class="lg-filters">

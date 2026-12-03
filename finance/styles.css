@@ -1649,3 +1649,5 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .cal-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .82rem; padding-top: 4px; border-top: 1px dashed rgba(255,255,255,.12); }
 .cal-clr { font: inherit; font-size: .76rem; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.2); background: transparent; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .cal-d { transition: none; } }
+.lg-time { white-space: nowrap; }
+.lg-time small { display: inline !important; color: var(--mute); }

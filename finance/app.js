@@ -9,7 +9,7 @@ import { renderAnalytics } from './analytics.js';
 import { evaluate, plan, factsFor, run as runGoals } from './goals.js';
 import { essWizard } from './ess-wizard.js';
 import { xferWizard } from './xfer-wizard.js';
-import { renderLog, logCSV, LOG_F } from './logpage.js';
+import { renderLog, logCSV, LOG_F, txOrder, txTime, hereTz } from './logpage.js';
 
 // 🎛 the owner's switches (S.use, behind the PIN). With the AI off nothing in this file reaches Claude:
 // every AI call goes through this fetch, which answers "off" itself instead of sending the request.
@@ -166,7 +166,7 @@ function pushFile() {
 /** خُد أحدث نسخة من الملف بدل اللي في النافذة دي */
 function adopt(j, rev, lost) {
   if (!j || !Array.isArray(j.tx)) return;
-  S = { ...seed(), ...j }; FILE.rev = rev || '';
+  S = { ...seed(), ...j }; FILE.rev = rev || ''; seenTx();
   keep();
   render(); setSaveInfo(true);
   toast(lost ? L('⚠️ البيانات اتغيّرت من نافذة تانية، فحمّلت الأحدث. كرّر آخر تعديل عملته هنا.', '⚠️ The data changed in another window, so I loaded the latest. Redo the last change you made here.') : L('🔄 حمّلت أحدث بيانات من الملف', '🔄 Loaded the latest data from the file'));
@@ -183,8 +183,16 @@ async function syncFile() {
 }
 // أسعار العملات بتتحفظ في المتصفح بس، عشان تحديثها كل دقيقة ما يكتبش فوق الملف
 const saveLocal = () => { keep(); };
+// 🕒 كل معاملة جديدة بتاخد ساعتها والمنطقة الزمنية اللي اتسجلت فيها (2026-12-03). القديمة من غير ساعة.
+let TXSEEN = null;
+const seenTx = () => { TXSEEN = new Set(S.tx.map(t => t.id)); };
+const stampTx = () => {
+  if (!TXSEEN) return seenTx();
+  const at = new Date().toISOString(), tz = hereTz();
+  for (const t of S.tx) if (!TXSEEN.has(t.id)) { TXSEEN.add(t.id); if (!t.at && t.date === today()) { t.at = at; t.tz = tz; } }
+};
 const save = () => {
-  keep();
+  stampTx(); keep();
   clearTimeout(FILE.t); FILE.t = setTimeout(pushFile, 250);
 };
 const rate = c => S.rates[c] ?? 1;
@@ -1253,29 +1261,29 @@ function cardRules() {
 
 function cardTx(c) {
   const { R } = c;
-  const rows = S.tx.slice().reverse().slice(0, 30).map(tx => {
+  const rows = S.tx.slice().sort(txOrder(S.tx)).slice(0, 30).map(tx => {
     const r = R.rows[tx.id] || {}, inc = tx.type === 'income';
     if (tx.type === 'transfer') return `<li class="row tx"><span class="badge">🔁</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('تحويل', 'Transfer'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} · ${CUR[cOf(tx)].f} → ${CUR[tx.to]?.f ?? tx.to}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('تحويل', 'Transfer'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} · ${CUR[cOf(tx)].f} → ${CUR[tx.to]?.f ?? tx.to}${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s} → ${fmt(tx.toAmount, 2)} ${CUR[tx.to]?.s ?? ''}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'debtadj') return `<li class="row tx ${tx.dir === -1 ? '' : 'out'}"><span class="badge">💳</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || ({ interest: L('📈 ربا', '📈 Riba (interest)'), fee: L('⚠️ غرامة', '⚠️ Fee'), correction: L('✏️ تصحيح', '✏️ Correction') }[tx.why] || L('✏️ تعديل', '✏️ Adjustment')))}<small>${tx.date} · ${esc(debts().find(d => d.id === tx.debt)?.name || L('الدين', 'Debt'))} · ${tx.dir === -1 ? L('قلّل الدين', 'lowered the debt') : L('زوّد الدين', 'raised the debt')}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || ({ interest: L('📈 ربا', '📈 Riba (interest)'), fee: L('⚠️ غرامة', '⚠️ Fee'), correction: L('✏️ تصحيح', '✏️ Correction') }[tx.why] || L('✏️ تعديل', '✏️ Adjustment')))}<small>${tx.date} · ${esc(debts().find(d => d.id === tx.debt)?.name || L('الدين', 'Debt'))} · ${tx.dir === -1 ? L('قلّل الدين', 'lowered the debt') : L('زوّد الدين', 'raised the debt')}${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${tx.dir === -1 ? '−' : '+'}${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'essout') return `<li class="row tx"><span class="badge">🔀</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('🔀 وزّعت زيادة الأساسيات', '🔀 Split the Essentials extra'))}<small>${tx.date} · 🍞 ${B.essentials.n} → 💳 📈 🛟 🎉</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('🔀 وزّعت زيادة الأساسيات', '🔀 Split the Essentials extra'))}<small>${tx.date} · 🍞 ${B.essentials.n} → 💳 📈 🛟 🎉${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'debtpay') return `<li class="row tx out"><span class="badge">💳</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('سداد دين', 'Debt payment'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} → 💳</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('سداد دين', 'Debt payment'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} → 💳${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">−${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'invest' || tx.type === 'divest') return `<li class="row tx"><span class="badge">💼</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('استثمار', 'Investment'))}<small>${tx.date} · ${tx.type === 'invest' ? L('📈 من النمو لأصل (استثمار مش مصروف)', '📈 Growth → asset (investing, not spending)') : L('💵 من أصل للنمو', '💵 Asset → Growth')}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('استثمار', 'Investment'))}<small>${tx.date} · ${tx.type === 'invest' ? L('📈 من النمو لأصل (استثمار مش مصروف)', '📈 Growth → asset (investing, not spending)') : L('💵 من أصل للنمو', '💵 Asset → Growth')}${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${tx.type === 'invest' ? '→' : '←'} ${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     const k = 1 / (r.r || 1);
     const sub = inc && r.d
       ? [[r.sadaqa, '🤲'], [r.d.essentials, '🍞'], [r.debtPay, '💳'], [r.invest, '📈'], [r.d.stability, '🛟'], [r.d.reward, '🎉']].filter(([v]) => v > 0.5).map(([v, i]) => `${i} ${fmt(v * k)}`).join(' · ')
       : `${BX[tx.bucket]?.i ?? ''} ${BX[tx.bucket]?.n ?? ''}`;
     return `<li class="row tx ${inc ? 'in' : 'out'}"><span class="badge">${inc ? '⬇️' : '⬆️'}</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || (inc ? L('دخل', 'Income') : L('مصروف', 'Expense')))}<small>${tx.date} · ${sub}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || (inc ? L('دخل', 'Income') : L('مصروف', 'Expense')))}<small>${tx.date} · ${sub}${txTime(tx, L)}</small></div>
       <span class="amt">${inc ? '+' : '−'}${ed(`tx:${tx.id}:amount`, tx.amount, { n: true, d: 2 })} <small>${tx.cur}</small></span>${del(`tx:${tx.id}`)}</li>`;
   }).join('');
   return card('c-tx', L('🧾 المعاملات', '🧾 Transactions'), `
@@ -1793,6 +1801,7 @@ document.addEventListener('click', e => {
 { const fab = document.createElement('button'); fab.type = 'button'; fab.className = 'fab-add'; fab.dataset.quick = 'spend'; fab.textContent = '＋'; fab.setAttribute('aria-label', 'سجّل مصروف'); document.body.append(fab); }
 
 function render() {
+  if (!TXSEEN) seenTx();
   { const t = document.querySelector('.pulse-tt'); if (t) t.textContent = L('قرشي', 'My money'); const u = document.querySelector('.pulse-st'); if (u) u.textContent = L('الأسعار لايف', 'Live prices'); }
   try { let ch = false; (S.debts || []).forEach(d => { const en = d.kind === 'person' && EN_NAME[String(d.name || '').trim()]; if (en) { d.name = en; ch = true; } }); if (ch) setTimeout(save, 0); } catch {}
   try { setTimeout(renderDebtBar, 0); } catch {}
