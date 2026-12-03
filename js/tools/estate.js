@@ -62,7 +62,7 @@
       h += '<div class="card"><div class="f" data-person="' + p.id + '">' +
         '<input name="name" value="' + esc(p.name) + '" placeholder="الاسم"><input name="relation" value="' + esc(p.relation) + '" placeholder="صلة القرابة">' +
         '<input name="email" type="email" dir="ltr" value="' + esc(p.email) + '" placeholder="email">' + phoneBox(p.phone) + '' + sex(p.gender) + '</div>' +
-        '<div class="row" style="margin-top:6px"><button class="b" data-est="save" data-id="' + p.id + '">💾 احفظ</button><button class="b r" data-est="del" data-id="' + p.id + '">🗑 امسح</button></div></div>';
+        '<div class="row" style="margin-top:6px"><button class="b" data-est="save" data-id="' + p.id + '">💾 احفظ</button><button class="b r" data-est="del" data-id="' + p.id + '">🗑 امسح</button><button class="b" data-est="preview" data-id="' + p.id + '">🧪 ابعتلي رسالته/رسالتها على إيميلي</button></div></div>';
     });
     h += '<div class="card"><div class="f" data-person="new"><input name="name" placeholder="الاسم"><input name="relation" placeholder="صلة القرابة (أخ، زوجة…)"><input name="email" type="email" dir="ltr" placeholder="email">' + phoneBox("") + '' + sex("") + '</div>' +
       '<div class="row" style="margin-top:6px"><button class="b p" data-est="add">＋ ضيف شخص أمين</button></div></div>';
@@ -121,7 +121,7 @@
       if (!confirm("تمسح الشخص ده؟")) { b.disabled = false; return; }
       p = call(API + "&part=trusted&id=" + id, { method: "DELETE" }).then(load).then(function () { say("🗑 اتمسح"); });
     } else if (act === "preview") {
-      p = call(API + "&part=preview", { method: "POST", body: {} }).then(function (r) { say("📨 اتبعت على " + r.to); });
+      p = call(API + "&part=preview", { method: "POST", body: { person_id: id ? +id : 0 } }).then(function (r) { say("📨 اتبعت على " + r.to + " — شوف الإيميل (وملف الـExcel معاه)"); });
     }
     if (p) p.catch(function (err) { say("⚠️ " + err.message); }).then(function () { b.disabled = false; });
   }

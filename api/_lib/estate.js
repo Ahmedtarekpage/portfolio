@@ -538,11 +538,12 @@ export async function handleEstate(req, res, sql) {
     const [n] = await sql`SELECT value FROM app_settings WHERE key = 'notify_email'`;
     const to = (n && n.value) || mailConfig().replyTo;
     // as if it were day 37: the first trusted person's greeting, real dates from now
-    const [p0] = await sql`SELECT * FROM trusted_people ORDER BY id LIMIT 1`;
+    const pid = Number(b.person_id) || 0;
+    const [p0] = pid ? await sql`SELECT * FROM trusted_people WHERE id = ${pid}` : await sql`SELECT * FROM trusted_people ORDER BY id LIMIT 1`;
     const now = Date.now(), dates = { from: new Date(now - SEND_DAYS * DAY).toISOString(), to: new Date(now).toISOString(), days: SEND_DAYS, warned: new Date(now - (SEND_DAYS - WARN_DAYS) * DAY).toISOString() };
     const st = await statement(sql, new Date());
     const m = trustedMessage({ ...(p0 || { name: "" }), email: to }, st, dates);
-    m.subject = "🧪 تجربة — " + m.subject;
+    m.subject = "🧪 تجربة" + (p0 ? ` (اللي هيوصل لـ${p0.name})` : "") + " — " + m.subject;
     const sample = st.clients.find((c) => c.email);
     const msgs = [m];
     if (sample) { const c = clientMessage({ ...sample, email: to }, { ...dates, from: new Date(now - CLIENT_DAYS * DAY).toISOString(), days: CLIENT_DAYS }, st.fx); c.subject = "🧪 تجربة (رسالة الطالب) — " + c.subject; msgs.push(c); }
