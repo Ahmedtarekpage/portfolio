@@ -149,6 +149,8 @@ function setSaveInfo(ok) {
 }
 function pushFile() {
   if (!FILE.ok) return setSaveInfo(false);
+  // 🕊 the estate statement (api/_lib/estate.js) can't replay the ledger, so each save carries what is left on every debt
+  try { const R = replay(S, rate); S.estateDebts = debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); } catch {}
   fetch(API.data, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': FILE.rev }, body: JSON.stringify(S) })
     .then(async r => {
       if (r.status === 401 && HOSTED) return expired();
@@ -911,6 +913,8 @@ function cardDebts(R) {
         ${person && d.name ? `<button class="pill" data-dhide="${d.id}" title="${L('اخفي / اظهر الاسم', 'Hide / show the name')}">${d.hide !== false ? '🙈' : '👁'}</button>` : ''}
         <button class="pill" data-dcur="${d.id}" title="${L('عملة الدين: دوس تغيّرها', "The debt's currency: tap to change it")}">${CUR[cu].f} ${CUR[cu].s}</button>
         ${cu !== 'AED' ? `<small class="dfx" dir="ltr">1 ${CUR[cu].s} = ${fmt(rate(cu), 3)} Đ</small>` : ''}
+        <button class="pill" data-dcontact="${d.id}" title="${L('رقم وإيميل اللي ليه الدين — بيروحوا في كشف الأمانة', "Who it is owed to: phone and email, for the estate statement")}">📇${d.phone || d.email ? '✓' : ''}</button>
+        ${UI.dcontact === d.id ? `<span class="dplan"><label>📞 <input dir="ltr" data-dphone="${d.id}" value="${esc(d.phone || '')}" placeholder="+971…"></label><label>✉️ <input type="email" dir="ltr" data-demail="${d.id}" value="${esc(d.email || '')}" placeholder="support@…"></label></span>` : ''}
         ${person ? `<button class="pill" data-dmore="${d.id}" title="${L('نفس الشخص بعملة تانية', 'The same person in another currency')}">＋ ${L('عملة تانية', 'Another currency')}</button>` : ''}
         <small>${done ? L('✅ خلص', '✅ Paid off') : `${fresh ? L('المبلغ', 'Amount') : L('الباقي', 'Left')} ${ed(`debts:${d.id}:left`, r.left, { n: true })} ${CUR[cu].n}`}${r.paid + (+d.plan?.pre || 0) > 0.5 ? ` · ${L('اتسدّد', 'paid')} ${fmt(r.paid + (+d.plan?.pre || 0))}` : ''}${d.kind === 'tabby' ? ` · ${L('من غير ربا', 'no riba')}${d.total ? ` · ${L('الإجمالي', 'total')} ${fmt(d.total)}` : ''}` : ''}</small>
         ${done || fresh ? '' : `<div class="dextra">
@@ -2659,6 +2663,14 @@ async function restoreView() {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-restoreview]')) { e.stopPropagation(); restoreView(); } });
 
+// 📇 رقم وإيميل اللي ليه الدين (كشف الأمانة، 2026-12-03)
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-dcontact]'); if (!b) return; UI.dcontact = UI.dcontact === b.dataset.dcontact ? null : b.dataset.dcontact; render(); });
+document.addEventListener('change', e => {
+  const t = e.target, k = t.matches?.('[data-dphone]') ? 'phone' : t.matches?.('[data-demail]') ? 'email' : null; if (!k) return;
+  const x = debts().find(y => y.id === (t.dataset.dphone || t.dataset.demail)); if (!x) return;
+  const v = t.value.trim().slice(0, 200); if (v) x[k] = v; else delete x[k];
+  save(); sfx.select();
+});
 // ميعاد سداد الدين (تاريخ واحد)
 document.addEventListener('change', e => {
   if (!e.target.matches?.('[data-ddue]')) return;

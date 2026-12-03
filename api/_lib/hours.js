@@ -119,6 +119,8 @@ export function computeClient(packages, sessions, now = new Date()) {
 
   return {
     timeline,
+    // what is left in each package as of `now` (the estate statement prices each one at what was paid for it)
+    packages: snapshot.remaining.map((p) => ({ id: p.id, remaining: p.remaining, expires: iso(p.expires) })),
     totals: {
       purchased: pkgs.reduce((s, p) => s + p.hours, 0),
       used: asOfToday.used,

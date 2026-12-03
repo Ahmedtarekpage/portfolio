@@ -39,6 +39,7 @@
         <button id="imp" class="pill" type="button" aria-label="استيراد البيانات" title="استيراد البيانات">📥</button>
         <button id="exp" class="pill" type="button" aria-label="تصدير البيانات" title="تصدير البيانات">📤</button>
         <input id="impFile" type="file" accept="application/json,.json" hidden>
+        <button class="pill" type="button" data-estate-open aria-label="الأمانة" title="🕊 الأمانة: الأمناء وكشف الديون">🕊<b data-estate-count hidden></b></button>
         <button id="ctl" class="pill" type="button" aria-label="التحكم" title="التحكم">🎛</button>
         <button id="mute" class="pill" type="button" aria-label="الصوت" title="الصوت">🔊</button>
       </div>
@@ -100,5 +101,6 @@
 <div id="toast" class="toast" role="status"></div>
 <!-- security snapshots on repeated wrong PINs (site only) -->
 <script type="module" src="app.js"></script>
+<script src="/js/tools/estate.js?v=1" defer></script>
 </body>
 </html>

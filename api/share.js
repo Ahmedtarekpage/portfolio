@@ -14,6 +14,7 @@ import { computeClient } from "./_lib/hours.js";
 import { serveSessionFile, serveMeetingFile, handleUpload } from "./_lib/files.js";
 import { clientPortal, portalSummary, ziinaWebhook, portalCron, clientAuth, clientSignedIn } from "./_lib/portal.js";
 import { ogImage, sharePage } from "./_lib/og.js";
+import { estateCron, alive } from "./_lib/estate.js";
 import { runReminders, remindersOn, shape, getSettings, adminZone, todayIn, calendarFeed } from "./_lib/meetings.js";
 
 
@@ -31,10 +32,15 @@ export default withErrors(async (req, res) => {
 
   // the client portal's daily clean-up: 30-day-old files go, Ziina payments nobody came back for are checked
   if (req.query.cron === "portal" && (req.method === "GET" || req.method === "POST")) {
-    const r = await portalCron(await db());
+    const sql = await db();
+    const r = await portalCron(sql);
+    // 🕊 the estate switch rides on this daily run (see _lib/estate.js)
+    const estate = await estateCron(sql).catch((e) => { console.error("estate cron", e.message); return { error: true }; });
     res.setHeader("Cache-Control", "no-store");
-    return json(res, 200, { ok: true, ...r });
+    return json(res, 200, { ok: true, ...r, estate });
   }
+  // 🕊 "I'm here" — from the 30-day warning email or the trusted person's statement
+  if (req.query.alive !== undefined && req.method === "GET") return alive(req, res, await db());
   // Ziina tells us a payment changed; the status is read back from Ziina before anything is added
   if (req.query.ziina === "webhook" && req.method === "POST") return ziinaWebhook(req, res, await db());
 

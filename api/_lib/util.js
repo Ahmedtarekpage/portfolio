@@ -117,6 +117,13 @@ export function json(res, status, data) {
 export function withErrors(handler) {
   return async (req, res) => {
     try {
+      // 🕊 the estate switch: any signed-in request means the owner is here (see estate.js)
+      if (isAuthed(req)) {
+        try {
+          const [{ db }, { touch }] = await Promise.all([import("./db.js"), import("./estate.js")]);
+          await touch(await db());
+        } catch (e) { console.error("estate touch", e && e.message); }
+      }
       await handler(req, res);
     } catch (err) {
       // The real reason goes to the Vercel logs, where only the owner can read
