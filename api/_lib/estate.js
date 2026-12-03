@@ -20,9 +20,11 @@ import { json, sign, verifyToken } from "./util.js";
 import { mailConfig, renderEmail, renderText, sendBatch } from "./mail.js";
 import { computeClient } from "./hours.js";
 import { push } from "./push.js";
+import { xlsx } from "./xlsx.js";
 
 export const WARN_DAYS = 30;
-export const SEND_DAYS = 37;
+export const SEND_DAYS = 37;   // the trusted people's statement
+export const CLIENT_DAYS = 50; // each client's own balance (owner, 2026-12-03: the family gets ~2 weeks first)
 const DAY = 864e5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SITE = () => process.env.SITE_URL || "https://ahmedtarek.tech";
@@ -173,7 +175,7 @@ function statementBody(st, p, dates, aliveUrl) {
   ].join("\n"));
   L.push(`**١) ديونه اللي في «فلوسي» (${st.debts.length}):**`);
   L.push(st.debts.length ? st.debts.map((d, i) => `- ${i + 1}. **${d.name || KIND_AR[d.kind]}**${d.item ? ` (${d.item})` : ""} — ${KIND_AR[d.kind] || "دين"} — **${ltr(money(d.left) + " " + d.cur)}** — ${contact(d)}`).join("\n") : "- مفيش ديون متسجّلة ✅ الحمد لله");
-  L.push(`**٢) حق الطلبة (${st.clients.length}):** دول ناس دفعوا ساعات مقدّم وأحمد ما لحقش يدّيهالهم، فده دين عليه بالظبط زي أي دين. الحسبة: الساعات اللي فاضلة × سعر الساعة اللي كل واحد دفعه. أنا بعتّ لكل واحد فيهم رصيده.`);
+  L.push(`**٢) حق الطلبة (${st.clients.length}):** دول ناس دفعوا ساعات مقدّم وأحمد ما لحقش يدّيهالهم، فده دين عليه بالظبط زي أي دين. الحسبة: الساعات اللي فاضلة × سعر الساعة اللي كل واحد دفعه. يوم ${CLIENT_DAYS} هبعت لكل واحد فيهم رصيده.`);
   L.push(st.clients.length ? st.clients.map((c, i) => `- ${i + 1}. **${c.name}** — فاضله ${c.hours} ساعة — يرجعله **${refundTxt(c.refund)}** — آخر حصة ${c.lastSession ? arDay(c.lastSession) : "—"} — ${contact(c)}`).join("\n") : "- مفيش طلبة ليهم ساعات ✅");
   L.push(`**المجموع اللي محتاج يتسدّ:** ${refundTxt(st.totals)}`);
   L.push(`**إزاي تسدّوا:**\n- الكارت والقرض: كلّموا البنك ومعاكم شهادة الوفاة واطلبوا المبلغ النهائي. أصل الفلوس لازم يتدفع، والفايدة اسألوا فيها دار الإفتاء.\n- تابي / تمارا: من غير ربا، فده دين حلال ولازم يتدفع. كلّموا خدمة العملاء ومعاكم شهادة الوفاة.\n- الطلبة: حوّلوا لكل واحد المبلغ اللي قدام اسمه، على الرقم أو الإيميل اللي جنبه.`);
@@ -195,35 +197,164 @@ function msg(to, fields, arabic) {
 }
 const aliveUrl = () => `${SITE()}/api/share?alive=${encodeURIComponent(sign({ t: "alive", exp: Date.now() + 60 * DAY }))}`;
 
+/* ───────────── the designed letter (colours, labels, totals per currency) + its Excel ───────────── */
+const KIND_COLOR = { card: ["#FDE2E1", "#B42318", "💳"], tabby: ["#EDE4FF", "#5B21B6", "🟣"], loan: ["#DCEBFF", "#1D4ED8", "🏦"], person: ["#FFEBD2", "#B45309", "🤝"], other: ["#E8E8EE", "#374151", "🧾"] };
+const CUR_COLOR = { AED: ["#E7F6EE", "#05603A"], EGP: ["#FFF4C2", "#8A5A00"], USD: ["#E6F0FF", "#1E40AF"], EUR: ["#F1E8FF", "#6B21A8"], SAR: ["#E3F7F5", "#0F766E"] };
+const he = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pill = (txt, bg, fg) => `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${bg};color:${fg};font-size:13px;font-weight:700;white-space:nowrap;">${txt}</span>`;
+const curPill = (c) => { const [bg, fg] = CUR_COLOR[c] || ["#EEF0F4", "#374151"]; return pill(he(c), bg, fg); };
+const amount = (v, c) => `<span dir="ltr" style="font-size:17px;font-weight:800;color:#17181f;white-space:nowrap;">${money(v)}</span> ${curPill(c)}`;
+const sumBy = (rows) => { const t = {}; for (const [c, v] of rows) t[c] = (t[c] || 0) + v; return t; };
+const subtotal = (t) => Object.entries(t).map(([c, v]) => amount(v, c)).join(" &nbsp; ") || "—";
+const contactHtml = (x) => [x.phone && `📞 <span dir="ltr">${he(x.phone)}</span>`, x.email && `✉️ <a dir="ltr" href="mailto:${he(x.email)}" style="color:#5e50b5;">${he(x.email)}</a>`].filter(Boolean).join("<br>") || `<span style="color:#B42318;">⚠️ مفيش بيانات تواصل</span>`;
+const P = (t) => `<p style="margin:0 0 16px 0;font-size:16px;line-height:1.8;color:#3f4152;">${t}</p>`;
+const B = (t) => `<b style="color:#17181f;">${t}</b>`;
+const TH = (t) => `<th style="padding:10px 8px;background:#1F2937;color:#fff;font-size:13px;font-weight:700;text-align:right;">${t}</th>`;
+const TD = (t, x = "") => `<td style="padding:10px 8px;border-bottom:1px solid #eceef4;font-size:14px;color:#3f4152;vertical-align:middle;${x}">${t}</td>`;
+
+function trustedHtml(st, p, dates, alive) {
+  const debtT = sumBy(st.debts.map((d) => [d.cur, d.left]));
+  const stuT = sumBy(st.clients.flatMap((c) => Object.entries(c.refund)));
+  const curs = Object.entries(st.totals);
+  const steps = [["#6B7280", "١", "تجهيزه ودفنه", "بالمعروف من غير إسراف"], ["#B42318", "٢", "الديون", "قبل أي حاجة — الجدولين تحت"], ["#1D4ED8", "٣", "الوصية", "لحد التلت بس، ولغير وارث"], ["#05603A", "٤", "الميراث", "اللي يفضل للورثة"]];
+  const debtRows = st.debts.map((d, i) => { const [bg, fg, ic] = KIND_COLOR[d.kind] || KIND_COLOR.other; return `<tr>${TD(`<b style="color:#9aa3b2;">${i + 1}</b>`, "text-align:center;")}${TD(`${B(he(d.name || KIND_AR[d.kind]))}${d.item ? `<br><small style="color:#6b7280;">${he(d.item)}</small>` : ""}`)}${TD(pill(`${ic} ${KIND_AR[d.kind] || "دين"}`, bg, fg))}${TD(amount(d.left, d.cur))}${TD(contactHtml(d), "font-size:13px;")}</tr>`; }).join("");
+  const stuRows = st.clients.map((c, i) => `<tr>${TD(`<b style="color:#9aa3b2;">${i + 1}</b>`, "text-align:center;")}${TD(`${B(he(c.name))}<br><small style="color:#6b7280;">آخر حصة: ${c.lastSession ? arDay(c.lastSession) : "—"}</small>`)}${TD(pill(`⏱ ${c.hours} ساعة`, "#D8F5E6", "#05603A"))}${TD(Object.entries(c.refund).map(([k, v]) => amount(v, k)).join("<br>") || "—")}${TD(contactHtml(c), "font-size:13px;")}</tr>`).join("");
+  const table = (head, rows, empty, sub) => rows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #eceef4;border-radius:12px;overflow:hidden;margin:0 0 6px 0;"><tr>${head.map(TH).join("")}</tr>${rows}<tr><td colspan="3" style="padding:10px 8px;background:#E7F6EE;font-weight:800;color:#05603A;font-size:14px;">المجموع</td><td colspan="2" style="padding:10px 8px;background:#E7F6EE;">${sub}</td></tr></table>` : P(empty);
+  const h2 = (t, color) => `<h2 style="margin:26px 0 10px 0;font-size:19px;color:${color};">${t}</h2>`;
+
+  const body = `
+${P(`السلام عليكم ${he(greet(p))}،`)}
+${P(`أنا ${B("الوكيل بتاع أحمد طارق")} — العقل التاني بتاعه. أحمد عملني بإيده عشان لو في يوم غاب ومارجعش، أكون أنا اللي أبلّغ وأشيل الأمانة لحد ما توصل لأصحابها.`)}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px 0;"><tr>
+ <td style="padding:12px;background:#F4F4F9;border-radius:12px;text-align:center;"><small style="color:#6b7280;">آخر ظهور</small><br>${B(arDay(dates.from))}</td><td width="8"></td>
+ <td style="padding:12px;background:#F4F4F9;border-radius:12px;text-align:center;"><small style="color:#6b7280;">النهارده</small><br>${B(arDay(dates.to))}</td><td width="8"></td>
+ <td style="padding:12px;background:#FDE2E1;border-radius:12px;text-align:center;"><small style="color:#B42318;">غايب بقاله</small><br><b style="font-size:20px;color:#B42318;">${dates.days} يوم</b></td>
+</tr></table>
+${P(`${dates.warned ? `يوم ${B(arDay(dates.warned))} بعتّله تحذير على إيميله وموبايله إنه يدوس "أنا موجود"، و${B("ما ردّش")}. ` : ""}أحمد كان قايلّي إن ده لو حصل يبقى غالبًا ${B("ربنا افتكره")}. إنا لله وإنا إليه راجعون 🤍`)}
+${P(`${he(relationLine(p)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")} وكان دايمًا بيقول: «نفس المؤمن معلّقة بدَيْنه حتى يُقضى عنه»، فهو عايز ديونه تتسدّ ${B("بسرعة")} وقبل أي حاجة.`)}
+
+<div style="background:#17181f;border-radius:16px;padding:18px;margin:8px 0 6px 0;text-align:center;">
+ <div style="color:#c9cbe0;font-size:14px;margin-bottom:10px;">💰 المجموع اللي محتاج يتسدّ — كل عملة لوحدها</div>
+ ${curs.map(([c, v]) => { const [bg, fg] = CUR_COLOR[c] || ["#EEF0F4", "#374151"]; return `<div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:${bg};"><span dir="ltr" style="font-size:24px;font-weight:900;color:${fg};">${money(v)}</span> <b style="color:${fg};">${he(c)}</b></div>`; }).join("") || `<b style="color:#fff;">مفيش ✅</b>`}
+ <div style="color:#9aa3b2;font-size:12px;margin-top:8px;">📎 الكشف كله في ملف Excel متبعت مع الرسالة</div>
+</div>
+
+${h2("📿 الترتيب الشرعي — فلوسه تروح فين الأول", "#17181f")}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${steps.map(([c, n, t, d]) => `<td style="padding:4px;vertical-align:top;width:25%;"><div style="border-top:5px solid ${c};background:#F7F7FB;border-radius:10px;padding:10px;"><b style="color:${c};font-size:18px;">${n}</b> ${B(t)}<br><small style="color:#6b7280;">${d}</small></div></td>`).join("")}</tr></table>
+
+${h2(`💳 ديونه اللي في «فلوسي» (${st.debts.length})`, "#B42318")}
+${table(["#", "لمين", "النوع", "المبلغ", "التواصل"], debtRows, "مفيش ديون متسجّلة ✅ الحمد لله", subtotal(debtT))}
+
+${h2(`🎓 حق الطلبة (${st.clients.length})`, "#05603A")}
+${P(`دول ناس دفعوا ساعات مقدّم وأحمد ما لحقش يدّيهالهم، فده ${B("دين عليه")} زي أي دين. الحسبة: ${pill("الساعات الفاضلة × سعر الساعة اللي دفعه", "#D8F5E6", "#05603A")}. يوم ${CLIENT_DAYS} هبعت لكل واحد رصيده بنفسي.`)}
+${table(["#", "الطالب", "الساعات", "يرجعله", "التواصل"], stuRows, "مفيش طلبة ليهم ساعات ✅", subtotal(stuT))}
+
+${h2("🧭 إزاي تسدّوا", "#1D4ED8")}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+ <tr><td style="padding:8px 0;">${pill("💳 كارت / 🏦 قرض", "#FDE2E1", "#B42318")}</td><td style="padding:8px;font-size:14px;color:#3f4152;">كلّموا البنك ومعاكم شهادة الوفاة واطلبوا المبلغ النهائي. الأصل لازم يتدفع، والفايدة اسألوا فيها دار الإفتاء.</td></tr>
+ <tr><td style="padding:8px 0;">${pill("🟣 تابي / تمارا", "#EDE4FF", "#5B21B6")}</td><td style="padding:8px;font-size:14px;color:#3f4152;">من غير ربا، فده دين حلال ولازم يتدفع. كلّموا خدمة العملاء ومعاكم شهادة الوفاة.</td></tr>
+ <tr><td style="padding:8px 0;">${pill("🤝 سلفة", "#FFEBD2", "#B45309")}</td><td style="padding:8px;font-size:14px;color:#3f4152;">كلّموا الشخص على رقمه وسدّوا المبلغ اللي قدامه.</td></tr>
+ <tr><td style="padding:8px 0;">${pill("🎓 الطلبة", "#D8F5E6", "#05603A")}</td><td style="padding:8px;font-size:14px;color:#3f4152;">حوّلوا لكل واحد المبلغ اللي قدام اسمه، على الرقم أو الإيميل اللي جنبه.</td></tr>
+</table>
+
+<div style="height:14px"></div>
+${P(`سامحوه لو كان قصّر في حاجة، وادعوله بالرحمة 🤲`)}
+${P(`— ${B("الوكيل بتاع أحمد طارق")} (عقله التاني)`)}
+<div style="background:#EFEDFB;border-radius:12px;padding:14px;margin:6px 0 4px 0;font-size:14px;color:#3f4152;">ولو طلع أحمد بخير والحمد لله (موبايله ضاع أو سافر مثلًا)، دوس الزرار ده وكل حاجة هترجع زي ما كانت:<br><br>
+<a href="${he(alive)}" style="display:inline-block;padding:12px 26px;border-radius:999px;background:#7263c9;color:#fff;font-weight:700;text-decoration:none;">✋ أحمد موجود</a></div>`;
+
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>أمانة أحمد طارق</title></head>
+<body style="margin:0;padding:0;background:#f4f4f9;">
+<div style="display:none;max-height:0;overflow:hidden;">أحمد ما ظهرش من ${he(arDay(dates.from))} — المجموع ${he(curs.map(([c, v]) => money(v) + " " + c).join(" + "))}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f9;padding:24px 10px;"><tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;background:#fff;border:1px solid #e4e5ee;border-radius:18px;overflow:hidden;font-family:Tahoma,Arial,sans-serif;" dir="rtl">
+ <tr><td style="padding:22px 26px;background:linear-gradient(135deg,#2a2547,#17181f);background-color:#17181f;">
+  <div style="color:#c9c3ff;font-size:12px;letter-spacing:.08em;">🕊 من وكيل أحمد طارق — عقله التاني</div>
+  <div style="color:#fff;font-size:26px;font-weight:800;margin-top:4px;">أمانة أحمد طارق 🤍</div>
+ </td></tr>
+ <tr><td style="padding:24px 26px 10px 26px;text-align:right;">${body}</td></tr>
+ <tr><td style="padding:16px 26px 22px 26px;border-top:1px solid #e4e5ee;font-size:12px;color:#6b7280;text-align:right;">الرسالة دي اتبعتت أوتوماتيك من وكيل أحمد بعد ${SEND_DAYS} يوم من غير ما يفتح منصّاته، وبعد تحذير ما اتردّش عليه.</td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+/** the same statement as an Excel file: a summary, the debts, the students — coloured, right-to-left */
+export function statementXlsx(st, dates) {
+  const H = (t) => ({ v: t, s: "head" });
+  const sum = [
+    [{ v: "🕊 أمانة أحمد طارق — كشف الديون وحقوق الطلبة", s: "title" }],
+    [{ v: `آخر ظهور: ${isoDay(dates.from)} · النهارده: ${isoDay(dates.to)} · غايب ${dates.days} يوم`, s: "note" }],
+    [],
+    [H("العملة"), H("ديون فلوسي"), H("حق الطلبة"), H("المجموع")],
+  ];
+  const dT = {}, sT = {};
+  for (const d of st.debts) dT[d.cur] = (dT[d.cur] || 0) + d.left;
+  for (const c of st.clients) for (const [k, v] of Object.entries(c.refund)) sT[k] = (sT[k] || 0) + v;
+  for (const c of Object.keys(st.totals)) sum.push([{ v: c, s: "cur" }, { v: +(dT[c] || 0).toFixed(2), s: "money" }, { v: +(sT[c] || 0).toFixed(2), s: "money" }, { v: +st.totals[c].toFixed(2), s: "total" }]);
+  sum.push([], [{ v: "الترتيب الشرعي", s: "bold" }], ["١. تجهيزه ودفنه بالمعروف"], ["٢. الديون (الشيتين التانيين) — قبل الوصية والميراث"], ["٣. الوصية — لحد التلت ولغير وارث"], ["٤. الميراث — الباقي للورثة"]);
+  const debts = [[H("#"), H("لمين"), H("النوع"), H("المبلغ"), H("العملة"), H("التليفون"), H("الإيميل"), H("اتسدّ؟")]];
+  st.debts.forEach((d, i) => debts.push([i + 1, { v: d.name + (d.item ? ` (${d.item})` : ""), s: "bold" }, { v: KIND_AR[d.kind] || "دين", s: KIND_COLOR[d.kind] ? d.kind : "other" }, { v: d.left, s: "money" }, { v: d.cur, s: "cur" }, d.phone, d.email, "☐"]));
+  for (const [c, v] of Object.entries(dT)) debts.push([null, { v: "المجموع", s: "totalLbl" }, null, { v: +v.toFixed(2), s: "total" }, { v: c, s: "cur" }]);
+  const stu = [[H("#"), H("الطالب"), H("الساعات الفاضلة"), H("يرجعله"), H("العملة"), H("آخر حصة"), H("التليفون"), H("الإيميل"), H("اتحوّل؟")]];
+  let n = 0;
+  for (const c of st.clients) for (const [k, v] of Object.entries(c.refund).length ? Object.entries(c.refund) : [["", 0]]) stu.push([++n, { v: c.name, s: "bold" }, { v: c.hours, s: "student" }, { v: +v.toFixed(2), s: "money" }, k ? { v: k, s: "cur" } : "", c.lastSession || "", c.phone, c.email, "☐"]);
+  for (const [c, v] of Object.entries(sT)) stu.push([null, { v: "المجموع", s: "totalLbl" }, null, { v: +v.toFixed(2), s: "total" }, { v: c, s: "cur" }]);
+  return xlsx([
+    { name: "الملخص", rtl: true, widths: [14, 18, 18, 18], rows: sum },
+    { name: "الديون", rtl: true, widths: [5, 26, 16, 14, 9, 20, 26, 9], rows: debts },
+    { name: "حق الطلبة", rtl: true, widths: [5, 22, 14, 14, 9, 13, 20, 26, 9], rows: stu },
+  ]);
+}
+
 function trustedMessage(p, st, dates) {
-  return msg(p.email, {
+  const cfg = mailConfig(), alive = aliveUrl();
+  const fields = {
     subject: `🕊 ${greet(p) ? greet(p) + " — " : ""}رسالة من وكيل أحمد طارق: أمانة ديونه`,
-    heading: "أمانة أحمد طارق 🤍",
-    kicker: "من وكيل أحمد — عقله التاني",
-    preheader: `أحمد ما ظهرش من ${arDay(dates.from)} — ديونه وحق كل طالب بالترتيب الشرعي`,
-    body: statementBody(st, p, dates, aliveUrl()),
-    ctaLabel: "أحمد موجود ✋", ctaUrl: aliveUrl(),
-    footerNote: `الرسالة دي اتبعتت أوتوماتيك من وكيل أحمد بعد ${SEND_DAYS} يوم من غير ما يفتح منصّاته، وبعد تحذير ما اتردّش عليه.`,
-  }, true);
+    heading: "أمانة أحمد طارق", body: statementBody(st, p, dates, alive), ctaLabel: "أحمد موجود", ctaUrl: alive,
+  };
+  return {
+    from: cfg.from, to: [p.email], reply_to: cfg.replyTo, subject: fields.subject,
+    html: trustedHtml(st, p, dates, alive), text: renderText(fields),
+    attachments: [{ filename: `amanat-ahmed-tarek-${isoDay(dates.to)}.xlsx`, content: statementXlsx(st, dates).toString("base64") }],
+  };
+}
+function clientHtml(c, dates) {
+  const rows = Object.entries(c.refund);
+  const body = `
+${P(`أنا ${B("الوكيل بتاع أحمد طارق")} — العقل التاني بتاعه.`)}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px 0;"><tr>
+ <td style="padding:12px;background:#F4F4F9;border-radius:12px;text-align:center;"><small style="color:#6b7280;">آخر ظهور لأحمد</small><br>${B(arDay(dates.from))}</td><td width="8"></td>
+ <td style="padding:12px;background:#F4F4F9;border-radius:12px;text-align:center;"><small style="color:#6b7280;">النهارده</small><br>${B(arDay(dates.to))}</td><td width="8"></td>
+ <td style="padding:12px;background:#FDE2E1;border-radius:12px;text-align:center;"><small style="color:#B42318;">غايب بقاله</small><br><b style="font-size:20px;color:#B42318;">${dates.days} يوم</b></td>
+</tr></table>
+${P(`أحمد ما ظهرش من ساعتها وما ردّش على تحذير بعتّهوله. ممكن يكون حصله حاجة، ربنا يستر 🤍`)}
+${P(`عشان كده ${pill("🔒 ساعاتك اتجمّدت", "#E6F0FF", "#1E40AF")} على حالها يوم ${B(arDay(dates.from))}، ومش هتنتهي ولا ساعة منها لأن الغياب ده مش ذنبك.`)}
+<div style="background:#17181f;border-radius:16px;padding:18px;margin:8px 0 16px 0;text-align:center;">
+ <div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:#D8F5E6;"><small style="color:#05603A;">الساعات الفاضلة</small><br><span style="font-size:26px;font-weight:900;color:#05603A;">⏱ ${c.hours}</span></div>
+ ${rows.map(([k, v]) => { const [bg, fg] = CUR_COLOR[k] || ["#EEF0F4", "#374151"]; return `<div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:${bg};"><small style="color:${fg};">حقّك يرجعلك</small><br><span dir="ltr" style="font-size:26px;font-weight:900;color:${fg};">${money(v)}</span> <b style="color:${fg};">${he(k)}</b></div>`; }).join("")}
+ <div style="color:#9aa3b2;font-size:12px;margin-top:8px;">الساعات الفاضلة × سعر الساعة اللي دفعته · آخر حصة: ${c.lastSession ? arDay(c.lastSession) : "—"}</div>
+</div>
+${P(`لو أحمد رجع، هتكمّل ساعاتك عادي وهيتزوّد عليها الأيام اللي غابها. ولو ما رجعش، أهله معاهم الكشف وهيرجّعولك فلوسك، لأن ده ${B("دين عليه")}.`)}
+${P(`— ${B("الوكيل بتاع أحمد طارق")}`)}
+<div dir="ltr" style="text-align:left;background:#F7F7FB;border-radius:12px;padding:12px;font-size:13px;color:#5c5e70;">English: Ahmed has been unreachable since ${isoDay(dates.from)}. Your ${c.hours} hours are frozen and will not expire; ${rows.map(([k, v]) => money(v) + " " + k).join(" + ") || "—"} is owed back to you, and his family has the statement.</div>`;
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f9;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f9;padding:24px 10px;"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#fff;border:1px solid #e4e5ee;border-radius:18px;overflow:hidden;font-family:Tahoma,Arial,sans-serif;" dir="rtl">
+ <tr><td style="padding:22px 26px;background-color:#17181f;">
+  <div style="color:#c9c3ff;font-size:12px;letter-spacing:.08em;">🕊 من وكيل أحمد طارق</div>
+  <div style="color:#fff;font-size:26px;font-weight:800;margin-top:4px;">أهلًا ${he(c.name)} 🤍</div>
+ </td></tr>
+ <tr><td style="padding:24px 26px 10px 26px;text-align:right;">${body}</td></tr>
+ <tr><td style="padding:16px 26px 22px 26px;border-top:1px solid #e4e5ee;font-size:12px;color:#6b7280;text-align:right;">وصلتك الرسالة دي عشان عندك ساعات مدفوعة مع أحمد طارق.</td></tr>
+</table></td></tr></table></body></html>`;
 }
 function clientMessage(c, dates) {
-  const r = refundTxt(c.refund);
-  return msg(c.email, {
-    subject: `${c.name}، ساعاتك الفاضلة مع أحمد طارق — Your remaining hours`,
-    heading: `أهلًا ${c.name} 🤍`,
-    kicker: "من وكيل أحمد طارق",
-    preheader: `فاضلك ${c.hours} ساعة — حقّك ${r}`,
-    body: [
-      `أنا **الوكيل بتاع أحمد طارق** — العقل التاني بتاعه.`,
-      `أحمد ما ظهرش من يوم **${arDay(dates.from)}** لحد النهارده **${arDay(dates.to)}** (${dates.days} يوم)، وما ردّش على تحذير بعتّهوله. ممكن يكون حصله حاجة، ربنا يستر.`,
-      `عشان كده **ساعاتك اتجمّدت** على حالها يوم ${arDay(dates.from)}، ومش هتنتهي ولا ساعة منها لأن الغياب ده مش ذنبك:`,
-      `- **الساعات الفاضلة:** ${c.hours}\n- **آخر حصة:** ${c.lastSession ? arDay(c.lastSession) : "—"}\n- **حقّك يرجعلك:** ${r} (الساعات الفاضلة × سعر الساعة اللي دفعته)`,
-      `لو أحمد رجع، هتكمّل ساعاتك عادي وهيتزوّد عليها الأيام اللي غابها. ولو ما رجعش، أهله معاهم الكشف ده وهيرجّعولك فلوسك، لأن ده دين عليه.`,
-      `— **الوكيل بتاع أحمد طارق**`,
-      `English: Ahmed has been unreachable since ${isoDay(dates.from)}. Your ${c.hours} hours are frozen and will not expire; ${Object.entries(c.refund).map(([k, v]) => money(v) + " " + k).join(" + ") || "—"} is owed back to you, and his family has this statement.`,
-    ].join("\n\n"),
-    footerNote: "وصلتك الرسالة دي عشان عندك ساعات مدفوعة مع أحمد طارق.",
-  }, true);
+  const cfg = mailConfig(), r = refundTxt(c.refund);
+  const subject = `${c.name}، ساعاتك الفاضلة مع أحمد طارق — Your remaining hours`;
+  return {
+    from: cfg.from, to: [c.email], reply_to: cfg.replyTo, subject, html: clientHtml(c, dates),
+    text: renderText({ heading: `أهلًا ${c.name}`, body: `أنا الوكيل بتاع أحمد طارق. أحمد ما ظهرش من ${arDay(dates.from)} (${dates.days} يوم). ساعاتك اتجمّدت: ${c.hours} ساعة، وحقّك ${r}.` }),
+  };
 }
 
 /* ───────────── missed lessons ───────────── */
@@ -260,7 +391,7 @@ export async function estateCron(sql) {
     if (cfg.configured) await sendBatch([msg(to, {
       subject: `⚠️ ${days} يوم من غير ما تفتح — إنت كويس؟`,
       heading: "إنت كويس يا أحمد؟", kicker: "تحذير",
-      body: `بقالك **${days} يوم** ما فتحتش منصّاتك. لو ما دوستش الزرار، يوم **${SEND_DAYS}** كشف الديون وحق العملاء هيتبعت للشخص الأمين، وكل عميل هيوصله رصيده.`,
+      body: `بقالك **${days} يوم** ما فتحتش منصّاتك. لو ما دوستش الزرار، يوم **${SEND_DAYS}** كشف الديون وحق العملاء هيتبعت للشخص الأمين، ويوم **${CLIENT_DAYS}** كل عميل هيوصله رصيده.`,
       ctaLabel: "أنا موجود ✋", ctaUrl: url,
     }, true)]);
     await push(sql, null, { title: "⚠️ إنت كويس؟", body: `بقالك ${days} يوم — دوس هنا`, url, tag: "estate" }).catch(() => 0);
@@ -275,11 +406,21 @@ export async function estateCron(sql) {
     const people = await sql`SELECT * FROM trusted_people ORDER BY id`;
     const msgs = [];
     for (const p of people) if (p.email && EMAIL_RE.test(p.email)) msgs.push(trustedMessage(p, st, dates));
-    for (const c of st.clients) if (c.email && EMAIL_RE.test(c.email)) msgs.push(clientMessage(c, dates));
     const r = await sendBatch(msgs);
     out.sent = r.sent;
     stage.sent_at = new Date().toISOString();
     stage.frozen_at = last;
+    await setKey(sql, "estate_stage", JSON.stringify(stage));
+  }
+
+  // day 50: every client with hours left gets their own balance and refund (still frozen on the last day seen)
+  if (days >= CLIENT_DAYS && stage.sent_at && !stage.clients_at && cfg.configured) {
+    const st = await statement(sql, new Date(last));
+    const dates = { from: last, to: new Date().toISOString(), days, warned: stage.warned_at };
+    const msgs = st.clients.filter((c) => c.email && EMAIL_RE.test(c.email)).map((c) => clientMessage(c, dates));
+    const r = await sendBatch(msgs);
+    out.clients = r.sent;
+    stage.clients_at = new Date().toISOString();
     await setKey(sql, "estate_stage", JSON.stringify(stage));
   }
   return out;
@@ -312,7 +453,7 @@ export async function handleEstate(req, res, sql) {
       FROM missed_meetings mm JOIN clients c ON c.id = mm.client_id LEFT JOIN meetings m ON m.id = mm.meeting_id
       WHERE mm.who IS NULL ORDER BY mm.starts_at`;
     return json(res, 200, {
-      last_seen: last, days: last ? daysSince(last) : 0, warn_days: WARN_DAYS, send_days: SEND_DAYS,
+      last_seen: last, days: last ? daysSince(last) : 0, warn_days: WARN_DAYS, send_days: SEND_DAYS, client_days: CLIENT_DAYS,
       stage: await getStage(sql), trusted, missed, statement: await statement(sql, new Date()),
       mail_configured: mailConfig().configured,
     });
@@ -366,7 +507,7 @@ export async function handleEstate(req, res, sql) {
     m.subject = "🧪 تجربة — " + m.subject;
     const sample = st.clients.find((c) => c.email);
     const msgs = [m];
-    if (sample) { const c = clientMessage({ ...sample, email: to }, dates); c.subject = "🧪 تجربة (رسالة الطالب) — " + c.subject; msgs.push(c); }
+    if (sample) { const c = clientMessage({ ...sample, email: to }, { ...dates, from: new Date(now - CLIENT_DAYS * DAY).toISOString(), days: CLIENT_DAYS }); c.subject = "🧪 تجربة (رسالة الطالب) — " + c.subject; msgs.push(c); }
     const r = await sendBatch(msgs);
     return json(res, r.sent ? 200 : 502, { ok: !!r.sent, to, error: r.error });
   }

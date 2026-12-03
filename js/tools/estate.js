@@ -42,7 +42,7 @@
     var s = state, st = s.statement, pct = Math.min(100, Math.round((s.days / s.send_days) * 100));
     var stage = s.stage && s.stage.sent_at ? "🔴 الكشف اتبعت" : s.stage && s.stage.warned_at ? "🟠 اتبعتلك تحذير" : "🟢 عادي";
     var h = '<div class="est" role="dialog" aria-modal="true" aria-label="الأمانة"><button class="x" data-est="close" aria-label="اقفل">✕</button>';
-    h += '<h2>🕊 الأمانة</h2><small>لو غبت ' + s.warn_days + ' يوم: تحذير ليك · يوم ' + s.send_days + ': الكشف للأمناء وكل عميل رصيده</small>';
+    h += '<h2>🕊 الأمانة</h2><small>لو غبت ' + s.warn_days + ' يوم: تحذير ليك · يوم ' + s.send_days + ': الكشف للأمناء · يوم ' + s.client_days + ': كل عميل رصيده</small>';
     h += '<div class="card"><div class="row"><b>' + stage + '</b><span class="mut">آخر ظهور: ' + (s.last_seen ? day(s.last_seen) : "—") + ' · من ' + s.days + ' يوم</span></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>';
     if (!s.mail_configured) h += '<div class="card" style="color:#ff8a7d">⚠️ الإيميل مش متظبط على السيرفر — مفيش حاجة هتتبعت.</div>';
 
