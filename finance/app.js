@@ -147,10 +147,14 @@ function setSaveInfo(ok) {
   // قصيرة في الهيدر، والجملة كاملة لما تقف عليها
   const el = $('#saveInfo'); el.title = t; el.textContent = t.replace(/ على الموقع| to the site| في data\.json| to data\.json/, '').replace(/ \(شغّل server\.py\)| \(run server\.py\)/, '')
 }
+/** what is really left on every debt (the ledger replayed), for the estate statement the server builds */
+function estateSnap() { const R = replay(S, rate); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); }
+// owner, 2026-12-03: the statement must always carry today's "left" — if the saved snapshot is missing or old, save it now
+setTimeout(() => { try { if (FILE.ok && JSON.stringify(estateSnap()) !== JSON.stringify(S.estateDebts || null)) save(); } catch {} }, 4000);
 function pushFile() {
   if (!FILE.ok) return setSaveInfo(false);
   // 🕊 the estate statement (api/_lib/estate.js) can't replay the ledger, so each save carries what is left on every debt
-  try { const R = replay(S, rate); S.estateDebts = debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); } catch {}
+  try { S.estateDebts = estateSnap(); } catch {}
   fetch(API.data, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': FILE.rev }, body: JSON.stringify(S) })
     .then(async r => {
       if (r.status === 401 && HOSTED) return expired();
