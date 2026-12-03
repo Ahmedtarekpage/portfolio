@@ -110,15 +110,27 @@ function walletPath(D, h) {
   const W = D.wallet; if (!W || !W.rows.length) return `<p class="note">${tr('مفيش قبض متوقع لسه.', 'No expected payday yet.')}</p>`;
   const sg = v => `<b class="wv ${v < -0.5 ? 'neg' : 'pos'}" dir="ltr">${v < -0.5 ? '−' : '+'}${h.fmt(Math.abs(v))} Đ</b>`;
   const part = (i, n, v) => v > 0.5 ? `<span>${i} ${n} <b dir="ltr">${h.fmt(v)}</b></span>` : '';
+  const S = v => `${v < -0.5 ? '−' : '+'}${h.fmt(Math.abs(v))}`;
+  // 👛 من الشمال لليمين: المحفظة قبل القبض → كل خطوة بأيقونتها وبعدها فاضل كام (أحمر لو سالب)
+  const flow = (r, from) => {
+    let bal = from; const ch = [`<span class="fc ${from < -0.5 ? 'neg' : 'pos'}"><i>👛</i><small>${tr('محفظتك', 'Wallet')}</small><b dir="ltr">${S(from)}</b></span>`];
+    const step = (i, n, amt) => { if (!(Math.abs(amt) > 0.5)) return; bal += amt; ch.push(`<span class="fc ${amt < 0 ? 'neg' : 'pos'}"><i>${i}</i><small>${n}</small><b dir="ltr">${S(amt)}</b><em class="${bal < -0.5 ? 'neg' : 'pos'}">${tr('فاضل', 'left')} <b dir="ltr">${S(bal)}</b></em></span>`); };
+    step('💰', tr('دخل', 'Income'), r.gross); step('🤲', tr('صدقة', 'Sadaqa'), -r.sad); step('🍞', tr('أساسيات', 'Essentials'), -r.ess); step('🎉', tr('فلوس حرّة', 'Free money'), -r.fun);
+    for (const p of r.paidTo || []) ch.push(`<span class="fc neg debt"><i>${p.img}</i><small>${tr('سداد', 'Pay')} ${p.n}</small><b dir="ltr">${h.fmt(p.y)}</b><em class="${p.left > 0.5 ? 'neg' : 'pos'}">${p.left > 0.5 ? `${tr('باقي له', 'still owed')} <b dir="ltr">${h.fmt(p.left)}</b>` : tr('خلص ✅', 'paid off ✅')}</em></span>`);
+    if (r.stabAdd > 0.5) ch.push(`<span class="fc pos"><i>🛟</i><small>${tr('للأمان', 'To Safety')}</small><b dir="ltr">${h.fmt(r.stabAdd)}</b></span>`);
+    if (r.invAdd > 0.5) ch.push(`<span class="fc pos"><i>📈</i><small>${tr('للاستثمار', 'To investing')}</small><b dir="ltr">${h.fmt(r.invAdd)}</b></span>`);
+    ch.push(`<span class="fc end ${r.v < -0.5 ? 'neg' : 'pos'}"><i>👛</i><small>${tr('محفظتك بعدها', 'Wallet after')}</small><b dir="ltr">${S(r.v)}</b></span>`);
+    return `<div class="flow" dir="ltr">${ch.join('<span class="fa">→</span>')}</div>`;
+  };
   const now = W.now, all = v => `<span>🧮 ${tr('بالأساسيات والحرّة', 'Incl. essentials & free')} <b dir="ltr">${v < -0.5 ? '−' : '+'}${h.fmt(Math.abs(v))}</b></span>`;
   return `<p class="note">${tr('💼 <b>محفظتك الحقيقية</b> = الأمان + الاستثمار − كل الديون، بعد ما الأساسيات والفلوس الحرّة يتصرفوا. كل سطر = بعد القبض ده ما يتوزّع. وتحت كل سطر: الصافي لو حسبت كمان الأساسيات والفلوس الحرّة اللي لسه في إيدك.', '💼 <b>Your real wallet</b> = Safety + investing − all debts, after essentials and free money are spent. Each row = after that payday is split. Under each row: the net if you also count the essentials and free money still in hand.')}</p>
     <ol class="wpath">
       <li class="now"><div class="wh"><span>📍 ${tr('دلوقتي', 'Now')}</span>${sg(now.v)}</div>
         <div class="wp">${part('🛟', tr('أمان', 'Safety'), now.stab)}${part('📈', tr('استثمار', 'Investing'), now.inv)}${now.debt > 0.5 ? `<span class="neg">💳 ${tr('عليك', 'Owe')} <b dir="ltr">${h.fmt(now.debt)}</b></span>` : ''}</div>
         <div class="wp sub">${all(now.all)}${part('🍞', tr('أساسيات في إيدك', 'Essentials in hand'), now.ess)}${part('🎉', tr('حرّة', 'Free'), now.rew)}</div></li>
-      ${W.rows.map(r => `<li class="${r.cross ? 'cross' : ''}"><div class="wh"><span>📅 ${h.day(new Date(r.t))}${r.cross ? ` · ${tr('🎉 بقت موجبة', '🎉 turns positive')}` : ''}</span>${sg(r.v)}</div>
-        <div class="wp"><span>💰 ${tr('دخل', 'Income')} <b dir="ltr">${h.fmt(r.gross)}</b></span>${part('🤲', tr('صدقة', 'Sadaqa'), r.sad)}${part('🍞', tr('أساسيات', 'Essentials'), r.ess)}${part('💳', tr('للدين', 'To debt'), r.debtPay)}${part('🛟', tr('أمان +', 'Safety +'), r.stabAdd)}${part('📈', tr('استثمار +', 'Investing +'), r.invAdd)}${part('🎉', tr('حرّة', 'Free'), r.fun)}</div>
-        <div class="wp sub">${r.debt > 0.5 ? `<span class="neg">💳 ${tr('باقي دين', 'Debt left')} <b dir="ltr">${h.fmt(r.debt)}</b></span>` : `<span>✅ ${tr('من غير دين', 'Debt-free')}</span>`}<span>🛟 ${tr('الأمان', 'Safety')} <b dir="ltr">${h.fmt(r.stab)}</b></span>${r.inv > 0.5 ? `<span>📈 ${tr('الاستثمار', 'Investing')} <b dir="ltr">${h.fmt(r.inv)}</b></span>` : ''}${all(r.all)}</div></li>`).join('')}
+      ${W.rows.map((r, k) => { const from = k ? W.rows[k - 1].v : now.v; return `<li class="${r.cross ? 'cross' : ''}"><div class="wh"><span>📅 ${h.day(new Date(r.t))}${r.cross ? ` · ${tr('🎉 بقت موجبة', '🎉 turns positive')}` : ''}</span>${sg(r.v)}</div>
+        ${flow(r, from)}
+        <div class="wp sub">${r.debt > 0.5 ? `<span class="neg">💳 ${tr('باقي دين', 'Debt left')} <b dir="ltr">${h.fmt(r.debt)}</b></span>` : `<span>✅ ${tr('من غير دين', 'Debt-free')}</span>`}<span>🛟 ${tr('الأمان', 'Safety')} <b dir="ltr">${h.fmt(r.stab)}</b></span>${r.inv > 0.5 ? `<span>📈 ${tr('الاستثمار', 'Investing')} <b dir="ltr">${h.fmt(r.inv)}</b></span>` : ''}${all(r.all)}</div></li>`; }).join('')}
     </ol>`;
 }
 

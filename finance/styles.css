@@ -1673,3 +1673,13 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .wpath .wv{font-size:1.1em}.wpath .wv.neg,.wpath .neg b{color:#ff7b6b}.wpath .wv.pos{color:#3ecf8e}
 .wpath .wp{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.85em;opacity:.85;margin-top:4px}
 .wpath .wp.sub{opacity:.7}
+
+.wpath .flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
+.wpath .fa{opacity:.5;font-size:.9em}
+.wpath .fc{display:inline-flex;flex-direction:column;align-items:center;gap:1px;padding:6px 9px;border-radius:10px;font-size:.8em;line-height:1.25;direction:rtl;min-width:64px;text-align:center;border:1px solid}
+.wpath .fc i{font-style:normal;font-size:1.25em}.wpath .fc i img{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle}
+.wpath .fc small{opacity:.85}.wpath .fc em{font-style:normal;font-size:.9em;opacity:.95}
+.wpath .fc.neg{background:rgba(255,107,91,.12);border-color:rgba(255,107,91,.45)}.wpath .fc.neg>b{color:#ff8b7d}
+.wpath .fc.pos{background:rgba(62,207,142,.10);border-color:rgba(62,207,142,.4)}.wpath .fc.pos>b{color:#5fe0a6}
+.wpath .fc em.neg b{color:#ff8b7d}.wpath .fc em.pos b{color:#5fe0a6}
+.wpath .fc.end{border-width:2px;font-size:.88em}
