@@ -164,7 +164,7 @@ function statementBody(st, p, dates, aliveUrl) {
   L.push(`السلام عليكم ${greet(p)}،`);
   L.push(`أنا **الوكيل بتاع أحمد طارق** — العقل التاني بتاعه. أحمد عملني بإيده عشان لو في يوم غاب ومارجعش، أكون أنا اللي أبلّغ وأشيل الأمانة لحد ما توصل لأصحابها.`);
   L.push(`أحمد آخر مرة فتح منصّاته كانت يوم **${arDay(dates.from)}**، ومن ساعتها لحد النهارده **${arDay(dates.to)}** — يعني **${dates.days} يوم** — ما ظهرش خالص.${dates.warned ? ` يوم **${arDay(dates.warned)}** بعتّله تحذير على إيميله وموبايله إنه يدوس "أنا موجود"، و**ما ردّش**.` : ""}`);
-  L.push(`أحمد كان قايلّي إن ده لو حصل يبقى غالبًا **ربنا افتكره**. إنا لله وإنا إليه راجعون. 🤍`);
+  L.push(`لو ربنا اختاره، فهو دلوقتي عند أرحم الراحمين 🤍 إنا لله وإنا إليه راجعون. ما تقلقوش: كل حاجة متحضّرة ومترتّبة، والديون بتتسدّ واحدة واحدة على مهلكم، من اللي هو سابه.`);
   L.push(relationLine(p) + ` وكان دايمًا بيقول: «نفس المؤمن معلّقة بدَيْنه حتى يُقضى عنه»، فهو عايز ديونه تتسدّ **بسرعة** وقبل أي حاجة، عشان يرتاح.`);
   L.push(`**الترتيب الشرعي — فلوسه تروح فين الأول:**`);
   L.push([
@@ -213,6 +213,8 @@ const TH = (t) => `<th style="padding:10px 8px;background:#1F2937;color:#fff;fon
 const TD = (t, x = "") => `<td style="padding:10px 8px;border-bottom:1px solid #eceef4;font-size:14px;color:#3f4152;vertical-align:middle;${x}">${t}</td>`;
 
 function trustedHtml(st, p, dates, alive) {
+  const fem = /ماما|امي|أمي|والدتي|مراتي|زوجتي|اختي|أختي|بنتي|خالتي|عمتي|mum|mom|mother|wife|sister|daughter|aunt/i.test(String(p.relation || "") + " " + String(p.name || ""));
+  const G = (f, m) => (fem ? f : m);
   const debtT = sumBy(st.debts.map((d) => [d.cur, d.left]));
   const stuT = sumBy(st.clients.flatMap((c) => Object.entries(c.refund)));
   const curs = Object.entries(st.totals);
@@ -224,32 +226,33 @@ function trustedHtml(st, p, dates, alive) {
 
   const body = `
 ${P(`السلام عليكم ${he(greet(p))}،`)}
-${P(`أنا ${B("الوكيل بتاع أحمد طارق")} — العقل التاني بتاعه. أحمد عملني بإيده عشان لو في يوم غاب ومارجعش، أكون أنا اللي أبلّغ وأشيل الأمانة لحد ما توصل لأصحابها.`)}
+${P(`أنا عارف إن الرسالة دي تقيلة على قلب${G("ك", "ك")}، وأنا آسف إني أنا اللي بكتبها. ${G("خدي", "خد")} نفس براحة، و${G("ما تقلقيش", "ما تقلقش")}: ${B("كل حاجة متحضّرة ومترتّبة")}، و${G("إنتِ", "إنت")} مش لوحد${G("ك", "ك")} 🤍`)}
+${P(`أنا ${B("الوكيل بتاع أحمد")}، عقله التاني. أحمد عملني بإيده عشان لو حصله حاجة، ما يسيبش عليكم حمل ولا حيرة، ويكون كل حق معروف ومكتوب.`)}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px 0;"><tr>
- <td style="padding:12px;background:#F4F4F9;border-radius:12px;text-align:center;"><small style="color:#6b7280;">آخر ظهور</small><br>${B(arDay(dates.from))}</td><td width="8"></td>
+ <td style="padding:12px;background:#F4F4F9;border-radius:12px;text-align:center;"><small style="color:#6b7280;">آخر مرة ظهر</small><br>${B(arDay(dates.from))}</td><td width="8"></td>
  <td style="padding:12px;background:#F4F4F9;border-radius:12px;text-align:center;"><small style="color:#6b7280;">النهارده</small><br>${B(arDay(dates.to))}</td><td width="8"></td>
- <td style="padding:12px;background:#FDE2E1;border-radius:12px;text-align:center;"><small style="color:#B42318;">غايب بقاله</small><br><b style="font-size:20px;color:#B42318;">${dates.days} يوم</b></td>
+ <td style="padding:12px;background:#EFEDFB;border-radius:12px;text-align:center;"><small style="color:#5e50b5;">من غير ما يظهر</small><br><b style="font-size:20px;color:#5e50b5;">${dates.days} يوم</b></td>
 </tr></table>
-${P(`${dates.warned ? `يوم ${B(arDay(dates.warned))} بعتّله تحذير على إيميله وموبايله إنه يدوس "أنا موجود"، و${B("ما ردّش")}. ` : ""}أحمد كان قايلّي إن ده لو حصل يبقى غالبًا ${B("ربنا افتكره")}. إنا لله وإنا إليه راجعون 🤍`)}
-${P(`${he(relationLine(p)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")} وكان دايمًا بيقول: «نفس المؤمن معلّقة بدَيْنه حتى يُقضى عنه»، فهو عايز ديونه تتسدّ ${B("بسرعة")} وقبل أي حاجة.`)}
+${P(`أحمد ما ظهرش من ساعتها${dates.warned ? `، وما ردّش على رسالة بعتّهاله يوم ${B(arDay(dates.warned))}` : ""}. لو ربنا اختاره، فهو دلوقتي عند أرحم الراحمين 🤍 إنا لله وإنا إليه راجعون.`)}
+${P(`أحمد كان مطمّن إن${G("ك إنتِ اللي هتشيلي", "ك إنت اللي هتشيل")} الأمانة دي، عشان عارف قلب${G("ك", "ك")}. والديون دي ${B("مش هم")}: دي أرقام مكتوبة ومعروفة، بتتسدّ ${B("واحدة واحدة وعلى مهل" + G("ك", "ك"))}، و${B("من اللي هو سابه، مش من جيب" + G("ك", "ك"))}. هو بس كان نفسه حقوق الناس توصلهم، عشان يرتاح.`)}
 
 <div style="background:#17181f;border-radius:16px;padding:18px;margin:8px 0 6px 0;text-align:center;">
- <div style="color:#c9cbe0;font-size:14px;margin-bottom:10px;">💰 المجموع اللي محتاج يتسدّ — كل عملة لوحدها</div>
+ <div style="color:#c9cbe0;font-size:14px;margin-bottom:10px;">💰 ده كل اللي عليه، مكتوب ومحسوب ومفيش حاجة مخبّية (كل عملة لوحدها)</div>
  ${curs.map(([c, v]) => { const [bg, fg] = CUR_COLOR[c] || ["#EEF0F4", "#374151"]; return `<div style="display:inline-block;margin:4px;padding:10px 16px;border-radius:12px;background:${bg};"><span dir="ltr" style="font-size:24px;font-weight:900;color:${fg};">${money(v)}</span> <b style="color:${fg};">${he(c)}</b></div>`; }).join("") || `<b style="color:#fff;">مفيش ✅</b>`}
- <div style="color:#9aa3b2;font-size:12px;margin-top:8px;">📎 الكشف كله في ملف Excel متبعت مع الرسالة</div>
+ <div style="color:#9aa3b2;font-size:12px;margin-top:8px;">📎 كل ده في ملف Excel مع الرسالة، ممكن ${G("تبعتيه", "تبعته")} لأي حد من العيلة يساعد${G("ك", "ك")}</div>
 </div>
 
-${h2("📿 الترتيب الشرعي — فلوسه تروح فين الأول", "#17181f")}
+${h2("📿 الترتيب الشرعي، خطوة خطوة", "#17181f")}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${steps.map(([c, n, t, d]) => `<td style="padding:4px;vertical-align:top;width:25%;"><div style="border-top:5px solid ${c};background:#F7F7FB;border-radius:10px;padding:10px;"><b style="color:${c};font-size:18px;">${n}</b> ${B(t)}<br><small style="color:#6b7280;">${d}</small></div></td>`).join("")}</tr></table>
 
 ${h2(`💳 ديونه اللي في «فلوسي» (${st.debts.length})`, "#B42318")}
 ${table(["#", "لمين", "النوع", "المبلغ", "التواصل"], debtRows, "مفيش ديون متسجّلة ✅ الحمد لله", subtotal(debtT))}
 
 ${h2(`🎓 حق الطلبة (${st.clients.length})`, "#05603A")}
-${P(`دول ناس دفعوا ساعات مقدّم وأحمد ما لحقش يدّيهالهم، فده ${B("دين عليه")} زي أي دين. الحسبة: ${pill("الساعات الفاضلة × سعر الساعة اللي دفعه", "#D8F5E6", "#05603A")}. يوم ${CLIENT_DAYS} هبعت لكل واحد رصيده بنفسي.`)}
+${P(`دول طلبة دفعوا ساعات مقدّم وأحمد ما لحقش يدّيهالهم، فدي ${B("حقوقهم")} زي أي دين. الحسبة: ${pill("الساعات الفاضلة × سعر الساعة اللي دفعه", "#D8F5E6", "#05603A")}. وأنا هبعت لكل واحد رصيده ${B("بنفسي")} يوم ${CLIENT_DAYS}، فـ${G("مش محتاجة تكلّمي", "مش محتاج تكلّم")} حد غير لما ${G("تكوني جاهزة", "تكون جاهز")}.`)}
 ${table(["#", "الطالب", "الساعات", "يرجعله", "التواصل"], stuRows, "مفيش طلبة ليهم ساعات ✅", subtotal(stuT))}
 
-${h2("🧭 إزاي تسدّوا", "#1D4ED8")}
+${h2(`🧭 لما ${G("تكوني جاهزة", "تكون جاهز")}: إزاي تتسدّ`, "#1D4ED8")}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
  <tr><td style="padding:8px 0;">${pill("💳 كارت / 🏦 قرض", "#FDE2E1", "#B42318")}</td><td style="padding:8px;font-size:14px;color:#3f4152;">كلّموا البنك ومعاكم شهادة الوفاة واطلبوا المبلغ النهائي. الأصل لازم يتدفع، والفايدة اسألوا فيها دار الإفتاء.</td></tr>
  <tr><td style="padding:8px 0;">${pill("🟣 تابي / تمارا", "#EDE4FF", "#5B21B6")}</td><td style="padding:8px;font-size:14px;color:#3f4152;">من غير ربا، فده دين حلال ولازم يتدفع. كلّموا خدمة العملاء ومعاكم شهادة الوفاة.</td></tr>
@@ -258,7 +261,7 @@ ${h2("🧭 إزاي تسدّوا", "#1D4ED8")}
 </table>
 
 <div style="height:14px"></div>
-${P(`سامحوه لو كان قصّر في حاجة، وادعوله بالرحمة 🤲`)}
+${P(`${G("ادعيله", "ادعيله")} بالرحمة، و${G("سامحيه", "سامحه")} لو كان قصّر في حاجة 🤲 و${G("خلّي بالك من نفسك", "خلّي بالك من نفسك")}، ده أكتر حاجة كان عايزها.`)}
 ${P(`— ${B("الوكيل بتاع أحمد طارق")} (عقله التاني)`)}
 <div style="background:#EFEDFB;border-radius:12px;padding:14px;margin:6px 0 4px 0;font-size:14px;color:#3f4152;">ولو طلع أحمد بخير والحمد لله (موبايله ضاع أو سافر مثلًا)، دوس الزرار ده وكل حاجة هترجع زي ما كانت:<br><br>
 <a href="${he(alive)}" style="display:inline-block;padding:12px 26px;border-radius:999px;background:#7263c9;color:#fff;font-weight:700;text-decoration:none;">✋ أحمد موجود</a></div>`;
