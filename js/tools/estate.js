@@ -31,7 +31,19 @@
   function call(url, opt) {
     opt = opt || {};
     return fetch(url, { method: opt.method || "GET", credentials: "same-origin", headers: opt.body ? { "Content-Type": "application/json" } : {}, body: opt.body ? JSON.stringify(opt.body) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }); });
+      .then(function (r) {
+        // the admin session lasts an hour (owner's rule): when it has run out, say so and go sign in again
+        if (r.status === 401) { signIn(); throw new Error("🔒 الدخول خلص (بيقفل بعد ساعة). هوديك تسجّل دخول تاني وترجع هنا…"); }
+        return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; });
+      });
+  }
+  function signIn() {
+    if (signIn.going) return; signIn.going = true;
+    var back = location.pathname.indexOf("/finance") === 0 ? "finance" : "";
+    setTimeout(function () {
+      if (back) location.href = "/admin?next=" + back;
+      else location.reload(); // /admin shows its own sign-in when the session is gone
+    }, 2500);
   }
   function load() { return call(API).then(function (j) { state = j; badge(); if (root) draw(); return j; }); }
   function badge() {
@@ -138,7 +150,8 @@
   document.addEventListener("click", function (e) { if (e.target.closest("[data-estate-open]")) { e.preventDefault(); open(); } });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && root) close(); });
   // the count on the button, once the page has signed in (a 401 just leaves it empty)
-  setTimeout(function () { load().catch(function () {}); }, 1500);
-  setInterval(function () { if (!root) load().catch(function () {}); }, 120000);
+  function quiet() { return fetch(API, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j) { state = j; badge(); } }).catch(function () {}); }
+  setTimeout(quiet, 1500);
+  setInterval(function () { if (!root) quiet(); }, 120000);
   window.Estate = { open: open, reload: load };
 })();
