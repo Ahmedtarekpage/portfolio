@@ -61,10 +61,10 @@
     s.trusted.forEach(function (p) {
       h += '<div class="card"><div class="f" data-person="' + p.id + '">' +
         '<input name="name" value="' + esc(p.name) + '" placeholder="الاسم"><input name="relation" value="' + esc(p.relation) + '" placeholder="صلة القرابة">' +
-        '<input name="email" type="email" dir="ltr" value="' + esc(p.email) + '" placeholder="email"><input name="phone" dir="ltr" value="' + esc(p.phone) + '" placeholder="+20…">' + sex(p.gender) + '</div>' +
+        '<input name="email" type="email" dir="ltr" value="' + esc(p.email) + '" placeholder="email">' + phoneBox(p.phone) + '' + sex(p.gender) + '</div>' +
         '<div class="row" style="margin-top:6px"><button class="b" data-est="save" data-id="' + p.id + '">💾 احفظ</button><button class="b r" data-est="del" data-id="' + p.id + '">🗑 امسح</button></div></div>';
     });
-    h += '<div class="card"><div class="f" data-person="new"><input name="name" placeholder="الاسم"><input name="relation" placeholder="صلة القرابة (أخ، زوجة…)"><input name="email" type="email" dir="ltr" placeholder="email"><input name="phone" dir="ltr" placeholder="+20…">' + sex("") + '</div>' +
+    h += '<div class="card"><div class="f" data-person="new"><input name="name" placeholder="الاسم"><input name="relation" placeholder="صلة القرابة (أخ، زوجة…)"><input name="email" type="email" dir="ltr" placeholder="email">' + phoneBox("") + '' + sex("") + '</div>' +
       '<div class="row" style="margin-top:6px"><button class="b p" data-est="add">＋ ضيف شخص أمين</button></div></div>';
     if (!s.trusted.length) h += '<p class="msg">ضيف شخص واحد على الأقل، وإلا الكشف مش هيوصل لحد.</p>';
 
@@ -90,7 +90,17 @@
     load().catch(function (e) { root.innerHTML = '<div class="est"><button class="x" data-est="close">✕</button><p>⚠️ ' + esc(e.message) + '</p></div>'; });
   }
   function close() { if (root) root.remove(); root = null; }
-  function person(box) { var o = {}; box.querySelectorAll("input,select").forEach(function (i) { o[i.name] = i.value; }); return o; }
+  function person(box) {
+    var o = {}; box.querySelectorAll("input,select").forEach(function (i) { o[i.name] = i.value; });
+    if (window.PhoneCC && "cc" in o) { o.phone = window.PhoneCC.join(o.cc, o.phone); delete o.cc; }
+    return o;
+  }
+  // 📞 the country code from a drop-down, then the number (js/tools/phone-cc.js)
+  function phoneBox(v) {
+    var P = window.PhoneCC; if (!P) return '<input name="phone" dir="ltr" inputmode="tel" value="' + esc(v) + '" placeholder="+20 100…">';
+    var ph = P.split(v, "+20");
+    return '<span style="display:flex;gap:4px">' + P.select('name="cc" style="max-width:46%"', ph.cc) + '<input name="phone" dir="ltr" inputmode="tel" value="' + esc(ph.num) + '" placeholder="10 1234 5678" style="flex:1"></span>';
+  }
   function sex(v) { return '<select name="gender" aria-label="ولد ولا بنت"><option value="">👤 ولد ولا بنت؟</option><option value="f"' + (v === "f" ? " selected" : "") + '>👩 بنت / ست (الرسالة تكلّمها)</option><option value="m"' + (v === "m" ? " selected" : "") + '>👨 ولد / راجل (الرسالة تكلّمه)</option></select>'; }
 
   function onClick(e) {

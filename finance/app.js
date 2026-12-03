@@ -913,8 +913,8 @@ function cardDebts(R) {
         ${person && d.name ? `<button class="pill" data-dhide="${d.id}" title="${L('اخفي / اظهر الاسم', 'Hide / show the name')}">${d.hide !== false ? '🙈' : '👁'}</button>` : ''}
         <button class="pill" data-dcur="${d.id}" title="${L('عملة الدين: دوس تغيّرها', "The debt's currency: tap to change it")}">${CUR[cu].f} ${CUR[cu].s}</button>
         ${cu !== 'AED' ? `<small class="dfx" dir="ltr">1 ${CUR[cu].s} = ${fmt(rate(cu), 3)} Đ</small>` : ''}
-        <button class="pill" data-dcontact="${d.id}" title="${L('رقم وإيميل اللي ليه الدين — بيروحوا في كشف الأمانة', "Who it is owed to: phone and email, for the estate statement")}">📇${d.phone || d.email ? '✓' : ''}</button>
-        ${UI.dcontact === d.id ? `<span class="dplan"><label>📞 <input dir="ltr" data-dphone="${d.id}" value="${esc(d.phone || '')}" placeholder="+971…"></label><label>✉️ <input type="email" dir="ltr" data-demail="${d.id}" value="${esc(d.email || '')}" placeholder="support@…"></label></span>` : ''}
+        <button class="pill" data-dcontact="${d.id}" title="${L('رقم وإيميل اللي ليه الدين — بيروحوا في كشف الأمانة', "Who it is owed to: phone and email, for the estate statement")}">📇${d.phone ? '✓' : d.kind === 'person' ? '❗' : d.email ? '✓' : ''}</button>
+        ${UI.dcontact === d.id ? `<span class="dplan"><label>📞 ${dPhone(d)}</label><label>✉️ <input type="email" dir="ltr" data-demail="${d.id}" value="${esc(d.email || '')}" placeholder="support@…"></label></span>` : ''}
         ${person ? `<button class="pill" data-dmore="${d.id}" title="${L('نفس الشخص بعملة تانية', 'The same person in another currency')}">＋ ${L('عملة تانية', 'Another currency')}</button>` : ''}
         <small>${done ? L('✅ خلص', '✅ Paid off') : `${fresh ? L('المبلغ', 'Amount') : L('الباقي', 'Left')} ${ed(`debts:${d.id}:left`, r.left, { n: true })} ${CUR[cu].n}`}${r.paid + (+d.plan?.pre || 0) > 0.5 ? ` · ${L('اتسدّد', 'paid')} ${fmt(r.paid + (+d.plan?.pre || 0))}` : ''}${d.kind === 'tabby' ? ` · ${L('من غير ربا', 'no riba')}${d.total ? ` · ${L('الإجمالي', 'total')} ${fmt(d.total)}` : ''}` : ''}</small>
         ${done || fresh ? '' : `<div class="dextra">
@@ -2663,14 +2663,69 @@ async function restoreView() {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-restoreview]')) { e.stopPropagation(); restoreView(); } });
 
-// 📇 رقم وإيميل اللي ليه الدين (كشف الأمانة، 2026-12-03)
+// 📇 رقم وإيميل اللي ليه الدين (كشف الأمانة، 2026-12-03) — الرقم بكود الدولة من قايمة (js/tools/phone-cc.js)
+const D_CC = { AED: '+971', EGP: '+20', SAR: '+966', KWD: '+965', QAR: '+974', BHD: '+973', OMR: '+968', JOD: '+962', USD: '+1', GBP: '+44', EUR: '+49' };
+function dPhone(d) {
+  const P = window.PhoneCC; if (!P) return `<input dir="ltr" inputmode="tel" data-dphone="${d.id}" value="${esc(d.phone || '')}" placeholder="+20 100…">`;
+  const ph = P.split(d.phone, D_CC[cOf(d)] || '+20');
+  return `${P.select(`data-dcc="${d.id}"`, ph.cc)} <input dir="ltr" inputmode="tel" data-dphone="${d.id}" value="${esc(ph.num)}" placeholder="10 1234 5678">`;
+}
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-dcontact]'); if (!b) return; UI.dcontact = UI.dcontact === b.dataset.dcontact ? null : b.dataset.dcontact; render(); });
 document.addEventListener('change', e => {
-  const t = e.target, k = t.matches?.('[data-dphone]') ? 'phone' : t.matches?.('[data-demail]') ? 'email' : null; if (!k) return;
-  const x = debts().find(y => y.id === (t.dataset.dphone || t.dataset.demail)); if (!x) return;
-  const v = t.value.trim().slice(0, 200); if (v) x[k] = v; else delete x[k];
+  const t = e.target, k = t.matches?.('[data-dphone],[data-dcc]') ? 'phone' : t.matches?.('[data-demail]') ? 'email' : null; if (!k) return;
+  const id = t.dataset.dphone || t.dataset.dcc || t.dataset.demail, x = debts().find(y => y.id === id); if (!x) return;
+  let v;
+  if (k === 'phone' && window.PhoneCC) {
+    const cc = document.querySelector(`[data-dcc="${id}"]`)?.value, num = document.querySelector(`[data-dphone="${id}"]`)?.value;
+    v = window.PhoneCC.join(cc, num);
+  } else v = t.value.trim().slice(0, 200);
+  if (v) x[k] = v; else delete x[k];
   save(); sfx.select();
 });
+/* 📞 owner, 2026-12-03: anyone he borrowed money from (🤝 سلفة من حد) MUST have a number with its country code,
+   so the estate letter can reach them. Opening Floosy asks, one popup per person, for every one still missing;
+   a new one is asked as soon as it has a name and an amount. "بعدين" only puts it off until the next opening. */
+const needsPhone = d => d && d.kind === 'person' && d.name && !d.phone && (UI.R ? dLeft(UI.R, d) : +d.balance || 0) > 0.5;
+const PH = { asked: new Set(), open: false };
+function askPhones(only) {
+  if (PH.open || !window.PhoneCC) return;
+  if (!$('#pin').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) { setTimeout(() => askPhones(only), 1500); return; }
+  const list = debts().filter(d => needsPhone(d) && (!only || !PH.asked.has(d.id)));
+  if (!list.length) return;
+  PH.open = true;
+  let i = 0;
+  const box = document.createElement('div'); box.className = 'pin'; document.body.appendChild(box);
+  const close = () => { box.remove(); PH.open = false; };
+  const step = () => {
+    if (i >= list.length) { close(); render(); toast?.(L('✅ كل الأرقام اتسجّلت', '✅ All numbers saved')); return; }
+    const d = list[i]; PH.asked.add(d.id);
+    const ph = window.PhoneCC.split('', D_CC[cOf(d)] || '+20');
+    box.innerHTML = `<form class="glass ctl" autocomplete="off" style="text-align:right;direction:rtl">
+      <small>📞 ${L(`خطوة ${i + 1} من ${list.length}`, `Step ${i + 1} of ${list.length}`)}</small>
+      <b>${L(`رقم <span class="dmask">${esc(d.name)}</span> اللي خدت منه سلفة`, `The number of <span class="dmask">${esc(d.name)}</span>, who lent you money`)}</b>
+      <small>${L('عليك له', 'You owe')} <b dir="ltr">${fmt(dLeft(UI.R || ctx().R, d), 2)} ${CUR[cOf(d)].s}</b> · ${L('الرقم ده بيروح في كشف الأمانة عشان أهلك يقدروا يوصلوله ويسدّوه.', 'It goes in the estate statement so your family can reach and repay them.')}</small>
+      <div style="display:flex;gap:6px;direction:ltr">${window.PhoneCC.select('data-ph-cc style="max-width:48%;font:inherit;padding:8px;border-radius:12px"', ph.cc)}<input data-ph-num inputmode="tel" required placeholder="10 1234 5678" style="flex:1;font:inherit;padding:8px;border-radius:12px;letter-spacing:normal;font-size:1.1rem"></div>
+      <input data-ph-mail type="email" dir="ltr" placeholder="${L('الإيميل (لو تعرفه)', 'Email (if you know it)')}" style="font:inherit;padding:8px;border-radius:12px;letter-spacing:normal;font-size:1rem">
+      <small data-ph-err style="color:#ff8a7d"></small>
+      <div class="pin-btns"><button class="btn primary">${i + 1 < list.length ? L('احفظ ← اللي بعده', 'Save → next') : L('✅ احفظ', '✅ Save')}</button><button class="btn ghost" type="button" data-ph-later>${L('بعدين', 'Later')}</button></div>
+    </form>`;
+    const f = box.querySelector('form'), num = f.querySelector('[data-ph-num]');
+    setTimeout(() => num.focus(), 50);
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const v = window.PhoneCC.join(f.querySelector('[data-ph-cc]').value, num.value), m = f.querySelector('[data-ph-mail]').value.trim();
+      if (v.replace(/\D/g, '').length < 7) { f.querySelector('[data-ph-err]').textContent = L('اكتب الرقم كامل', 'Type the full number'); sfx.err?.(); return; }
+      d.phone = v; if (m) d.email = m.slice(0, 200);
+      save(); sfx.select(); i++; step();
+    });
+    f.querySelector('[data-ph-later]').addEventListener('click', () => { close(); render(); });
+  };
+  step();
+}
+// at every opening (after the PIN), and whenever a new lender gets a name and an amount
+setTimeout(() => askPhones(false), 2500);
+document.addEventListener('focusout', () => setTimeout(() => { if (debts().some(d => needsPhone(d) && !PH.asked.has(d.id))) askPhones(true); }, 1200));
+
 // ميعاد سداد الدين (تاريخ واحد)
 document.addEventListener('change', e => {
   if (!e.target.matches?.('[data-ddue]')) return;

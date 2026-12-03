@@ -233,7 +233,7 @@ const egpLine = (v, c) => (FX && c !== "EGP" && FX.rate[c] ? `<br><small dir="rt
 const amount = (v, c) => `<span dir="ltr" style="font-size:17px;font-weight:800;color:#17181f;white-space:nowrap;">${money(v)}</span> ${curPill(c)}${egpLine(v, c)}`;
 const sumBy = (rows) => { const t = {}; for (const [c, v] of rows) t[c] = (t[c] || 0) + v; return t; };
 const subtotal = (t) => Object.entries(t).map(([c, v]) => amount(v, c)).join(" &nbsp; ") || "—";
-const contactHtml = (x) => [x.phone && `📞 <span dir="ltr">${he(x.phone)}</span>`, x.email && `✉️ <a dir="ltr" href="mailto:${he(x.email)}" style="color:#5e50b5;">${he(x.email)}</a>`].filter(Boolean).join("<br>") || `<span style="color:#B42318;">⚠️ مفيش بيانات تواصل</span>`;
+const contactHtml = (x) => [x.phone && `📞 <a dir="ltr" href="https://wa.me/${String(x.phone).replace(/\D/g, "")}" style="color:#05603A;text-decoration:none;font-weight:700;">${he(x.phone)}</a> <small style="color:#9aa3b2;">(واتساب)</small>`, x.email && `✉️ <a dir="ltr" href="mailto:${he(x.email)}" style="color:#5e50b5;">${he(x.email)}</a>`].filter(Boolean).join("<br>") || `<span style="color:#B42318;">⚠️ مفيش بيانات تواصل</span>`;
 const P = (t) => `<p style="margin:0 0 16px 0;font-size:16px;line-height:1.8;color:#3f4152;">${t}</p>`;
 const B = (t) => `<b style="color:#17181f;">${t}</b>`;
 const TH = (t) => `<th style="padding:10px 8px;background:#1F2937;color:#fff;font-size:13px;font-weight:700;text-align:right;">${t}</th>`;
