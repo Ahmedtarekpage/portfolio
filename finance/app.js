@@ -1054,7 +1054,10 @@ function stabilityPace(c) {
 }
 // أهداف الأمان أوتوماتيك (طلب صاحب الحساب، 2026-11-20): شهر أساسيات البلدين، و5 شهور × أغلى وضع. بتتحدث مع أي تغيير في البنود
 const SIT_N = () => ({ 'AED+AED': L('إنت ومراتك في الإمارات', 'you and your wife in the UAE'), 'AED+EGP': L('إنت في الإمارات ومراتك في مصر', 'you in the UAE, your wife in Egypt'), 'EGP+EGP': L('إنت ومراتك في مصر', 'you and your wife in Egypt') });
+// 🛟 (owner, 2026-12-04) أول هدف للأمان: 100 ألف جنيه، وبعده هدف الـ5 شهور. الـ100 ألف جزء منه (محطة على السكة)
+const SAFE_EGP = () => +S.safeEgp > 0 ? +S.safeEgp : 100000;
 const spareList = R => [
+  ...(rate('EGP') > 0 && SAFE_EGP() * rate('EGP') < R.lastSpare - 0.5 ? [{ id: 'egp', name: L(`🇪🇬 أول ${fmt(SAFE_EGP())} جنيه`, `🇪🇬 First ${fmt(SAFE_EGP())} EGP`), amt: SAFE_EGP() * rate('EGP'), how: L(`${fmt(SAFE_EGP())} جنيه بسعر النهارده (1 جنيه = ${fmt(rate('EGP'), 4)} Đ) — محطة على سكة هدف الـ${SAFE_MONTHS} شهور`, `${fmt(SAFE_EGP())} EGP at today's rate (1 EGP = ${fmt(rate('EGP'), 4)} Đ) — a milestone on the way to the ${SAFE_MONTHS}-month goal`) }] : []),
   { id: 'm5', name: L(`${SAFE_MONTHS} شهور في أسوأ حالة`, `${SAFE_MONTHS} months, worst case`), amt: R.lastSpare, how: L(`${SAFE_MONTHS} × ${fmt(R.worst.amount)} (أغلى وضع: ${SIT_N()[R.worst.sit]}، بكل البنود كاملة)`, `${SAFE_MONTHS} × ${fmt(R.worst.amount)} (most expensive: ${SIT_N()[R.worst.sit]}, every item in full)`) },
 ];
 /** تاريخ متوقع لكل محطة أمان: بنمشّي الشهور الجاية بنفس القواعد (المرتب المتوقع + متوسط الدخل الجانبي، والدين بيتسد الأول) */
@@ -1540,6 +1543,21 @@ function analyticsData(c) {
   let debt = R.debt, stab = R.stabilityAED, inv = R.growthAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next), debtDone = debt <= 0.5, firstFull = false;
   const rew = Math.max(0, R.rewardAED), proj = [], events = [];
   const pending = spareList(R).map(t => ({ n: t.name, amt: t.amt })).filter(t => stab < t.amt - 0.5).sort((a, b) => a.amt - b.amt);
+  // 💳 (owner, 2026-12-04) كل دين لوحده بصورته وإمتى يخلص، بنفس ترتيب السداد اللي في المحرّك (الأول في الليستة الأول)
+  const dq = debts().filter(d => R.debts[d.id]?.on && (R.debts[d.id].left || 0) > 0.5).map(d => ({ d, left: R.debts[d.id].left, start: R.debts[d.id].left, paidM: 0 }));
+  const who = new Map(); for (const q of dq) { const k = dWho(q.d); who.set(k, (who.get(k) || 0) + 1); }
+  const payQ = (amt, t, i) => {
+    for (const q of dq) {
+      if (amt <= 0) break; if (q.left <= 0.5) continue;
+      const y = Math.min(amt, q.left); q.left -= y; amt -= y;
+      if (q.left <= 0.5) {
+        const k = dWho(q.d), n = who.get(k) - 1; who.set(k, n); if (n > 0) continue; // نفس الشخص في أكتر من عملة: لما آخر واحد فيهم يخلص
+        const all = dq.filter(z => dWho(z.d) === k), tot = all.reduce((a, z) => a + z.start, 0), cu = cOf(q.d);
+        events.push({ t, i: dAvatar(q.d, 34), h: L(`${esc(q.d.name)}${q.d.item ? ` (${esc(q.d.item)})` : ''} يخلص ✅`, `${esc(q.d.name)}${q.d.item ? ` (${esc(q.d.item)})` : ''} paid off ✅`),
+          s: L(`باقي دلوقتي ${fmt(tot)} Đ${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · بيخلص بعد ${plural(i + 1, 'قبض', 'قبضين', 'قبضات', 'قبض')} من مرتبك`, `${fmt(tot)} Đ left now${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · done after ${EN_N(i + 1, 'payday')}`), kind: 'win' });
+      }
+    }
+  };
   for (let i = 0; i < 360; i++) {
     const sf = salaryFor(P), t = Math.max(P.getTime(), today0);
     const a = splitIncome({ net: sf.amount * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)), // المرتب بس: الدخل الجانبي مش مضمون (زي كارت الفلوس الحرّة)
@@ -1548,7 +1566,8 @@ function analyticsData(c) {
     const pay = Math.min(g, debt); debt -= pay; inv += g - pay; stab += st;
     if (i === 0 && !pi.none) events.push({ t, i: '💰', h: L(`القبض الجاي: ${fmt(sf.amount)} Đ`, `Next payday: ${fmt(sf.amount)} Đ`), s: sf.full ? L(`مرتب شغل شهر ${workMonth(P)} كامل`, `Full salary for your work in ${workMonth(P)}`) : partNote(sf) });
     else if (i > 0 && !firstFull && sf.full && !pi.sf.full) { firstFull = true; events.push({ t, i: '💵', h: L(`أول مرتب كامل: ${fmt(sf.amount)} Đ`, `First full salary: ${fmt(sf.amount)} Đ`), s: L(`عن شغل شهر ${workMonth(P)}`, `For your work in ${workMonth(P)}`) }); }
-    if (!debtDone && debt <= 0.5) { debtDone = true; events.push({ t, i: '💳', h: L(`${esc(dName())} يخلص`, `${esc(dName())} paid off`), s: L('ومن بعدها نصيب النمو يبقى استثمار 📈', 'After that, the Growth share goes to investing 📈'), kind: 'win' }); }
+    payQ(pay, t, i);
+    if (!debtDone && debt <= 0.5) { debtDone = true; events.push({ t, i: '💳', h: dq.length > 1 ? L('🎉 كل الديون خلصت', '🎉 All debts paid off') : L(`${esc(dName())} يخلص`, `${esc(dName())} paid off`), s: L('ومن بعدها نصيب النمو يبقى استثمار 📈', 'After that, the Growth share goes to investing 📈'), kind: 'win' }); }
     while (pending.length && stab >= pending[0].amt - 0.5) { const m = pending.shift(); events.push({ t, i: '🛟', h: L(`محطة الأمان: ${esc(m.n)}`, `Safety milestone: ${esc(m.n)}`), s: L(`الأمان يوصل ${fmt(m.amt)} Đ`, `Safety reaches ${fmt(m.amt)} Đ`), kind: 'win' }); }
     if (i < 36) proj.push({ t, v: stab + inv + rew + essNow - debt }); // الأساسيات اللي معاك ثابتة (كل دورة بتتملى وتتصرف)
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
@@ -4097,7 +4116,7 @@ function nextCards(R, inDebt) {
   const bar = (pct, col) => `<span class="dc-prog"><i style="width:${Math.round(Math.min(1, pct) * 100)}%;background:${col}"></i></span>`;
   let safeDone = true;
   try {
-    const t = spareList(R)[0], have = R.stabilityAED || 0;
+    const t = spareList(R).at(-1), have = R.stabilityAED || 0;
     if (t && t.amt > 0.5) {
       safeDone = have >= t.amt - 0.5;
       const sd = spareDates(c), dt = safeDone ? null : sd.at(t.amt), now = !inDebt && !safeDone;
