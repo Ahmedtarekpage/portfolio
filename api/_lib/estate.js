@@ -534,7 +534,7 @@ export async function handleEstate(req, res, sql) {
 
   // send the trusted person's statement to the owner only, to see exactly what they would get
   if (req.query.part === "preview" && req.method === "POST") {
-    if (!mailConfig().configured) return json(res, 503, { error: "الإيميل مش متظبط" });
+    if (!mailConfig().configured) return json(res, 503, { error: "خدمة الإيميل مش متظبطة على الموقع (BREVO_API_KEY أو RESEND_API_KEY)" });
     const [n] = await sql`SELECT value FROM app_settings WHERE key = 'notify_email'`;
     const to = (n && n.value) || mailConfig().replyTo;
     // as if it were day 37: the first trusted person's greeting, real dates from now
@@ -548,7 +548,8 @@ export async function handleEstate(req, res, sql) {
     const msgs = [m];
     if (sample) { const c = clientMessage({ ...sample, email: to }, { ...dates, from: new Date(now - CLIENT_DAYS * DAY).toISOString(), days: CLIENT_DAYS }, st.fx); c.subject = "🧪 تجربة (رسالة الطالب) — " + c.subject; msgs.push(c); }
     const r = await sendBatch(msgs);
-    return json(res, r.sent ? 200 : 502, { ok: !!r.sent, to, error: r.error });
+    if (!r.sent) console.error("estate preview send failed:", r.error);
+    return json(res, r.sent ? 200 : 502, { ok: !!r.sent, to, error: r.sent ? undefined : "الإيميل ما اتبعتش: " + (r.error || "سبب مش معروف") });
   }
 
   return json(res, 405, { error: "Method not allowed" });

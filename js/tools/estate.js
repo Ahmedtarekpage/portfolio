@@ -7,7 +7,7 @@
   var API = "/api/sessions?resource=estate";
   var CSS = "\
 .est-bg{position:fixed;inset:0;background:rgba(8,10,16,.62);z-index:9999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px}\
-.est{direction:rtl;text-align:right;font-family:Cairo,'Geeza Pro',system-ui,sans-serif;background:#161922;color:#eef0f4;border-radius:18px;max-width:760px;width:100%;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5);line-height:1.6}\
+.est,.est *{box-sizing:border-box}.est{direction:rtl;text-align:right;font-family:Cairo,'Geeza Pro',system-ui,sans-serif;background:#161922;color:#eef0f4;border-radius:18px;max-width:760px;width:100%;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5);line-height:1.6}\
 .est h2{font-size:22px;margin:0 0 4px}.est h3{font-size:17px;margin:18px 0 8px;color:#ffd36b}\
 .est small,.est .mut{color:#9aa3b2}.est .x{float:left;background:none;border:0;color:#eef0f4;font-size:22px;cursor:pointer}\
 .est .card{background:#20242f;border-radius:12px;padding:10px 12px;margin:6px 0}\
@@ -15,7 +15,7 @@
 .est button.b{background:#2c3242;color:#eef0f4;border:1px solid #3a4154;border-radius:999px;padding:5px 12px;font:inherit;font-size:14px;cursor:pointer}\
 .est button.b:hover{background:#384057}.est button.p{background:#3ecf8e;color:#0b1a12;border-color:#3ecf8e}.est button.r{color:#ff8a7d}\
 .est input,.est select{background:#0f1218;color:#eef0f4;border:1px solid #3a4154;border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;min-width:0}\
-.est .f{display:grid;grid-template-columns:1fr 1fr;gap:6px}.est .f input,.est .f select{width:100%}\
+.est .f{display:grid;grid-template-columns:1fr 1fr;gap:6px}.est .f input,.est .f select{width:100%}.est .f>*{min-width:0}.est .f span select{width:42%;flex:none}.est .f span input{min-width:0}\
 .est .bar{height:8px;background:#2c3242;border-radius:9px;overflow:hidden;margin:6px 0}.est .bar i{display:block;height:100%;background:linear-gradient(90deg,#3ecf8e,#ffb44d,#ff6b5b)}\
 .est ol{padding-right:20px;margin:4px 0}.est .tot{font-weight:700;color:#3ecf8e}\
 .est .msg{color:#ffb44d;min-height:1em;font-size:14px}\
@@ -38,7 +38,14 @@
     var n = state && state.missed ? state.missed.length : 0;
     document.querySelectorAll("[data-estate-count]").forEach(function (el) { el.textContent = n ? String(n) : ""; el.hidden = !n; });
   }
-  function say(t) { var m = root && root.querySelector(".msg"); if (m) m.textContent = t || ""; }
+  function say(t, bad) {
+    var m = root && root.querySelector(".msg"); if (m) m.textContent = t || "";
+    var n = document.getElementById("est-note");
+    if (!n) { n = document.createElement("div"); n.id = "est-note"; document.body.appendChild(n); }
+    n.setAttribute("style", "position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:10001;direction:rtl;font:600 15px Cairo,system-ui,sans-serif;padding:12px 18px;border-radius:12px;max-width:92vw;box-shadow:0 8px 30px rgba(0,0,0,.4);" + (bad ? "background:#ff6b5b;color:#fff" : "background:#3ecf8e;color:#0b1a12"));
+    n.textContent = t || ""; n.hidden = !t;
+    clearTimeout(say.t); say.t = setTimeout(function () { n.hidden = true; }, bad ? 9000 : 6000);
+  }
 
   function draw() {
     var s = state, st = s.statement; FX = st.fx; var pct = Math.min(100, Math.round((s.days / s.send_days) * 100));
@@ -99,7 +106,7 @@
   function phoneBox(v) {
     var P = window.PhoneCC; if (!P) return '<input name="phone" dir="ltr" inputmode="tel" value="' + esc(v) + '" placeholder="+20 100…">';
     var ph = P.split(v, "+20");
-    return '<span style="display:flex;gap:4px">' + P.select('name="cc" style="max-width:46%"', ph.cc) + '<input name="phone" dir="ltr" inputmode="tel" value="' + esc(ph.num) + '" placeholder="10 1234 5678" style="flex:1"></span>';
+    return '<span style="display:flex;gap:4px">' + P.select('name="cc"', ph.cc) + '<input name="phone" dir="ltr" inputmode="tel" value="' + esc(ph.num) + '" placeholder="10 1234 5678" style="flex:1"></span>';
   }
   function sex(v) { return '<select name="gender" aria-label="ولد ولا بنت"><option value="">👤 ولد ولا بنت؟</option><option value="f"' + (v === "f" ? " selected" : "") + '>👩 بنت / ست (الرسالة تكلّمها)</option><option value="m"' + (v === "m" ? " selected" : "") + '>👨 ولد / راجل (الرسالة تكلّمه)</option></select>'; }
 
@@ -121,9 +128,11 @@
       if (!confirm("تمسح الشخص ده؟")) { b.disabled = false; return; }
       p = call(API + "&part=trusted&id=" + id, { method: "DELETE" }).then(load).then(function () { say("🗑 اتمسح"); });
     } else if (act === "preview") {
-      p = call(API + "&part=preview", { method: "POST", body: { person_id: id ? +id : 0 } }).then(function (r) { say("📨 اتبعت على " + r.to + " — شوف الإيميل (وملف الـExcel معاه)"); });
+      var label = b.textContent; b.textContent = "⏳ بيتبعت… استنى ثواني";
+      say("⏳ بجهّز الرسالة بأرقامك وأسعار النهارده وببعتها…");
+      p = call(API + "&part=preview", { method: "POST", body: { person_id: id ? +id : 0 } }).then(function (r) { b.textContent = "✅ اتبعت"; say("📨 اتبعت على " + r.to + " — شوف الإيميل (وملف الـExcel معاه)"); setTimeout(function () { if (b.isConnected) b.textContent = label; }, 5000); }, function (err) { b.textContent = label; throw err; });
     }
-    if (p) p.catch(function (err) { say("⚠️ " + err.message); }).then(function () { b.disabled = false; });
+    if (p) p.catch(function (err) { say("⚠️ " + err.message, true); }).then(function () { b.disabled = false; });
   }
 
   document.addEventListener("click", function (e) { if (e.target.closest("[data-estate-open]")) { e.preventDefault(); open(); } });
