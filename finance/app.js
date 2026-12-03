@@ -201,7 +201,7 @@ const UI = { open: new Set(['v-growth']), goldLive: false, prevTotal: 0 };
 /* ───────────── الحسابات المشتقة ───────────── */
 // دخل شهر I قصاد أساسيات E بالقواعد الحقيقية (splitIncome): وقت الدين الفلوس الحرّة 2.5% والأمان لحد شهر والباقي للدين
 function routed(a, R, I = a.essentials + a.growth + a.stability + a.reward, E = a.essentials + a.deficit) {
-  const sp = splitIncome({ net: I, need: E, E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare });
+  const sp = splitIncome({ net: I, need: E, E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt });
   const debt = Math.min(sp.growth, R.debt);
   return { ...a, essentials: sp.essentials, growth: sp.growth, stability: sp.stability, reward: sp.reward, debt, invest: sp.growth - debt, capped: sp.capped, debtOn: R.debt > 0.5 };
 }
@@ -1069,7 +1069,7 @@ function spareDates(c) {
   const goals = [...new Set(spareList(R).map(t => t.amt))].filter(a => stab < a - 0.5).sort((a, b) => a - b);
   for (let i = 0; i < 480 && goals.length; i++) {
     const I = (salaryFor(P).amount + SH.half) * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)); // المرتب + نص متوسط الجانبي
-    const a = splitIncome({ net: I, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare });
+    const a = splitIncome({ net: I, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare, debt });
     debt -= Math.min(a.growth, debt); stab += a.stability;
     while (goals.length && stab >= goals[0] - 0.5) out.set(goals.shift(), new Date(P));
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
@@ -1098,7 +1098,7 @@ function cardSpare(c) {
     ${mix}
     <h3>${L('الأهداف', 'Targets')}</h3>
     <ul class="list">${rows}</ul>
-    <p class="note">${L(`💳 وعليك دين: الأمان ما بياخدش حاجة، ونصيبه كله بيروح للدين (الأساسيات ماسكة الدورة دي + 10 أيام).<br>✅ من غير دين: بياخد نصيبه لحد الـ${SAFE_MONTHS} شهور، وبعدها نصيبه بيروح للاستثمار 📈.<br>🔄 الأهداف بتتحسب لوحدها، وبتتغير أول ما تغيّر أي بند في الأساسيات.`, `💳 While in debt: Safety takes nothing, and its whole share goes to the debt (Essentials already hold this cycle + 10 days).<br>✅ Without debt: it takes its share up to ${SAFE_MONTHS} months, then its share goes to investing 📈.<br>🔄 The targets are calculated automatically and change as soon as you change any essentials item.`)}</p>`);
+    <p class="note">${L(`💳 وعليك دين: الأمان ما بياخدش حاجة، ونصيبه كله بيروح للدين (الأساسيات ماسكة الدورة دي + 10 أيام).<br>✅ من غير دين: <b>الأمان الأول</b>، من اللي فاضل بعد الأساسيات: فلوس حرّة 5% · استثمار 10% · والباقي (85%) للأمان لحد الـ${SAFE_MONTHS} شهور. بعدها نسب الفيديو (50% استثمار · 30% أمان · 20% فلوس حرّة)، ونصيب الأمان بيروح للاستثمار 📈.<br>🔄 الأهداف بتتحسب لوحدها، وبتتغير أول ما تغيّر أي بند في الأساسيات.`, `💳 While in debt: Safety takes nothing, and its whole share goes to the debt (Essentials already hold this cycle + 10 days).<br>✅ Without debt: <b>Safety first</b>. Of what's left after Essentials: free money 5% · investing 10% · the rest (85%) to Safety until it reaches ${SAFE_MONTHS} months. After that the video's split (50% investing · 30% Safety · 20% free money) applies, and Safety's share goes to investing 📈.<br>🔄 The targets are calculated automatically and change as soon as you change any essentials item.`)}</p>`);
 }
 
 /** القبضات الجاية ونصيب الفلوس الحرّة من كل واحد (المرتب المتوقع + متوسط الدخل الجانبي، بنفس القواعد) */
@@ -1109,7 +1109,7 @@ function rewardPath(c, n = 120) {
   let P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next), debt = R.debt, stab = R.stabilityAED;
   for (let i = 0; i < n; i++) {
     const gross = pi.none ? 0 : salaryFor(P).amount, sad = debt > SAD_DEBT ? 0 : gross * c.sadFull, net = gross - sad;
-    const sp = splitIncome({ net, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare });
+    const sp = splitIncome({ net, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare, debt });
     const debtPay = Math.min(sp.growth, debt); debt -= debtPay; stab += sp.stability;
     out.push({ t: new Date(P), gross, sad, ess: sp.essentials, add: sp.reward, debtPay, debtAfter: debt, debtOn: debt + debtPay > 0.5 });
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
@@ -1159,7 +1159,7 @@ function cardFun(c) {
       <li><span>${qPays.length ? L(`لسه جاي ${plural(qPays.length, 'قبض واحد', 'قبضين', 'قبضات', 'قبض')} قبل آخر الربع (${qPays.map(x => `${dayName(x.t)}: ${fmt(x.add)}`).join(' · ')})`, `${EN_N(qPays.length, 'payday')} still to come before the quarter ends (${qPays.map(x => `${dayName(x.t)}: ${fmt(x.add)}`).join(' · ')})`) : L('مفيش قبض تاني قبل آخر الربع', 'No more paydays before the quarter ends')}</span><b dir="ltr">+ ${fmt(qAdd)}</b></li>
       <li class="sum"><span>${L('يبقى أقصى حاجة تصرفها', 'So the most you can spend is')}</span><b dir="ltr">${fmt(proj)}</b></li></ul>
     <details class="fun-why"><summary>🧮 ${L('القبضات الجاية بتزوّد الحصّالة كام؟', 'How much will the coming paydays add to the jar?')}</summary>
-      <p class="note">${L(`محسوبة على <b>المرتب بس</b> (الدخل الجانبي مش مضمون فمش داخل). طول ما عليك دين، الفلوس الحرّة <b>2.5%</b> من المرتب والباقي بعد الأساسيات للدين. أول ما الدين يخلص، النسبة بترجع لنسب الفيديو.`, `Based on <b>salary only</b> (side income isn't guaranteed, so it's left out). While you have debt, free money is <b>2.5%</b> of the salary and the rest after Essentials goes to the debt. Once the debt is gone, it goes back to the video's ratios.`)}</p>
+      <p class="note">${L(`محسوبة على <b>المرتب بس</b> (الدخل الجانبي مش مضمون فمش داخل). طول ما عليك دين، الفلوس الحرّة <b>2.5%</b> من المرتب والباقي بعد الأساسيات للدين. أول ما الدين يخلص: من اللي فاضل فلوس حرّة 5% واستثمار 10% والباقي للأمان لحد الـ5 شهور، وبعدها نسب الفيديو.`, `Based on <b>salary only</b> (side income isn't guaranteed, so it's left out). While you have debt, free money is <b>2.5%</b> of the salary and the rest after Essentials goes to the debt. Once the debt is gone: of what's left, free money 5%, investing 10% and the rest to Safety until it reaches 5 months, then the video's ratios.`)}</p>
       <table class="sw-t"><tr class="hd"><td>${L('القبض', 'Payday')}</td><td>${L('المرتب', 'Salary')}</td><td>🎉</td><td>💳 ${L('الدين بعده', 'Debt after')}</td></tr>
       ${path.slice(0, 8).map(x => `<tr><td>${dayName(x.t)}</td><td dir="ltr">${fmt(x.gross)}</td><td dir="ltr">+${fmt(x.add)}${x.debtOn ? ' <small class="mu">(2.5%)</small>' : ''}</td><td dir="ltr">${fmt(x.debtAfter)}</td></tr>`).join('')}</table>
       ${(() => { const dz = path.find(x => x.debtOn && x.debtAfter <= 0.5); return dz ? `<p class="note">💳 ${L(`الدين متوقع يخلص <b>${full(dz.t)}</b>، وبعدها الحصّالة بتاخد أكتر بكتير.`, `The debt is expected to be gone by <b>${full(dz.t)}</b>, and after that the jar gets a lot more.`)}</p>` : ''; })()}
@@ -1353,7 +1353,7 @@ function payInfo(c) {
   const sal = sf.amount, debtOn = c.R.debt > 0.5, net = sal * (1 - c.sadPct);
   const carry = Math.max(0, c.mo.essAlloc - Math.max(c.mo.essSpent, c.Ec)); // نفس ترحيل المحرّك للدورة الجاية
   const need = due ? (debtOn ? c.Ec + c.En : c.Ec) - c.mo.essAlloc : (debtOn ? c.R.E + c.En : c.R.E) - carry;
-  const sp = splitIncome({ net, need, inc: due ? c.mo.income : 0, E: due ? c.Ec : c.R.E, debtOn, stab: c.R.stabilityAED, starter: c.R.starter, cap: c.R.lastSpare });
+  const sp = splitIncome({ net, need, inc: due ? c.mo.income : 0, E: due ? c.Ec : c.R.E, debtOn, stab: c.R.stabilityAED, starter: c.R.starter, cap: c.R.lastSpare, debt: c.R.debt });
   const debt = Math.min(sp.growth, c.R.debt);
   const prev = { sadaqa: sal * c.sadPct, essentials: sp.essentials, debt, invest: sp.growth - debt, stability: sp.stability, reward: sp.reward };
   return { got, due, next, days, prev, sf, amount: sal };
@@ -1542,6 +1542,9 @@ function analyticsData(c) {
   const sideAvg = sideAverage(S, R, c.ym, rate), SH = sideHalf(S, R, c.ym, rate);
   let debt = R.debt, stab = R.stabilityAED, inv = R.growthAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next), debtDone = debt <= 0.5, firstFull = false;
   const rew = Math.max(0, R.rewardAED), proj = [], events = [];
+  // 💼 (owner, 2026-12-04) المحفظة كلها بعد كل قبض: الأساسيات والدين والأمان والاستثمار، والصافي سالب ولا موجب
+  const wallet = { now: { t: today0, v: net, debt: R.debt, stab: R.stabilityAED, inv: R.growthAED, rew, ess: essNow }, rows: [] };
+  let plus = net > 0.5, afterPlus = 0;
   const pending = spareList(R).map(t => ({ n: t.name, amt: t.amt })).filter(t => stab < t.amt - 0.5).sort((a, b) => a.amt - b.amt);
   // 💳 (owner, 2026-12-04) كل دين لوحده بصورته وإمتى يخلص، بنفس ترتيب السداد اللي في المحرّك (الأول في الليستة الأول)
   const dq = debts().filter(d => R.debts[d.id]?.on && (R.debts[d.id].left || 0) > 0.5).map(d => ({ d, left: R.debts[d.id].left, start: R.debts[d.id].left, paidM: 0 }));
@@ -1562,15 +1565,22 @@ function analyticsData(c) {
     const sf = salaryFor(P), t = Math.max(P.getTime(), today0);
     const a = splitIncome({ net: (sf.amount + SH.half) * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)), // + نص متوسط الجانبي
       // المرتب بس: الدخل الجانبي مش مضمون (زي كارت الفلوس الحرّة)
-      need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: lastSpare });
+      need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: lastSpare, debt });
     let g = a.growth, st = a.stability;
     const pay = Math.min(g, debt); debt -= pay; inv += g - pay; stab += st;
     if (i === 0 && !pi.none) events.push({ t, i: '💰', h: L(`القبض الجاي: ${fmt(sf.amount)} Đ`, `Next payday: ${fmt(sf.amount)} Đ`), s: sf.full ? L(`مرتب شغل شهر ${workMonth(P)} كامل`, `Full salary for your work in ${workMonth(P)}`) : partNote(sf) });
     else if (i > 0 && !firstFull && sf.full && !pi.sf.full) { firstFull = true; events.push({ t, i: '💵', h: L(`أول مرتب كامل: ${fmt(sf.amount)} Đ`, `First full salary: ${fmt(sf.amount)} Đ`), s: L(`عن شغل شهر ${workMonth(P)}`, `For your work in ${workMonth(P)}`) }); }
     payQ(pay, t, i);
-    if (!debtDone && debt <= 0.5) { debtDone = true; events.push({ t, i: '💳', h: dq.length > 1 ? L('🎉 كل الديون خلصت', '🎉 All debts paid off') : L(`${esc(dName())} يخلص`, `${esc(dName())} paid off`), s: L('ومن بعدها نصيب النمو يبقى استثمار 📈', 'After that, the Growth share goes to investing 📈'), kind: 'win' }); }
+    if (!debtDone && debt <= 0.5) { debtDone = true; events.push({ t, i: '💳', h: dq.length > 1 ? L('🎉 كل الديون خلصت', '🎉 All debts paid off') : L(`${esc(dName())} يخلص`, `${esc(dName())} paid off`), s: L('ومن بعدها الأمان الأول 🛟: 85% من اللي فاضل للأمان، 10% استثمار، 5% فلوس حرّة', 'After that, Safety first 🛟: 85% of what is left to Safety, 10% investing, 5% free money'), kind: 'win' }); }
     while (pending.length && stab >= pending[0].amt - 0.5) { const m = pending.shift(); events.push({ t, i: '🛟', h: L(`محطة الأمان: ${esc(m.n)}`, `Safety milestone: ${esc(m.n)}`), s: L(`الأمان يوصل ${fmt(m.amt)} Đ`, `Safety reaches ${fmt(m.amt)} Đ`), kind: 'win' }); }
-    if (i < 36) proj.push({ t, v: stab + inv + rew + essNow - debt }); // الأساسيات اللي معاك ثابتة (كل دورة بتتملى وتتصرف)
+    const nv = stab + inv + rew + essNow - debt;
+    if (i < 36) proj.push({ t, v: nv }); // الأساسيات اللي معاك ثابتة (كل دورة بتتملى وتتصرف)
+    if (wallet.rows.length < 36 && (afterPlus < 6 || wallet.rows.length < 12)) {
+      const gross = sf.amount + SH.half;
+      wallet.rows.push({ t, gross, sad: gross - (sf.amount + SH.half) * (1 - (debt + pay > SAD_DEBT ? 0 : c.sadFull)), ess: a.essentials, debtPay: pay, stabAdd: st, invAdd: g - pay, fun: a.reward, debt, stab, inv, v: nv, cross: !plus && nv > 0.5 });
+      if (plus) afterPlus++;
+    }
+    if (!plus && nv > 0.5) { plus = true; events.push({ t, i: '💼', h: L('الصافي يبقى موجب 🎉', 'Net worth turns positive 🎉'), s: L(`كل اللي معاك ناقص كل اللي عليك = <b dir="ltr">+${fmt(nv)}</b> Đ`, `Everything you have minus everything you owe = <b dir="ltr">+${fmt(nv)}</b> Đ`), kind: 'win' }); }
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
   }
   for (const m of pending) events.push({ t: Infinity, far: true, i: '🛟', h: L(`محطة الأمان: ${esc(m.n)}`, `Safety milestone: ${esc(m.n)}`), s: L(`أبعد من 30 سنة بالمعدل الحالي. محتاج دخل أعلى عشان توصل ${fmt(m.amt)} Đ.`, `More than 30 years away at the current rate. You need a higher income to reach ${fmt(m.amt)} Đ.`), kind: 'far' });
@@ -1585,7 +1595,7 @@ function analyticsData(c) {
       { k: 'sadaqa', n: L('🤲 الصدقة (قبل الصافي)', '🤲 Sadaqa (before net)'), v: cur.sad, out: true },
     ],
     allocNote: (mo.carry > 0.5 || mo.toSafety > 0.5) ? L(`مش محسوب هنا: ${mo.carry > 0.5 ? `${fmt(mo.carry)} اترحّلوا للأساسيات من الدورة اللي فاتت` : ''}${mo.carry > 0.5 && mo.toSafety > 0.5 ? '، و' : ''}${mo.toSafety > 0.5 ? `${fmt(mo.toSafety)} زيادة اتنقلت من الأساسيات للأمان` : ''}. دول مش من دخل الدورة دي.`, `Not counted here: ${mo.carry > 0.5 ? `${fmt(mo.carry)} carried into Essentials from last cycle` : ''}${mo.carry > 0.5 && mo.toSafety > 0.5 ? ', and ' : ''}${mo.toSafety > 0.5 ? `${fmt(mo.toSafety)} surplus moved from Essentials to Safety` : ''}. They're not from this cycle's income.`) : '',
-    net: { actual, proj },
+    net: { actual, proj }, wallet,
     assume: L(`التوقع ماشي على: ${pi.none ? 'من غير مرتب' : `مرتب ${fmt(S.salary)} Đ`} ${SH.half > 0.5 ? ` + <b>نص</b> متوسط الدخل الجانبي (${fmt(SH.half)} Đ من ${fmt(SH.avg)} Đ في آخر ${plural(SH.n, 'دورة', 'دورتين', 'دورات', 'دورة')}) عشان التوقع يبقى منطقي` : ' بس (لسه مفيش دخل جانبي في الدورات اللي فاتت)'}، وصدقة ${c.sadPaused ? `واقفة وقت الدين، وبترجع ${fmt(c.sadFull * 100, 2)}% بعد ما يخلص` : `${fmt(c.sadFull * 100, 2)}%`}، وأساسيات ${fmt(R.E)} Đ، وإن الفلوس الحرّة بتتصرف كلها. أي معاملة جديدة بتغيّره.`, `The forecast assumes: ${pi.none ? 'no salary' : `a salary of ${fmt(S.salary)} Đ`} ${SH.half > 0.5 ? ` + <b>half</b> your average side income (${fmt(SH.half)} Đ of ${fmt(SH.avg)} Đ over the last ${EN_N(SH.n, 'cycle')}) to keep it realistic` : ' only (no side income in past cycles yet)'}, sadaqa ${c.sadPaused ? `paused during the debt and back to ${fmt(c.sadFull * 100, 2)}% once it's paid off` : `of ${fmt(c.sadFull * 100, 2)}%`}, essentials of ${fmt(R.E)} Đ, and that Fun free money gets fully spent. Any new transaction changes it.`),
   };
 }
@@ -2408,7 +2418,7 @@ function essExtra() {
     if (t.type === 'transfer' && (t.toBucket || t.bucket) === 'essentials' && t.to !== 'XAU') src.push([`🔁 ${L('تحويل للأساسيات', 'Transfer into Essentials')} ${B[t.bucket]?.i || ''} ${B[t.bucket]?.n || ''}`, t.date, r.inAED - (r.spread?.aed || 0)]);
   }
   const preview = v => {
-    const sp = splitIncome({ net: v, need: 0, inc: c.mo.income, E: c.mo.E || E.Ec, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare });
+    const sp = splitIncome({ net: v, need: 0, inc: c.mo.income, E: c.mo.E || E.Ec, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt });
     const dp = Math.min(sp.growth, R.debt);
     return [[`💳 ${L('سداد الدين', 'Debt payment')}`, dp], [`📈 ${L('استثمار', 'Investing')}`, sp.growth - dp], [`🛟 ${B.stability.n}`, sp.stability], [`🎉 ${B.reward.n}`, sp.reward]].filter(([, x]) => x > 0.005);
   };
@@ -2434,7 +2444,7 @@ function essExtra() {
       ${funNeg < -0.5 ? `<p class="note bad">⚠️ ${L(`الفلوس الحرّة مستلفة ${fmt(-funNeg)} من الأساسيات واتصرفت فعلًا، والسلفة بتتاخد من الزيادة دي الأول. فاللي ينفع يتوزّع بجد <b dir="ltr">${fmt(safe)}</b> بس. لو وزّعت أكتر، جيب الشهر هيبقى ناقص.`, `Free money borrowed ${fmt(-funNeg)} from Essentials and it was really spent; the loan comes out of this extra first. So only <b dir="ltr">${fmt(safe)}</b> can truly be split. Split more and this month's pocket goes short.`)}</p>` : ''}
       <div class="wiz-chips">${funNeg < -0.5 && safe > 0.5 ? `<button type="button" class="wiz-chip" data-exset="${safe}">✅ ${L('اللي ينفع بجد', 'What is really free')} · ${fmt(safe)}</button>` : ''}<button type="button" class="wiz-chip" data-exset="${max}">${L('الكل', 'All of it')} · ${fmt(max)}</button><button type="button" class="wiz-chip" data-exset="${max / 2}">${L('النص', 'Half')} · ${fmt(max / 2)}</button></div>
       ${v > 0.5 && v <= max + 0.5 ? `<table class="sw-t">${preview(v).map(([n, x]) => `<tr><td>${n}</td><td dir="ltr">${fmt(x, 2)}</td></tr>`).join('')}</table>
-        <p class="note">${R.debt > 0.5 ? L('زي أي دخل وقت الدين: الأساسيات متغطية، ونصيب النمو كله للدين، والفلوس الحرّة نصيبها الصغير.', 'Like any income while in debt: Essentials is covered, the Growth share all goes to the debt, and free money gets its small share.') : L('زي أي دخل: الأساسيات متغطية، والباقي بنسب الفيديو.', 'Like any income: Essentials is covered, the rest by the video ratios.')}</p>
+        <p class="note">${R.debt > 0.5 ? L('زي أي دخل وقت الدين: الأساسيات متغطية، ونصيب النمو كله للدين، والفلوس الحرّة نصيبها الصغير.', 'Like any income while in debt: Essentials is covered, the Growth share all goes to the debt, and free money gets its small share.') : L((R.stabilityAED < R.lastSpare - 0.5 ? 'زي أي دخل: الأساسيات متغطية، ومن الباقي فلوس حرّة 5% واستثمار 10% والباقي للأمان لحد الـ5 شهور.' : 'زي أي دخل: الأساسيات متغطية، والباقي بنسب الفيديو.'), (R.stabilityAED < R.lastSpare - 0.5 ? 'Like any income: Essentials is covered; of the rest, free money 5%, investing 10%, and the rest to Safety until it reaches 5 months.' : 'Like any income: Essentials is covered, the rest by the video ratios.'))}</p>
         ${v > safe + 0.5 && funNeg < -0.5 ? `<p class="note bad">⚠️ ${L(`ده أكتر من اللي ينفع بجد بـ ${fmt(v - safe)}`, `That is ${fmt(v - safe)} more than what is really free`)}</p>` : ''}
         <button type="button" class="btn primary" data-exgo style="width:100%">🔀 ${L(`وزّع ${fmt(v, 2)}`, `Split ${fmt(v, 2)}`)}</button>` : `<p class="note bad">${L(`اكتب رقم من 1 لـ ${fmt(max, 2)}`, `Type a number from 1 to ${fmt(max, 2)}`)}</p>`}
     </div>`;
@@ -2478,7 +2488,7 @@ function solfaSplit(m0, n0, floorM, floorN, d) {
 
 function solfaPaydays(c, amt) {
   const R = c.R, I = +S.salary || 0; if (!(I > 0)) return '';
-  const share = splitIncome({ net: I, need: R.E, E: R.E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare }).reward;
+  const share = splitIncome({ net: I, need: R.E, E: R.E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt }).reward;
   if (!(share > 0.5)) return '';
   const n = Math.ceil(amt / share);
   return L(` (~${fmt(share)} كل قبض، ${n === 1 ? 'قبضة واحدة' : n === 2 ? 'قبضتين' : `${n} قبضات`})`, ` (~${fmt(share)} each payday, ${n} payday${n > 1 ? 's' : ''})`);

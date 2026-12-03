@@ -102,11 +102,15 @@ export function allocate(I, E) {
  * قواعد صاحب الحساب (2026-11-20):
  *  💳 لو عليك دين: الصدقة واقفة (لو الدين > 100 درهم)، الأساسيات تغطي الدورة دي + 10 أيام من الجاية، الفلوس الحرّة 2.5% من الدخل
  *     (من اللي فاضل بعد الأساسيات بس)، الأمان صفر، وكل الباقي للدين.
- *  ✅ من غير دين: الأساسيات الدورة دي بس، والباقي بنسب الفيديو، والأمان لحد 5 شهور × أغلى وضع، وبعدها نصيبه للاستثمار.
+ *  ✅ من غير دين: الأساسيات الدورة دي بس، ومن الباقي فلوس حرّة 5% واستثمار 10% والباقي للأمان لحد 5 شهور × أغلى وضع (2026-12-04)،
+ *     وبعدها نسب الفيديو ونصيب الأمان للاستثمار.
  */
 export const SAD_DEBT = 100;   // الصدقة بتقف بس لو الدين أكبر من كده (درهم)
 export const FUN_DEBT = 0.025; // نصيب الفلوس الحرّة من الدخل وقت الدين (طلب صاحب الحساب، 2026-11-20: 2.5%)
 export const SAFE_MONTHS = 5;
+export const FUN_SAFE = 0.05;              // وقت "الأمان الأول" (2026-12-04): نصيب الفلوس الحرّة من اللي فاضل بعد الأساسيات
+export const INV_SAFE = 0.10;              // ونصيب الاستثمار، والباقي للأمان
+export const SAFE_FIRST_FROM = '2026-12-04'; // الدخل اللي قبل كده يفضل متقسم زي ما كان
 export const NEXT_DAYS = 10;   // وقت الدين: الأساسيات بتغطي كام يوم من الدورة الجاية
 /** أساسيات أول NEXT_DAYS يوم من الدورة اللي بعد ym (بالدرهم) */
 export const essNextDays = (s, rate, ym) => { const n = nextPeriod(ym); return essFor(s, rate, n).total * Math.min(1, NEXT_DAYS / cycleBounds(s, n).normal); }; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
@@ -126,7 +130,7 @@ export function worstMonth(s, rate) {
  * تقسيم دخل واحد (كله بالدرهم): need = الناقص في الأساسيات، inc = دخل الدورة قبله، E = أساسيات الدورة،
  * debtOn = عليك دين، stab = اللي في الأمان، starter = شهر أساسيات (هدف الأمان وقت الدين)، cap = هدف الأمان من غير دين.
  */
-export function splitIncome({ net, need, inc = 0, E, debtOn, stab = 0, starter = 0, cap = 0 }) {
+export function splitIncome({ net, need, inc = 0, E, debtOn, stab = 0, starter = 0, cap = 0, date = '', debt = null }) {
   const essentials = Math.min(net, Math.max(0, need)), rest = net - essentials;
   const at = Math.max(inc, E), b = allocate(at, E), a = allocate(at + rest, E);
   let growth = a.growth - b.growth, stability = a.stability - b.stability, reward = a.reward - b.reward, capped = false;
@@ -135,6 +139,18 @@ export function splitIncome({ net, need, inc = 0, E, debtOn, stab = 0, starter =
     reward = Math.min(rest, net * FUN_DEBT);
     stability = 0; // وقت الدين الأمان صفر ونصيبه للدين: الأساسيات ماسكة الدورة دي + 10 أيام (طلب صاحب الحساب، 2026-11-20)
     growth = rest - reward - stability;
+    // القبض اللي بيخلّص الدين: اللي يفضل بعد آخر سداد بيمشي على "الأمان الأول" (استثمار 10% والباقي للأمان لحد الهدف)
+    if (debt != null && growth > debt + 0.5 && cap > 0 && stab < cap - 0.5 && (!date || date >= SAFE_FIRST_FROM)) {
+      const extra = growth - debt, toSafe = Math.min(extra * (1 - INV_SAFE), cap - stab);
+      stability = toSafe; growth = rest - reward - stability;
+    }
+  } else if (cap > 0 && stab < cap - 0.5 && rest > 0 && (!date || date >= SAFE_FIRST_FROM)) {
+    // 🛟 الأمان الأول (طلب صاحب الحساب، 2026-12-04): من غير دين ولسه الأمان ما وصلش الـ5 شهور،
+    // من اللي فاضل بعد الأساسيات (والصدقة): فلوس حرّة 5%، استثمار 10%، والباقي (85%) للأمان لحد الهدف،
+    // واللي يفيض عنه للاستثمار. بعد ما الأمان يكمل: نسب الفيديو.
+    reward = rest * FUN_SAFE;
+    stability = Math.min(rest * (1 - FUN_SAFE - INV_SAFE), cap - stab);
+    growth = rest - reward - stability; // الاستثمار 10% + أي فايض عن هدف الأمان
   } else if (cap > 0 && stab >= cap - 0.5 && stability > 0) { growth += stability; stability = 0; capped = true; }
   return { essentials, growth, stability, reward, capped, video, rest };
 }
@@ -351,7 +367,7 @@ function replayOne(s, rate, home) {
     const x = Math.min(Math.max(0, amt), Math.max(0, (essCur[cur] || 0) * rate(cur)));
     if (!(x > 0.5)) return null;
     const r = rate(cur), debtOn = debt > 0.5;
-    const sp = splitIncome({ net: x, need: 0, inc: mo.income, E: mo.E || essCycle(s, rate, ym), debtOn, stab: stabAED(), starter, cap: lastSpare });
+    const sp = splitIncome({ net: x, need: 0, inc: mo.income, E: mo.E || essCycle(s, rate, ym), debtOn, stab: stabAED(), starter, cap: lastSpare, date, debt });
     const debtPay = Math.min(sp.growth, debt); let pay = debtPay; const paidTo = {};
     for (const d of dl) if (d.on && pay > 0) { const y = Math.min(pay, d.left); d.left -= y; pay -= y; if (y > 0) paidTo[d.id] = y; }
     debt = debtLeft();
@@ -445,7 +461,7 @@ function replayOne(s, rate, home) {
       // وقت الدين: الأساسيات تغطي الدورة دي + 10 أيام من الجاية عشان ما ترجعش تستلف (طلب صاحب الحساب، 2026-11-20). من غير دين: الدورة دي بس.
       const Enext = debtOn ? essNextDays(s, rate, ym) : 0, target = Etx + Enext, held = mo.essAlloc, stabBefore = stabAED(), debtBefore = debt;
       const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
-      const sp = splitIncome({ net, need: target - mo.essAlloc, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare });
+      const sp = splitIncome({ net, need: target - mo.essAlloc, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare, date: tx.date, debt });
       const toEss = sp.essentials, capped = sp.capped;
       const shown = allocate(mo.income + net, Etx); // الوضع (A/B/C) بالدخل الحقيقي، للشرح
       const d = { essentials: toEss, growth: sp.growth, stability: sp.stability, reward: sp.reward };

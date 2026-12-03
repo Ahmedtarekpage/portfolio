@@ -87,7 +87,7 @@ const AR_VIDEO = {
     ['بطّل تلعب في المحفظة وزوّد دخلك', 'اللي بيبني ثروة هو اللي بيحط أكتر بانتظام، مش اللي بيختار أشطر سهم.'],
   ],
   stability: [
-    ['احسب الرقم', 'أساسيات الشهر × عدد الشهور. الفيديو بيقول 5، وفلوسي بيحسبها 5 شهور × أغلى وضع (بكل البنود كاملة)، ووقت الدين الأمان صفر ونصيبه للدين.'],
+    ['احسب الرقم', 'أساسيات الشهر × عدد الشهور. الفيديو بيقول 5، وفلوسي بيحسبها 5 شهور × أغلى وضع (بكل البنود كاملة)، ووقت الدين الأمان صفر ونصيبه للدين. وبعد الدين الأمان الأول: 85% من اللي بعد الأساسيات ليه (فلوس حرّة 5% واستثمار 10%) لحد ما يكمل.'],
     ['خزّنه صح', 'تقدر توصله في 24 ساعة، صفر مخاطرة (مش بورصة ولا كريبتو)، وفي حساب بيدّي عائد عشان التضخم.'],
     ['كبّره بسرعة', 'كنسة القبض (أول ما الفلوس تنزل)، وعد التعويض (لو سحبت رجّع من أول قبض)، وأي كاش باك يروح للأمان.'],
   ],
@@ -188,7 +188,7 @@ const EN_VIDEO = {
     ['Stop fiddling with the portfolio and raise your income', 'Wealth is built by whoever puts in more, regularly, not by whoever picks the cleverest stock.'],
   ],
   stability: [
-    ['Work out the number', 'Monthly essentials × number of months. The video says 5; Floosy uses 5 months × the most expensive situation (every item in full), and while in debt Safety gets 0 and its share pays the debt.'],
+    ['Work out the number', 'Monthly essentials × number of months. The video says 5; Floosy uses 5 months × the most expensive situation (every item in full), and while in debt Safety gets 0 and its share pays the debt. After the debt, Safety comes first: 85% of what is left after Essentials goes to it (free money 5%, investing 10%) until it is full.'],
     ['Store it properly', 'Reachable within 24 hours, zero risk (no stocks, no crypto), and in an account that pays a return to keep up with inflation.'],
     ['Grow it fast', 'The payday sweep (as soon as the money lands), the payback promise (if you withdraw, refill from the next payday), and any cashback goes to Safety.'],
   ],

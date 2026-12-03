@@ -1663,3 +1663,13 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .tl .ti .dav--e { width: 34px; height: 34px; display: grid; place-items: center; }
 .live-at { grid-column: 1 / -1; margin: 0 4px 4px; font-size: .8rem; color: var(--mute); }
 .live-at b { color: #34d399; }
+
+/* 💼 المحفظة بعد كل قبض */
+.wpath{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
+.wpath>li{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px}
+.wpath>li.now{border-color:rgba(120,170,255,.45)}
+.wpath>li.cross{border-color:rgba(62,207,142,.7);background:rgba(62,207,142,.08)}
+.wpath .wh{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}
+.wpath .wv{font-size:1.1em}.wpath .wv.neg,.wpath .neg b{color:#ff7b6b}.wpath .wv.pos{color:#3ecf8e}
+.wpath .wp{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.85em;opacity:.85;margin-top:4px}
+.wpath .wp.sub{opacity:.7}

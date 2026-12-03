@@ -105,11 +105,28 @@ function timeline(D, h) {
     <div><b>${e.h}</b><small>${e.s}</small></div></li>`).join('')}</ol>`;
 }
 
+/** 💼 المحفظة كلها بعد كل قبض: الصافي (كل اللي معاك − كل اللي عليك) سالب ولا موجب */
+function walletPath(D, h) {
+  const W = D.wallet; if (!W || !W.rows.length) return `<p class="note">${tr('مفيش قبض متوقع لسه.', 'No expected payday yet.')}</p>`;
+  const sg = v => `<b class="wv ${v < -0.5 ? 'neg' : 'pos'}" dir="ltr">${v < -0.5 ? '−' : '+'}${h.fmt(Math.abs(v))} Đ</b>`;
+  const part = (i, n, v) => v > 0.5 ? `<span>${i} ${n} <b dir="ltr">${h.fmt(v)}</b></span>` : '';
+  const now = W.now;
+  return `<p class="note">${tr('الصافي = الأساسيات اللي معاك + الأمان + الاستثمار + الفلوس الحرّة − كل الديون. كل سطر = بعد القبض ده ما يتوزّع.', 'Net = essentials on hand + Safety + investing + free money − all debts. Each row = after that payday is split.')}</p>
+    <ol class="wpath">
+      <li class="now"><div class="wh"><span>📍 ${tr('دلوقتي', 'Now')}</span>${sg(now.v)}</div>
+        <div class="wp">${part('🛟', tr('أمان', 'Safety'), now.stab)}${part('📈', tr('استثمار', 'Investing'), now.inv)}${part('🎉', tr('حرّة', 'Free'), now.rew)}${part('🍞', tr('أساسيات', 'Essentials'), now.ess)}${now.debt > 0.5 ? `<span class="neg">💳 ${tr('عليك', 'Owe')} <b dir="ltr">${h.fmt(now.debt)}</b></span>` : ''}</div></li>
+      ${W.rows.map(r => `<li class="${r.cross ? 'cross' : ''}"><div class="wh"><span>📅 ${h.day(new Date(r.t))}${r.cross ? ` · ${tr('🎉 بقى موجب', '🎉 turns positive')}` : ''}</span>${sg(r.v)}</div>
+        <div class="wp"><span>💰 ${tr('دخل', 'Income')} <b dir="ltr">${h.fmt(r.gross)}</b></span>${part('🤲', tr('صدقة', 'Sadaqa'), r.sad)}${part('🍞', tr('أساسيات', 'Essentials'), r.ess)}${part('💳', tr('للدين', 'To debt'), r.debtPay)}${part('🛟', tr('أمان +', 'Safety +'), r.stabAdd)}${part('📈', tr('استثمار +', 'Investing +'), r.invAdd)}${part('🎉', tr('حرّة', 'Free'), r.fun)}</div>
+        <div class="wp sub">${r.debt > 0.5 ? `<span class="neg">💳 ${tr('باقي دين', 'Debt left')} <b dir="ltr">${h.fmt(r.debt)}</b></span>` : `<span>✅ ${tr('من غير دين', 'Debt-free')}</span>`}<span>🛟 ${tr('الأمان', 'Safety')} <b dir="ltr">${h.fmt(r.stab)}</b></span>${r.inv > 0.5 ? `<span>📈 ${tr('الاستثمار', 'Investing')} <b dir="ltr">${h.fmt(r.inv)}</b></span>` : ''}</div></li>`).join('')}
+    </ol>`;
+}
+
 export function renderAnalytics(D, h) {
   const card = (title, body, cls = '') => `<article class="card glass ${cls}"><h2>${title}</h2>${body}</article>`;
   if (D.locked) return card(tr('📊 التحليلات', '📊 Analytics'), `<p class="note">${tr('🙈 الأرقام مستخبية. دوس على العين فوق واكتب الرقم السري عشان تشوف التحليلات.', '🙈 Numbers are hidden. Tap the eye at the top and enter your PIN to see the analytics.')}</p>`, 'wide');
   return card(tr('📌 أهم الأرقام', '📌 Key numbers') + ' <small>(' + h.esc(D.cycleLabel) + ')</small>', kpis(D, h), 'wide')
     + card(tr('🗓️ الخط الزمني المتوقع', '🗓️ Expected timeline'), `<p class="note">${D.assume}</p>${timeline(D, h)}`, 'wide')
+    + card(tr('💼 محفظتك كلها بعد كل قبض', '💼 Your whole wallet after each payday'), walletPath(D, h), 'wide')
     + card(tr('📈 الصافي مع الوقت', '📈 Net worth over time'), chartNet(D, h), 'wide')
     + card(tr('💵 الدخل والمصروف لكل دورة', '💵 Income and spending per cycle'), chartCycles(D, h))
     + card(tr('🥧 دخل الدورة دي راح فين', "🥧 Where this cycle's income went"), chartAlloc(D, h))
