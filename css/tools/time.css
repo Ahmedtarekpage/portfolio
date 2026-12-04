@@ -1176,3 +1176,6 @@
 }
 .prayer-bar__set label:has(input[type="time"]) { grid-column: span 2; }
 .prayer-bar__src { display: block; font-size: .72rem; opacity: .8; margin-top: 2px; }
+
+/* a day that runs as another weekday (W.dates[date].as) */
+.day-as{display:inline-block;margin-inline-start:8px;padding:3px 10px;border-radius:999px;font-size:.6em;vertical-align:middle;background:#ff6b5b;color:#fff}
