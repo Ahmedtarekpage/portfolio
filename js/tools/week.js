@@ -663,8 +663,9 @@
        Monday's schedule (Script · Shoot), this one day only; the plan day comes back next Saturday.
        It undoes the first try (x1207: no work Fri–Sun, Monday as a plan day). Applied once, as the
        day's own copy (`as` = the weekday it follows), so "Take this day from the week again" undoes it. */
-    if (!W.x1205) {
-      W.x1205 = 1; moved = true; W.dates = W.dates || {};
+    // re-checked on every load: a tab opened before this change can save the old week back over it
+    {
+      W.dates = W.dates || {};
       var cp2 = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
       var md2 = function (dow) { return W.myday.filter(function (x) { return onDay(x, dow); }).map(cp2); };
       var wk2 = function (dow) { return (W.days[tpl(dow)] || []).map(cp2); };
@@ -676,11 +677,11 @@
         });
         var m7 = W.dates["2026-12-07"];
         if (m7 && (m7.work || []).some(function (x) { return /Plan the week/.test(x.en || ""); })) { if (none(m7)) delete W.dates["2026-12-07"]; else m7.work = wk2(1); }
-        delete W.x1207;
+        delete W.x1207; moved = true;
       }
-      if (iso(new Date()) <= "2026-12-05") {
-        var s5 = W.dates["2026-12-05"];
-        W.dates["2026-12-05"] = { myday: md2(1), work: wk2(1), done: (s5 && s5.done) || {}, as: 1 };
+      var s5 = W.dates["2026-12-05"];
+      if (iso(new Date()) <= "2026-12-05" && !W.x1205off && !(s5 && s5.as === 1)) {
+        W.dates["2026-12-05"] = { myday: md2(1), work: wk2(1), done: (s5 && s5.done) || {}, as: 1 }; moved = true;
       }
     }
   }
@@ -1521,7 +1522,7 @@
     if ((b = t.closest("[data-daygo]"))) { viewOff = Math.max(OFF_MIN, Math.min(OFF_MAX, +b.getAttribute("data-daygo"))); CALP.open = false; CALP.ym = ""; editing = null; return render(); }
     if (CALP.open && !t.closest(".dpk-pop")) { CALP.open = false; CALP.ym = ""; render(); }
     if ((b = t.closest("[data-dayjump]"))) { viewOff = Math.max(-120, Math.min(60, viewOff + +b.getAttribute("data-dayjump"))); editing = null; return render(); }
-    if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again?", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟"))) return; delete W.dates[todayKey()]; save(); return render(); }
+    if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again?", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟"))) return; if (todayKey() === "2026-12-05") W.x1205off = 1; delete W.dates[todayKey()]; save(); return render(); }
     if (t.closest("[data-to-week]")) { var wt = document.querySelector('#tabbar [data-tab="week"]'); if (wt) wt.click(); return; }
     if ((b = t.closest("[data-weekend]"))) { var v = b.getAttribute("data-weekend"); if (v === "auto") delete W.weekend; else W.weekend = v; editing = null; save(); return render(); }
     if (t.closest("[data-tp-open]")) { TP.open = !TP.open; tpSave(); return render(); }
