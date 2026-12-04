@@ -657,6 +657,22 @@
       W.dates[pk] = { myday: W.myday.filter(function (x) { return onDay(x, new Date().getDay()); }).map(cp), work: (W.days[pw] || []).map(cp), done: W.pendDone };
       delete W.pendDone; moved = true;
     }
+    /* (owner, 2026-12-04: "make schedule from next Monday … the next planning on this day only, an exception")
+       The week starts on Monday 7 Dec 2026: today and the weekend before it carry no work (morning,
+       prayers and evening stay), and that Monday is a one-time plan day (Saturday's work) instead of its
+       own. From Tuesday on, every day follows the week as usual. Applied once, as each day's own copy,
+       so "Take this day from the week again" undoes it for that day. */
+    if (!W.x1207) {
+      W.x1207 = 1; moved = true; W.dates = W.dates || {};
+      var tk2 = iso(new Date()), cp2 = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
+      var md2 = function (dow) { return W.myday.filter(function (x) { return onDay(x, dow); }).map(cp2); };
+      ["2026-12-04", "2026-12-05", "2026-12-06"].forEach(function (k) {
+        if (k < tk2) return;
+        if (W.dates[k]) W.dates[k].work = [];
+        else W.dates[k] = { myday: md2(new Date(k + "T12:00:00").getDay()), work: [], done: {} };
+      });
+      if (!W.dates["2026-12-07"] && tk2 <= "2026-12-07") W.dates["2026-12-07"] = { myday: md2(1), work: (W.days[tpl(6)] || []).map(cp2), done: {} };
+    }
   }
   function load(done) {
     if (LOCAL) {
