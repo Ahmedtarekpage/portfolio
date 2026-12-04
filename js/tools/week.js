@@ -601,6 +601,8 @@
   function isEve(d) { return (d + 1) % 7 === offDay(); }
   // is this shared row on that day: its template days, and "eve" rows only on that night ("noeve" never on it)
   function onDay(x, d) { return (!x.on || x.on.indexOf(tpl(d)) > -1) && (!x.eve || isEve(d)) && (!x.noeve || !isEve(d)); }
+  /** the weekday a date follows: its own, unless that day was set to run another one (W.dates[date].as) */
+  function asOf(dt) { var o = W && W.dates && W.dates[iso(dt)]; return o && o.as != null ? o.as : tpl(dt.getDay()); }
   function tpl(d) { if (offDay() === 5) { if (d === 5) return 0; if (d === 0) return 5; } return d; }
   /* Two views of one card (owner, 2026-11-24: "today is the day I am in from this week, but I can
      add, remove, rearrange, change times"). In the Today tab ("today"), the card shows today from
@@ -657,21 +659,29 @@
       W.dates[pk] = { myday: W.myday.filter(function (x) { return onDay(x, new Date().getDay()); }).map(cp), work: (W.days[pw] || []).map(cp), done: W.pendDone };
       delete W.pendDone; moved = true;
     }
-    /* (owner, 2026-12-04: "make schedule from next Monday … the next planning on this day only, an exception")
-       The week starts on Monday 7 Dec 2026: today and the weekend before it carry no work (morning,
-       prayers and evening stay), and that Monday is a one-time plan day (Saturday's work) instead of its
-       own. From Tuesday on, every day follows the week as usual. Applied once, as each day's own copy,
-       so "Take this day from the week again" undoes it for that day. */
-    if (!W.x1207) {
-      W.x1207 = 1; moved = true; W.dates = W.dates || {};
-      var tk2 = iso(new Date()), cp2 = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
+    /* (owner, 2026-12-04: "the exception: tomorrow has to be next Monday") Saturday 5 Dec 2026 runs
+       Monday's schedule (Script · Shoot), this one day only; the plan day comes back next Saturday.
+       It undoes the first try (x1207: no work Fri–Sun, Monday as a plan day). Applied once, as the
+       day's own copy (`as` = the weekday it follows), so "Take this day from the week again" undoes it. */
+    if (!W.x1205) {
+      W.x1205 = 1; moved = true; W.dates = W.dates || {};
+      var cp2 = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
       var md2 = function (dow) { return W.myday.filter(function (x) { return onDay(x, dow); }).map(cp2); };
-      ["2026-12-04", "2026-12-05", "2026-12-06"].forEach(function (k) {
-        if (k < tk2) return;
-        if (W.dates[k]) W.dates[k].work = [];
-        else W.dates[k] = { myday: md2(new Date(k + "T12:00:00").getDay()), work: [], done: {} };
-      });
-      if (!W.dates["2026-12-07"] && tk2 <= "2026-12-07") W.dates["2026-12-07"] = { myday: md2(1), work: (W.days[tpl(6)] || []).map(cp2), done: {} };
+      var wk2 = function (dow) { return (W.days[tpl(dow)] || []).map(cp2); };
+      var none = function (o) { return !o.done || !Object.keys(o.done).length; };
+      if (W.x1207) {
+        ["2026-12-04", "2026-12-06"].forEach(function (k) {
+          var o = W.dates[k]; if (!o || (o.work && o.work.length)) return;
+          if (none(o)) delete W.dates[k]; else o.work = wk2(new Date(k + "T12:00:00").getDay());
+        });
+        var m7 = W.dates["2026-12-07"];
+        if (m7 && (m7.work || []).some(function (x) { return /Plan the week/.test(x.en || ""); })) { if (none(m7)) delete W.dates["2026-12-07"]; else m7.work = wk2(1); }
+        delete W.x1207;
+      }
+      if (iso(new Date()) <= "2026-12-05") {
+        var s5 = W.dates["2026-12-05"];
+        W.dates["2026-12-05"] = { myday: md2(1), work: wk2(1), done: (s5 && s5.done) || {}, as: 1 };
+      }
     }
   }
   function load(done) {
@@ -1108,7 +1118,7 @@
     var mon = function (d) { return d.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }); };
     return '<div class="week-days week-days--today" role="tablist" aria-label="' + esc(T("The days of this week", "أيام الأسبوع ده")) + '">' + [0, 1, 2, 3, 4, 5, 6].map(function (i) {
       var d = new Date(start); d.setDate(start.getDate() + i);
-      var n = d.getDay(), off = offOf(d), x = DAY[tpl(n)], on = off === viewOff, out = off < OFF_MIN || off > OFF_MAX;
+      var n = d.getDay(), off = offOf(d), x = DAY[asOf(d)], on = off === viewOff, out = off < OFF_MIN || off > OFF_MAX;
       return '<button type="button" role="tab" class="week-day' + (on ? " is-on" : "") + (off === 0 ? " is-today" : "") + (iso(d) < PLAN_START ? " is-noplan" : "") + '" data-daygo="' + off + '" aria-selected="' + on + '"' + (out ? " disabled" : "") + ">" +
         (off === 0 ? '<span class="week-day__now">' + esc(T("Today", "النهارده")) + ' <i aria-hidden="true">▼</i></span>' : "") +
         "<small>" + esc(T(DAY[n].en, DAY[n].ar)) + "</small><strong>" + d.getDate() + " <span>" + esc(mon(d)) + "</span></strong>" +
@@ -1136,7 +1146,7 @@
   }
   function renderDay() {
     if (mode === "today") { sel = viewDow(); var vk = todayKey(); if (GEVR && (vk < GEVR.from || vk > GEVR.to)) gcEvents(); }
-    var got = timesNow(iso(dateOf(sel))), d = { en: DAY[sel].en, ar: DAY[sel].ar, len: DAY[tpl(sel)].len, lar: DAY[tpl(sel)].lar }, PR = prayers(sel), P = PR.concat(meetings(sel)), now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), hm = hhmm(nowM);
+    var got = timesNow(iso(dateOf(sel))), d = { en: DAY[sel].en, ar: DAY[sel].ar, len: DAY[mode === "today" ? asOf(dateOf(sel)) : tpl(sel)].len, lar: DAY[mode === "today" ? asOf(dateOf(sel)) : tpl(sel)].lar }, PR = prayers(sel), P = PR.concat(meetings(sel)), now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), hm = hhmm(nowM);
     var fri = sel === 5, isToday = sel === todayDow;
     var wEndM = workEnd(sel), secOf = function (m) { return m < 420 ? "m" : m < wEndM ? "w" : "f"; };
     var groups = { m: [], w: [], f: [] };
