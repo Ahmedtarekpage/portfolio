@@ -434,14 +434,18 @@
   // Calendar or into the Today tab for an earlier day
   // owner, 2026-11-27: the plan starts on Monday 30 Nov. Before it a day has no plan; as the one exception the
   // "Tomorrow" button opens that first day, so it can be planned ahead as if it were tomorrow.
-  var PLAN_START = "2026-12-04";   // the plan starts Friday 4 Dec
-  function planOff() { var n = Math.round((new Date(PLAN_START + "T12:00:00") - new Date(iso(new Date()) + "T12:00:00")) / 864e5); return n > 1 ? n : 1; }
+  var PLAN_START = "2026-12-07";   // the full plan starts Monday 7 Dec (owner, 2026-12-04; was Fri 4 Dec)
+  // days before the start that still run something: Sat 5 Dec is planning only (owner, 2026-12-04: "plan only, the exception")
+  var PRE = { "2026-12-05": 1 };
+  function before(k) { return k < PLAN_START && !(PRE[k] && W && W.dates && W.dates[k] && W.dates[k].plan); }
+  // "Tomorrow: plan it" goes to the first day from tomorrow that has a plan (a planning-only day counts)
+  function planOff() { for (var i = 1; i < 14; i++) if (!before(iso(new Date(Date.now() + i * 864e5)))) return i; return 1; }
   function gcSync() {
     if (LOCAL || !GC.connected || !W) return;
     clearTimeout(gcTimer);
     gcTimer = setTimeout(function () {
       var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
-      fetch("/api/ideas?gcal=sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tz: tz, days: [0, 1].filter(function (off) { return iso(new Date(Date.now() + off * 864e5)) >= PLAN_START; }).map(dayEvents) }) })
+      fetch("/api/ideas?gcal=sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tz: tz, days: [0, 1].filter(function (off) { return !before(iso(new Date(Date.now() + off * 864e5))); }).map(dayEvents) }) })
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
         .then(function (x) {
           if (x.ok) { var n = new Date(); GC.last = ap(n.getHours() * 60 + n.getMinutes()); GC.err = ""; }
@@ -679,9 +683,10 @@
         if (m7 && (m7.work || []).some(function (x) { return /Plan the week/.test(x.en || ""); })) { if (none(m7)) delete W.dates["2026-12-07"]; else m7.work = wk2(1); }
         delete W.x1207; moved = true;
       }
+      // Sat 5 Dec: the plan-the-week blocks only (Saturday's own), nothing else; the full plan starts Mon 7 Dec
       var s5 = W.dates["2026-12-05"];
-      if (iso(new Date()) <= "2026-12-05" && !W.x1205off && !(s5 && s5.as === 1)) {
-        W.dates["2026-12-05"] = { myday: md2(1), work: wk2(1), done: (s5 && s5.done) || {}, as: 1 }; moved = true;
+      if (iso(new Date()) <= "2026-12-05" && !W.x1205off && !(s5 && s5.plan)) {
+        W.dates["2026-12-05"] = { myday: [], work: wk2(6).filter(function (x) { return /Plan the week/.test(x.en || ""); }), done: (s5 && s5.done) || {}, plan: 1 }; moved = true;
       }
     }
   }
@@ -1120,10 +1125,10 @@
     return '<div class="week-days week-days--today" role="tablist" aria-label="' + esc(T("The days of this week", "أيام الأسبوع ده")) + '">' + [0, 1, 2, 3, 4, 5, 6].map(function (i) {
       var d = new Date(start); d.setDate(start.getDate() + i);
       var n = d.getDay(), off = offOf(d), x = DAY[asOf(d)], on = off === viewOff, out = off < OFF_MIN || off > OFF_MAX;
-      return '<button type="button" role="tab" class="week-day' + (on ? " is-on" : "") + (off === 0 ? " is-today" : "") + (iso(d) < PLAN_START ? " is-noplan" : "") + '" data-daygo="' + off + '" aria-selected="' + on + '"' + (out ? " disabled" : "") + ">" +
+      return '<button type="button" role="tab" class="week-day' + (on ? " is-on" : "") + (off === 0 ? " is-today" : "") + (before(iso(d)) ? " is-noplan" : "") + '" data-daygo="' + off + '" aria-selected="' + on + '"' + (out ? " disabled" : "") + ">" +
         (off === 0 ? '<span class="week-day__now">' + esc(T("Today", "النهارده")) + ' <i aria-hidden="true">▼</i></span>' : "") +
         "<small>" + esc(T(DAY[n].en, DAY[n].ar)) + "</small><strong>" + d.getDate() + " <span>" + esc(mon(d)) + "</span></strong>" +
-        (iso(d) < PLAN_START ? "<em>💤</em><b>" + esc(T("No plans", "مفيش خطة")) + "</b>" : "<em>" + x.ico + "</em><b>" + esc(T(x.fen, x.far)) + "</b>") + "</button>";
+        (before(iso(d)) ? "<em>💤</em><b>" + esc(T("No plans", "مفيش خطة")) + "</b>" : iso(d) < PLAN_START ? "<em>🧭</em><b>" + esc(T("Planning only", "تخطيط بس")) + "</b>" : "<em>" + x.ico + "</em><b>" + esc(T(x.fen, x.far)) + "</b>") + "</button>";
     }).join("") + "</div>";
   }
   // the calendar: a month at a time, weeks from Saturday; a dot on days that were changed or ticked
@@ -1239,7 +1244,7 @@
     var vd = new Date(Date.now() + viewOff * 864e5);
     var fd0 = new Date(PLAN_START + "T12:00:00"), firstDay = { en: DAY[fd0.getDay()].en, ar: DAY[fd0.getDay()].ar, d: fd0.getDate() + " " + fd0.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }) };
     var dayName = viewOff > 1 && viewOff === planOff() ? "🌙 " + T("First day of the plan", "أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
-    var asD = asOf(vd), asTag = asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
+    var asD = asOf(vd), asTag = iso(vd) < PLAN_START && !before(iso(vd)) ? ' <b class="day-as">🧭 ' + esc(T("Planning only · the full plan starts Mon 7 Dec", "تخطيط بس · الخطة كلها تبدأ الاتنين 7 ديسمبر")) + "</b>" : asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
     var headToday = '<div class="card__head week__head"><h2>' + esc(dayName) + asTag + ' <small class="muted">' + esc((Math.abs(viewOff) > 1 ? "" : T(DAY[sel].en, DAY[sel].ar) + " ") + vd.getDate() + " " + vd.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" })) + '</small></h2><span class="muted week__status">' + esc(status) + "</span></div>" +
       '<div class="day-nav2"><button type="button" class="iconbtn" data-dayjump="-1" aria-label="' + esc(T("Previous day", "اليوم اللي قبله")) + '">' + (I18N_AR() ? "→" : "←") + '</button>' +
       '<span class="dpk-wrap"><button type="button" class="dpk-btn' + (CALP.open ? " is-on" : "") + '" data-cal-toggle aria-expanded="' + CALP.open + '" aria-label="' + esc(T("Open any day", "افتح أي يوم")) + '">📅 ' +
@@ -1256,8 +1261,8 @@
         : (ov ? T("✎ Changed for today only, the week is as it was", "✎ متعدّل للنهارده بس، والأسبوع زي ما هو") : T("From My week. Change anything: it changes today only", "من أسبوعي. عدّل أي حاجة: بتتغير النهارده بس"))) + (doneN && viewOff === 0 ? " · ✓ " + doneN : "") + "</span>" +
       (ov ? '<button type="button" class="btn btn--ghost btn--sm" data-reset-today>↺ ' + esc(T("Back to the week", "رجّعه زي الأسبوع")) + "</button>" : "") +
       '<button type="button" class="btn btn--ghost btn--sm" data-to-week>🗓️ ' + esc(T("Edit the week", "عدّل الأسبوع")) + "</button></div>";
-    // before the plan's first day (Fri 4 Dec): Today says so; Tomorrow on Wednesday shows Thursday
-    if (tday && todayKey() < PLAN_START) {
+    // before the plan's first day (Mon 7 Dec; Sat 5 Dec is planning only): Today says so; Tomorrow on Wednesday shows Thursday
+    if (tday && before(todayKey())) {
       var startD = new Date(PLAN_START + "T12:00:00");
       // a day with no plan: a small sleeping moon, and the way to the first day
       // no plan yet, but client meetings and accepted Google events still happen that day (owner, 2026-12-02)
@@ -1430,7 +1435,7 @@
     offDay: function () { return W ? offDay() : null; },   // 0 = Sunday is the day off, 5 = Friday
     loaded: function () { return !!W; },
     pct: function (date) {
-      if (!W || date < PLAN_START || date > iso(new Date())) return null;
+      if (!W || before(date) || date > iso(new Date())) return null;
       var t = tally(planOf(date), 1440), plan = 0, done = 0; for (var c in t) { plan += t[c].plan; done += t[c].done; }
       return plan ? { done: done, total: plan } : null;
     },
@@ -1457,9 +1462,9 @@
   // free-time fillers are not rows; the morning azkar is already Today's own)
   window.MyWeek.today = function (date) {
     if (!W) return null;
-    if (date < PLAN_START) return [];
-    var dow = new Date(date + "T12:00:00").getDay();
-    return rowsOf(dow).filter(function (x) { return x.from && x.to && !/^📿 Morning azkar/.test(x.en || ""); }).map(function (x) {
+    if (before(date)) return [];
+    var dow = new Date(date + "T12:00:00").getDay(), own = W.dates && W.dates[date];
+    return (own ? own.myday.concat(own.work) : rowsOf(dow)).filter(function (x) { return x.from && x.to && !/^📿 Morning azkar/.test(x.en || ""); }).map(function (x) {
       var cat = catOf(x), name = x.text || T(x.en, x.ar), m = name.match(/^(\S+)\s+(.*)$/);
       var lead = m && !/[A-Za-z0-9\u0600-\u06FF]/.test(m[1]) ? m[1] : "";
       var its = Array.isArray(x.items) ? x.items.map(function (y) { return T(y.en, y.ar); }) : [];
@@ -1738,7 +1743,7 @@
   // what is on now and in the next 2 hours, from Today (with today's own changes), prayers and meetings
   function nowItems() {
     var dow = todayDow, o = W.dates && W.dates[iso(new Date())], rows = o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []);
-    if (iso(new Date()) < PLAN_START) rows = [];   // before the plan starts: only prayers and meetings
+    if (before(iso(new Date()))) rows = [];   // before the plan starts: only prayers and meetings
     var list = rows.filter(function (x) { return x.from && x.to; }).map(function (x) { return { from: mins(x.from), to: mins(x.to), title: x.text || T(x.en, x.ar), cat: catOf(x), items: x.items, id: x.id }; });
     prayers(dow).forEach(function (p) { list.push({ from: p.from, to: p.to, title: "🕌 " + T(p.en, p.ar) + " · " + T("iqama ", "الإقامة ") + ap(p.iq), cat: "deen", pray: p }); });
     meetings(dow).forEach(function (m) { list.push({ from: m.from, to: m.to, title: (m.kind === "prep" ? "📝 " : "🤝 ") + T(m.en, m.ar), cat: catOf(m) }); });
