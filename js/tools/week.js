@@ -436,7 +436,7 @@
   // "Tomorrow" button opens that first day, so it can be planned ahead as if it were tomorrow.
   var PLAN_START = "2026-12-07";   // the full plan starts Monday 7 Dec (owner, 2026-12-04; was Fri 4 Dec)
   // days before the start that still run something: Sat 5 Dec is planning only (owner, 2026-12-04: "plan only, the exception")
-  var PRE = { "2026-12-05": 1 };
+  var PRE = {};
   function before(k) { return k < PLAN_START && !(PRE[k] && W && W.dates && W.dates[k] && W.dates[k].plan); }
   // "Tomorrow: plan it" goes to the first day from tomorrow that has a plan (a planning-only day counts)
   function planOff() { for (var i = 1; i < 14; i++) if (!before(iso(new Date(Date.now() + i * 864e5)))) return i; return 1; }
@@ -685,9 +685,9 @@
       }
       // Sat 5 Dec: the plan-the-week blocks only (Saturday's own), nothing else; the full plan starts Mon 7 Dec
       var s5 = W.dates["2026-12-05"];
-      if (iso(new Date()) <= "2026-12-05" && !W.x1205off && !(s5 && s5.plan)) {
-        W.dates["2026-12-05"] = { myday: [], work: wk2(6).filter(function (x) { return /Plan the week/.test(x.en || ""); }), done: (s5 && s5.done) || {}, plan: 1 }; moved = true;
-      }
+      // (owner, 2026-12-04, last word) no: Sat and Sun have no plan, and "Tomorrow" is Monday 7 Dec, the plan's first day.
+      // The earlier tries (Sat as Monday, Sat as planning only) are taken out here, ticks kept if there were any.
+      if (s5 && (s5.plan || s5.as === 1)) { if (none(s5)) delete W.dates["2026-12-05"]; else { delete s5.plan; delete s5.as; } moved = true; }
     }
   }
   function load(done) {
@@ -1243,14 +1243,14 @@
     var doneN = ov && ov.done ? Object.keys(ov.done).length : 0;
     var vd = new Date(Date.now() + viewOff * 864e5);
     var fd0 = new Date(PLAN_START + "T12:00:00"), firstDay = { en: DAY[fd0.getDay()].en, ar: DAY[fd0.getDay()].ar, d: fd0.getDate() + " " + fd0.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }) };
-    var dayName = viewOff > 1 && viewOff === planOff() ? "🌙 " + T("First day of the plan", "أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
+    var dayName = viewOff > 1 && viewOff === planOff() ? "🌙 " + T("Tomorrow · first day of the plan", "بكرة · أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
     var asD = asOf(vd), asTag = iso(vd) < PLAN_START && !before(iso(vd)) ? ' <b class="day-as">🧭 ' + esc(T("Planning only · the full plan starts Mon 7 Dec", "تخطيط بس · الخطة كلها تبدأ الاتنين 7 ديسمبر")) + "</b>" : asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
     var headToday = '<div class="card__head week__head"><h2>' + esc(dayName) + asTag + ' <small class="muted">' + esc((Math.abs(viewOff) > 1 ? "" : T(DAY[sel].en, DAY[sel].ar) + " ") + vd.getDate() + " " + vd.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" })) + '</small></h2><span class="muted week__status">' + esc(status) + "</span></div>" +
       '<div class="day-nav2"><button type="button" class="iconbtn" data-dayjump="-1" aria-label="' + esc(T("Previous day", "اليوم اللي قبله")) + '">' + (I18N_AR() ? "→" : "←") + '</button>' +
       '<span class="dpk-wrap"><button type="button" class="dpk-btn' + (CALP.open ? " is-on" : "") + '" data-cal-toggle aria-expanded="' + CALP.open + '" aria-label="' + esc(T("Open any day", "افتح أي يوم")) + '">📅 ' +
         esc(T(DAY[sel].en, DAY[sel].ar) + " " + vd.getDate() + " " + vd.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }) + " " + vd.getFullYear()) + ' <i aria-hidden="true">▾</i></button>' + (CALP.open ? calPop(vd) : "") + "</span>" +
       '<button type="button" class="iconbtn" data-dayjump="1" aria-label="' + esc(T("Next day", "اليوم اللي بعده")) + '">' + (I18N_AR() ? "←" : "→") + '</button>' +
-      '<div class="tp__tabs day-view" role="tablist"><button type="button" data-view="0" class="' + (viewOff === 0 ? "is-on" : "") + '" aria-selected="' + (viewOff === 0) + '">☀️ ' + esc(T("Today", "النهارده")) + '</button><button type="button" data-view="1" class="' + (viewOff === planOff() ? "is-on" : "") + '" aria-selected="' + (viewOff === planOff()) + '">🌙 ' + esc(planOff() > 1 ? T(firstDay.en + " " + firstDay.d + ": plan it", firstDay.ar + " " + firstDay.d + ": خطّطله") : T("Tomorrow: plan it", "بكرة: خطّطله")) + "</button></div></div>" +
+      '<div class="tp__tabs day-view" role="tablist"><button type="button" data-view="0" class="' + (viewOff === 0 ? "is-on" : "") + '" aria-selected="' + (viewOff === 0) + '">☀️ ' + esc(T("Today", "النهارده")) + '</button><button type="button" data-view="1" class="' + (viewOff === planOff() ? "is-on" : "") + '" aria-selected="' + (viewOff === planOff()) + '">🌙 ' + esc(planOff() > 1 ? T("Tomorrow (" + firstDay.en + " " + firstDay.d + "): plan it", "بكرة (" + firstDay.ar + " " + firstDay.d + "): خطّطله") : T("Tomorrow: plan it", "بكرة: خطّطله")) + "</button></div></div>" +
       dayTiles(vd) +
       (viewOff ? "" : alertBar()) + (viewOff < 0 ? "" : gcBar()) +
       '<div class="today-bar"><span>' + esc(viewOff < 0
