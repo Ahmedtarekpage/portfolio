@@ -3404,9 +3404,10 @@ async function askMoney(q, quick = [], secret = false) {
     sfx.err(); prompt = L('مش فاهم الرقم 😅 اكتبه تاني، مثال: 1500 أو 300 جنيه', "I didn't get that number 😅 Type it again, e.g. 1500 or 300 EGP");
   }
 }
-async function askCur(q0) {
+async function askCur(q0, first) {
+  const order = first && MONEY.includes(first) ? [first, ...MONEY.filter(c => c !== first)] : MONEY; // العملة الأقرب الأول
   for (let q = q0 || L('بأنهي عملة؟ 💱', 'In which currency? 💱'); ;) {
-    const v = await ask(q, [...MONEY.map(c => ({ l: `${CUR[c].f} ${CUR[c].n}`, v: c })), BACK]);
+    const v = await ask(q, [...order.map(c => ({ l: `${CUR[c].f} ${CUR[c].n}`, v: c })), BACK]);
     if (v === null) return null;
     const c = curOf(v); if (c) return c;
     q = L('مش عارف العملة دي 🤔 اختار من دول', "I don't know that currency 🤔 Pick one of these");
@@ -3602,8 +3603,14 @@ async function flowSpend(preset) {
     sub = v; if (sub && !cats().reward.includes(sub)) cats().reward.push(sub);
   } else if (bucket === 'stability') sub = 'طوارئ';
   const note = sub || cat;
-  const m = preset || await askMoney(L(`صرفت كام على ${esc(note)}؟`, `How much did you spend on ${bucket === 'stability' ? 'the emergency' : bucket === 'sadaqa' ? 'sadaqa' : esc(note)}?`), [20, 50, 100]); if (!m) return;
-  const cur = m.cur || 'AED';
+  // 💱 بعد التصنيف: العملة، وبعدين المبلغ (طلب صاحب الحساب، 2026-12-06). لو العملة اتكتبت مع المبلغ مش بنسأل.
+  let cur0 = preset?.cur || null;
+  if (!cur0) {
+    const e0 = item && S.essentials.find(x => x.id === item);
+    cur0 = await askCur(L(`صرفت بأنهي عملة؟ 💱`, 'Which currency did you pay in? 💱'), e0 ? cOf(e0) : (sitOn(S, today())?.me || 'AED')); if (!cur0) return;
+  }
+  const m = preset || await askMoney(L(`صرفت كام ${CUR[cur0].n} على ${esc(note)}؟`, `How much ${CUR[cur0].n} did you spend on ${bucket === 'stability' ? 'the emergency' : bucket === 'sadaqa' ? 'sadaqa' : esc(note)}?`), [20, 50, 100]); if (!m) return;
+  const cur = m.cur || cur0;
   const aed = m.amount * rate(cur);
   if (bucket === 'reward') {
     const jar = ctx().R.rewardAED;
