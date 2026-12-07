@@ -1179,3 +1179,17 @@
 
 /* a day that runs as another weekday (W.dates[date].as) */
 .day-as{display:inline-block;margin-inline-start:8px;padding:3px 10px;border-radius:999px;font-size:.6em;vertical-align:middle;background:#ff6b5b;color:#fff}
+
+/* My week: the week in hours (2026-12-07) */
+.wkh { margin: 12px 0 16px; }
+.wkh h3 { margin: 0 0 8px; font-size: 1rem; }
+.wkh__scroll { overflow-x: auto; }
+.wkh table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.wkh th, .wkh td { padding: 6px 8px; text-align: center; border-bottom: 1px solid rgba(127,127,127,.2); white-space: nowrap; }
+.wkh tbody th { text-align: start; font-weight: 600; border-inline-start: 4px solid var(--cat, transparent); }
+.wkh thead th.is-today { color: #F9B233; }
+.wkh__sum { font-weight: 700; }
+.wkh__sum.is-ok { color: #3AA682; }
+.wkh__sum.is-off { color: #FF6B5B; }
+.wkh__total th, .wkh__total td { font-weight: 700; border-top: 2px solid rgba(127,127,127,.4); }
+.wkh p { margin: 6px 0 0; font-size: .8rem; }

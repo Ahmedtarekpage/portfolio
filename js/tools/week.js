@@ -28,16 +28,16 @@
   var alerted = {}, lastPhase = "";
   var todayDow = new Date().getDay(), sel = todayDow, editing = null, drag = null;
 
-  // Saturday first: the week starts with the plan day
-  var ORDER = [6, 0, 1, 2, 3, 4, 5];
+  // the calendar grid stays Saturday first; the day tabs and the hours table run Monday to Sunday (owner, 2026-12-07)
+  var ORDER = [6, 0, 1, 2, 3, 4, 5], WK = [1, 2, 3, 4, 5, 6, 0];
   var DAY = {
-    6: { en: "Sat", ar: "السبت", ico: "🧭", fen: "Plan", far: "خطة", len: "Numbers and feedback, the marketing focus, which problems become systems or AI agents, tasks: GoBachaloria → Techmakerz → Ashrhly", lar: "الأرقام والفيدباك، تركيز التسويق، أنهي مشاكل تبقى سيستم أو AI agent، والمهام: GoBachaloria ← Techmakerz ← Ashrhly" },
-    0: { en: "Sun", ar: "الأحد", ico: "🌿", fen: "Weekend", far: "إجازة", len: "No office, no business: rest, wife, family, an outing. Prayers and the evening sport only", lar: "مفيش مكتب ولا بيزنس: راحة ومراتي والعيلة وخروجة. الصلاة والرياضة بالليل بس" },
-    1: { en: "Mon", ar: "الاثنين", ico: "✍️", fen: "Script · Shoot", far: "سكريبت · تصوير", len: "Create part 1: 6 video scripts, 2 LinkedIn posts, 13 product posts, then shoot", lar: "صناعة المحتوى 1: 6 سكريبتات فيديو و2 بوست LinkedIn و13 بوست للمنتجات، وبعدها التصوير" },
-    2: { en: "Tue", ar: "الثلاثاء", ico: "🎬", fen: "Edit · Schedule", far: "مونتاج · جدولة", len: "Create part 2: montage, design the posts, schedule everything at the best hours", lar: "صناعة المحتوى 2: مونتاج، تصميم البوستات، وجدولة كل حاجة في أحسن المواعيد" },
-    3: { en: "Wed", ar: "الأربعاء", ico: "📣", fen: "Distribute", far: "توزيع", len: "DMs, emails, cold calls and replies: UAE in the morning, Egypt in the evening", lar: "رسايل خاصة وإيميلات ومكالمات وردود: الإمارات الصبح ومصر بالليل" },
-    4: { en: "Thu", ar: "الخميس", ico: "🧗", fen: "My path", far: "طريقي", len: "Close the week with reports, money check, then check and edit your own path", lar: "قفّل الأسبوع بالتقارير، راجع الفلوس، وبعدها راجع طريقك وعدّله" },
-    5: { en: "Fri", ar: "الجمعة", ico: "🤖", fen: "Build · Agents", far: "بناء · Agents", len: "Office day + Good Product (bugs) + Good AI Agents: one problem of the week becomes an agent", lar: "يوم مكتب + Good Product (الأخطاء) + Good AI Agents: مشكلة من الأسبوع تتحول لـagent" }
+    1: { en: "Mon", ar: "الاثنين", ico: "🛠️", fen: "Product", far: "المنتج", len: "Part-time 4 h · learning 1 h · Product (bugs & features) 7 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · المنتج (الأخطاء والميزات) 7 ساعات" },
+    2: { en: "Tue", ar: "الثلاثاء", ico: "🎥", fen: "Script · Shoot", far: "سكريبت · تصوير", len: "Part-time 4 h · learning 1 h · Media: script 2 h, shoot 5 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · ميديا: سكريبت ساعتين وتصوير 5 ساعات" },
+    3: { en: "Wed", ar: "الأربعاء", ico: "⚙️", fen: "Business System", far: "سيستم البيزنس", len: "Part-time 4 h · learning 1 h · Business System (operations & automation) 7 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · سيستم البيزنس (التشغيل والأتمتة) 7 ساعات" },
+    4: { en: "Thu", ar: "الخميس", ico: "🎬", fen: "Edit", far: "مونتاج", len: "Part-time 4 h · learning 1 h · Media: edit 7 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · ميديا: مونتاج 7 ساعات" },
+    5: { en: "Fri", ar: "الجمعة", ico: "⚙️", fen: "Product · System", far: "منتج · سيستم", len: "Part-time 4 h · learning 1 h · Product 1 h · Business System 6 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · المنتج ساعة · سيستم البيزنس 6 ساعات" },
+    6: { en: "Sat", ar: "السبت", ico: "📣", fen: "Edit · Schedule · Distribute", far: "مونتاج · جدولة · توزيع", len: "Part-time 4 h · learning 1 h · Media: edit 3 h, schedule 2 h, distribute 2 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · ميديا: مونتاج 3 ساعات وجدولة ساعتين وتوزيع ساعتين" },
+    0: { en: "Sun", ar: "الأحد", ico: "🌿", fen: "Day off", far: "إجازة", len: "Full day off: no office, no business. Rest, wife, family, friends, sport", lar: "إجازة كاملة: مفيش مكتب ولا بيزنس. راحة ومراتي والعيلة والصحاب ورياضة" }
   };
 
   function uid() { return "w" + Math.random().toString(36).slice(2, 9); }
@@ -46,31 +46,19 @@
     if (more) for (var k in more) o[k] = more[k];
     return o;
   }
-  /* v11 (2026-11-24): a 25% buffer on everything (block = work `est` + a quarter).
-     Morning: Fajr, azkar 15, Quran and khulwa 15, learning 1 h 30, breakfast 30,
-     shower 15, then 45 min of business work at home before the office.
-     Office 10 AM – 7 PM: part-time job 4 h work + buffer = 5 h (10:00–12:15,
-     3:45–5:30, 6:00–7:00); food at the desk 15 min; job hunt 30 min with Claude,
-     buffer included; the day's main task 1 h 45 (1:30–3:15).
-     Evening: at least 2 h with people every day, shared out over the week:
-     wife 3 days (Sat, Mon, Wed), family 2 (Sun, Fri), friends 1 (Thu), me 1 (Tue).
-     Gym 1 h 30, 3 evenings (Sun, Tue, Thu), before that; those nights sleep is
-     at 11 PM so the 2 h with people still fit. Other nights sleep 10:30 PM.
-     Prayers 30 min at most around the iqama. */
-  var WEEK_V = 31;
+  /* v32 (owner, 2026-12-07: "make this as now schedule"): 72 h a week, Monday to Saturday 12 h each, Sunday off.
+     Every work day: part-time 4 h (the office, 10 AM – 2:45 PM; Friday around Jumu'ah) and learning 1 h.
+     Mon: Product 7 h · Tue: Media script 2 h + shoot 5 h · Wed: Business System 7 h · Thu: Media edit 7 h
+     Fri: Product 1 h + Business System 6 h · Sat: Media edit 3 h + schedule 2 h + distribute 2 h · Sun: off.
+     Week: part-time 24 · media 21 · product 8 · business system 13 · learning 6 = 72 h.
+     The 7 business hours sit in five blocks around the prayers: 8:00–9:30, 2:45–3:15, 3:45–5:30, 6:00–7:00
+     and 8:15–10:30 PM after dinner (Friday: 7:30–9:30, 4:00–5:30, 6:00–7:00, 8:15–10:45 PM). The 12 hours
+     do not fit before Isha with the office, so work runs to 10:30 PM: the gym and the job hunt are out. */
+  var WEEK_V = 32;
   function seed() {
     var d = function (sec, from, to, en, ar, more) { var o = it(from, to, en, ar, more); o.sec = sec; return o; };
-    var i = function (en, ar, est, ai) { var o = { en: en, ar: ar, est: est }; if (ai !== false) o.ai = 1; return o; };
-    var P = { pomo: 1 }, GYM = [0, 2, 4], NOGYM = [6, 1, 3, 5];
-    var comments = function () { return i("Answer comments and messages on today's posts", "رد على التعليقات والرسايل على بوستات النهارده", 10, false); };
-    var job = function (f, t) { return d("w", f || "14:45", t || "15:15", "🎯 Job hunt with Claude (30 min)", "🎯 التقديم على الوظايف مع Claude (30 دقيقة)", { items: [
-      i("3 UAE product manager jobs (25K+ AED)", "3 وظايف مدير منتج في الإمارات (25 ألف درهم أو أكتر)", 12),
-      i("2 Europe jobs with visa sponsorship", "2 وظايف أوروبا بكفالة فيزا", 8),
-      i("Udacity mentor jobs: check", "شغل منتور يوداسيتي: شوف لو فيه", 4, false)
-    ] }); };
-    var food = function () { return d("w", "12:45", "13:00", "🥗 Food at the desk", "🥗 أكل على المكتب"); };
-    // the part-time job first: exactly 4 h, no buffer (10:00–12:15 + 1:00–2:45; Friday around Jumu'ah),
-    // then my business right after it (2:45–3:15, 3:45–5:30, 6:00–7:00)
+    var W6 = [6, 1, 2, 3, 4, 5], NOFRI = [6, 1, 2, 3, 4];
+    var food = function (f, t) { return d("w", f || "12:45", t || "13:00", "🥗 Food at the desk", "🥗 أكل على المكتب", { cat: "food" }); };
     var office = function (fri) { return fri ? [
       d("w", "10:00", "12:15", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1 }),
       d("w", "13:45", "15:15", "🏢 Part-time job work", "🏢 شغل البارت تايم", { cat: "office", pomo: 1 }),
@@ -79,125 +67,75 @@
       d("w", "10:00", "12:15", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1 }),
       d("w", "13:00", "14:45", "🏢 Part-time job work, then wrap up", "🏢 شغل البارت تايم وبعدين قفّل", { cat: "office", pomo: 1 })
     ]; };
-    var early = function (cat, items) { return d("w", "08:30", "09:30", "⭐ Business, at home before the office", "⭐ البيزنس، في البيت قبل المكتب", { cat: cat, pomo: 1, items: items }); };
-    var day = function (cat, before, aEn, aAr, A, bEn, bAr, B, catA, gym) {
+    var b = function (from, to, cat, en, ar) { return d("w", from, to, en, ar, { cat: cat, pomo: 1 }); };
+    // a normal work day: five business blocks [cat, en, ar] around the office and the prayers
+    var day = function (A, B, C, D, E) {
       var o = office();
-      return (gym ? [] : [early(cat, before)]).concat([o[0], food(), o[1], job(),
-        d("w", "15:45", "17:30", aEn, aAr, { cat: catA || cat, pomo: 1, items: gym ? before.concat(A) : A }),
-        d("w", "18:00", "18:30", bEn, bAr, { cat: cat, pomo: 1, items: B.concat([comments()]) })]);
+      return [b("08:00", "09:30", A[0], A[1], A[2]), o[0], food(), o[1], b("14:45", "15:15", B[0], B[1], B[2]),
+        b("15:45", "17:30", C[0], C[1], C[2]), b("18:00", "19:00", D[0], D[1], D[2]), b("20:15", "22:30", E[0], E[1], E[2])];
     };
+    var BUG = ["product", "🛠️ Product: bugs, top of the list first", "🛠️ المنتج: الأخطاء، من أول القايمة"];
+    var FEAT = ["product", "🛠️ Product: features", "🛠️ المنتج: الميزات الجديدة"];
+    var SYS = ["system", "⚙️ Business System: operations & automation", "⚙️ سيستم البيزنس: التشغيل والأتمتة"];
+    var SCRIPT = ["content", "✍️ Media: script", "✍️ ميديا: سكريبت"];
+    var SHOOT = ["content", "🎥 Media: shoot", "🎥 ميديا: تصوير"];
+    var EDIT = ["content", "🎬 Media: edit", "🎬 ميديا: مونتاج"];
+    var SCHED = ["content", "🗓️ Media: schedule", "🗓️ ميديا: جدولة"];
+    var DIST = ["content", "📣 Media: distribute", "📣 ميديا: توزيع"];
+    var o5 = office(true);
     return { v: WEEK_V, jobs: { daily: 5, log: {} }, meetings: [],
       myday: [
-        // owner, 2026-11-26: the morning routine is body and deen only and ends at 7 AM; 7 AM – 7 PM is work,
-        // starting at home with learning and the business, then the office from 10
         d("m", "05:15", "05:30", "⏰ Wake up: a glass of water, wudu, walk to the masjid", "⏰ صحيان: كوباية مية، وضوء، والمشي للمسجد"),
-        d("m", "06:00", "06:15", "📿 Morning azkar", "📿 أذكار الصباح", { on: [6, 1, 2, 3, 4, 5] }),
-        d("m", "06:15", "06:30", "📖 Quran and khulwa: quiet time alone, phone away", "📖 قرآن وخلوة: وقت لوحدك والموبايل بعيد", { on: [6, 1, 2, 3, 4, 5] }),
-        d("m", "06:30", "06:45", "🍳 Breakfast: dates, eggs and water", "🍳 فطار: تمر وبيض ومية", { on: [2, 4, 5] }),
-        d("m", "06:45", "07:00", "🚿 Shower and get dressed", "🚿 دش واِلبس", { on: [2, 4, 5] }),
-        // owner, 2026-11-27: the gym is in the morning, three work days (Mon, Wed, Sat), so the morning routine runs
-        // to 8:30 there and the learning hour takes the place of the business hour before the office
-        d("m", "06:30", "08:00", "🏋️ Gym after the Quran: 1 h 30 of training", "🏋️ الجيم بعد القرآن: ساعة ونص تمرين", { cat: "fitness", on: [6, 1, 3] }),
-        d("m", "08:00", "08:15", "🍳 Breakfast: dates, eggs and water", "🍳 فطار: تمر وبيض ومية", { on: [6, 1, 3] }),
-        d("m", "08:15", "08:30", "🚿 Shower and get dressed", "🚿 دش واِلبس", { on: [6, 1, 3] }),
-        // learn, then build it into the business the same morning (learning by building)
-        d("w", "07:00", "08:00", "🧠 Learn one thing the business needs this week (AI agents, marketing, product)", "🧠 اتعلم حاجة البيزنس محتاجها الأسبوع ده (AI agents، تسويق، منتج)", { pomo: 1, est: 48, on: [2, 4, 5] }),
-        d("w", "08:00", "08:30", "🤖 Apply it to the business: one step of an AI agent (GoBachaloria first)", "🤖 طبّقه على البيزنس: خطوة في AI agent (GoBachaloria الأول)", { cat: "product", pomo: 1, on: [2, 4, 5] }),
-        d("w", "08:30", "09:30", "🧠 Learn one thing the business needs this week (AI agents, marketing, product)", "🧠 اتعلم حاجة البيزنس محتاجها الأسبوع ده (AI agents، تسويق، منتج)", { pomo: 1, est: 48, on: [6, 1, 3] }),
-        d("w", "09:30", "09:45", "👔 Get ready for the office", "👔 اجهز للمكتب", { on: [6, 1, 2, 3, 4, 5] }),
-        d("w", "09:45", "10:00", "🚗 To the office (15 min)", "🚗 للمكتب (15 دقيقة)", { on: [6, 1, 2, 3, 4, 5] }),
-        d("w", "18:30", "18:45", "📋 Plan tomorrow: open Tomorrow in the Today tab, move or add what you need", "📋 خطّط لبكرة: افتح بكرة في تاب النهارده، وحرّك أو ضيف اللي محتاجه", { cat: "plan", on: [6, 1, 2, 3, 4, 5] }),
-        // after Isha: never work. Evenings with people: wife 3 (Sat, Mon, Wed), me (Tue), friends (Thu), family (Fri and
-        // the day off). The night before the day off ("eve") is the late one; every other night lights off at 10:30 PM.
-        d("f", "19:30", "19:45", "🏠 Home (15 min)", "🏠 البيت (15 دقيقة)", { on: [6, 1, 2, 3, 4, 5] }),
-        d("f", "19:45", "22:15", "💑 With my wife: dinner and time together, phone away", "💑 مع مراتي: عشا ووقت مع بعض، والموبايل بعيد", { on: [6, 1, 3], noeve: 1 }),
-        d("f", "19:45", "22:15", "🎮 Me: anything I enjoy", "🎮 أنا: أي حاجة بحبها", { on: [2], noeve: 1 }),
-        d("f", "19:45", "22:15", "🤝 With friends", "🤝 مع الصحاب", { on: [4], noeve: 1 }),
-        d("f", "19:45", "22:15", "👨‍👩‍👧 With the family: dinner together, phone away", "👨‍👩‍👧 مع العيلة: عشا مع بعض، والموبايل بعيد", { on: [5], noeve: 1 }),
-        d("f", "19:45", "23:30", "💑 Late night with my wife: out or at home, tomorrow is off", "💑 سهرة مع مراتي: خروجة أو في البيت، وبكرة إجازة", { eve: 1 }),
+        d("m", "06:00", "06:15", "📿 Morning azkar", "📿 أذكار الصباح", { on: W6 }),
+        d("m", "06:15", "06:30", "📖 Quran and khulwa: quiet time alone, phone away", "📖 قرآن وخلوة: وقت لوحدك والموبايل بعيد", { on: W6 }),
+        d("m", "06:30", "06:45", "🍳 Breakfast: dates, eggs and water", "🍳 فطار: تمر وبيض ومية", { on: NOFRI }),
+        d("m", "06:45", "07:00", "🚿 Shower and get dressed", "🚿 دش واِلبس", { on: NOFRI }),
+        d("w", "07:00", "08:00", "🧠 Learning (1 h)", "🧠 تعلّم (ساعة)", { cat: "learn", pomo: 1, on: NOFRI }),
+        // Friday: learning first, breakfast later, so the morning holds 2 h of business before the office
+        d("w", "06:30", "07:30", "🧠 Learning (1 h)", "🧠 تعلّم (ساعة)", { cat: "learn", pomo: 1, on: [5] }),
+        d("w", "09:30", "09:45", "🍳 Breakfast, shower and get ready", "🍳 فطار ودش واجهز", { cat: "food", on: [5] }),
+        d("w", "09:30", "09:45", "👔 Get ready for the office", "👔 اجهز للمكتب", { cat: "life", on: NOFRI }),
+        d("w", "09:45", "10:00", "🚗 To the office (15 min)", "🚗 للمكتب (15 دقيقة)", { cat: "life", on: W6 }),
+        d("w", "19:30", "19:45", "🏠 Home (15 min)", "🏠 البيت (15 دقيقة)", { cat: "life", on: W6 }),
+        d("w", "19:45", "20:15", "💑 Dinner with my wife, phone away", "💑 عشا مع مراتي، والموبايل بعيد", { cat: "wife", on: W6 }),
+        d("w", "22:30", "22:45", "📋 Plan tomorrow: open Tomorrow in the Today tab", "📋 خطّط لبكرة: افتح بكرة في تاب النهارده", { cat: "plan", on: [1, 2, 3, 4], noeve: 1 }),
+        d("w", "22:45", "23:00", "📋 Plan tomorrow: open Tomorrow in the Today tab", "📋 خطّط لبكرة: افتح بكرة في تاب النهارده", { cat: "plan", on: [5], noeve: 1 }),
+        d("f", "22:45", "23:00", "🛟 Sleep buffer: wudu, sleep azkar, lights off at 11 PM (work tomorrow)", "🛟 احتياطي النوم: وضوء وأذكار النوم والنور يتقفل 11 (بكرة شغل)", { cat: "bufSleep", on: [1, 2, 3, 4], noeve: 1 }),
+        d("f", "23:00", "23:15", "🛟 Sleep buffer: wudu, sleep azkar, lights off at 11:15 PM", "🛟 احتياطي النوم: وضوء وأذكار النوم والنور يتقفل 11:15", { cat: "bufSleep", on: [5], noeve: 1 }),
+        // the night before the day off: after the last block, a late night with my wife
+        d("f", "22:30", "23:45", "💑 Late night with my wife: tomorrow is off", "💑 سهرة مع مراتي: بكرة إجازة", { cat: "wife", eve: 1 }),
+        d("f", "23:45", "23:59", "🛟 Sleep buffer: wudu, sleep azkar, lights off", "🛟 احتياطي النوم: وضوء وأذكار النوم والنور يتقفل", { cat: "bufSleep", eve: 1 }),
+        // the day off's evening
         d("f", "19:30", "19:45", "🛟 Sport buffer: shower, the way home", "🛟 احتياطي الرياضة: دش والمشوار للبيت", { cat: "bufSport", on: [0] }),
-        d("f", "19:45", "21:00", "🎮 Me: anything I enjoy", "🎮 أنا: أي حاجة بحبها", { on: [0] }),
-        d("f", "21:00", "22:15", "👨‍👩‍👧 With the family: dinner together, phone away", "👨‍👩‍👧 مع العيلة: عشا مع بعض، والموبايل بعيد", { on: [0] }),
-        d("f", "22:15", "22:30", "🛟 Sleep buffer: wind down, wudu, sleep azkar, lights off at 10:30 PM (work tomorrow)", "🛟 احتياطي النوم: تهدية ووضوء وأذكار النوم والنور يتقفل 10:30 (بكرة شغل)", { cat: "bufSleep", noeve: 1 }),
-        d("f", "23:30", "23:45", "🛟 Sleep buffer: wudu, sleep azkar, lights off at 11:45 PM", "🛟 احتياطي النوم: وضوء وأذكار النوم والنور يتقفل 11:45", { cat: "bufSleep", eve: 1 })
+        d("f", "19:45", "21:00", "🎮 Me: anything I enjoy", "🎮 أنا: أي حاجة بحبها", { cat: "me", on: [0] }),
+        d("f", "21:00", "22:15", "👨‍👩‍👧 With the family: dinner together, phone away", "👨‍👩‍👧 مع العيلة: عشا مع بعض، والموبايل بعيد", { cat: "family", on: [0] }),
+        d("f", "22:15", "22:30", "🛟 Sleep buffer: wind down, wudu, sleep azkar, lights off at 10:30 PM", "🛟 احتياطي النوم: تهدية ووضوء وأذكار النوم والنور يتقفل 10:30", { cat: "bufSleep", on: [0] })
       ],
       days: {
-        6: day("plan", [
-          i("Numbers, videos' stats and customer feedback: Claude sums them up", "الأرقام وإحصائيات الفيديوهات وفيدباك العملاء: Claude يلخصهم", 35)
-        ], "🧭 Plan the week: focus and systems", "🧭 خطة الأسبوع: التركيز والسيستم", [
-          i("Our marketing focus for the week", "تركيز التسويق بتاعنا للأسبوع", 15),
-          i("This week's problems: which one becomes a system or an AI agent (not a one-off fix)", "مشاكل الأسبوع: أنهي واحدة تتحول لسيستم أو AI agent (مش حل مرة واحدة)", 20)
-        ], "🧭 Plan the week: the tasks", "🧭 خطة الأسبوع: المهام", [
-          i("Tasks in order: GoBachaloria 5, Techmakerz 3, Ashrhly 2, into the desk, sent to the team", "المهام بالترتيب: GoBachaloria 5، Techmakerz 3، Ashrhly 2، في الـdesk ومتبعتة للفريق", 35)
-        ], null, true),
-        // the free day, shared like the evenings: wife 3 · family 2 · friends 1 · me 1
+        1: day(BUG, BUG, FEAT, FEAT, FEAT),
+        2: day(SCRIPT, SCRIPT, SHOOT, SHOOT, SHOOT),
+        3: day(SYS, SYS, SYS, SYS, SYS),
+        4: day(EDIT, EDIT, EDIT, EDIT, EDIT),
+        5: [
+          b("07:30", "08:30", "product", "🛠️ Product: bugs & features (1 h)", "🛠️ المنتج: الأخطاء والميزات (ساعة)"),
+          b("08:30", "09:30", SYS[0], SYS[1], SYS[2]),
+          o5[0], food("13:30", "13:45"), o5[1], o5[2],
+          b("16:00", "17:30", SYS[0], SYS[1], SYS[2]), b("18:00", "19:00", SYS[0], SYS[1], SYS[2]), b("20:15", "22:45", SYS[0], SYS[1], SYS[2])
+        ],
+        6: (function () { var o = office(); return [b("08:00", "09:30", EDIT[0], EDIT[1], EDIT[2]), o[0], food(), o[1], b("14:45", "15:15", EDIT[0], EDIT[1], EDIT[2]),
+          b("15:45", "16:45", EDIT[0], EDIT[1], EDIT[2]), b("16:45", "17:30", SCHED[0], SCHED[1], SCHED[2]), b("18:00", "19:00", SCHED[0], SCHED[1], SCHED[2]),
+          b("20:15", "20:30", SCHED[0], SCHED[1], SCHED[2]), b("20:30", "22:30", DIST[0], DIST[1], DIST[2])]; })(),
+        // Sunday: full day off, no work at all
         0: [
-          // the day off has no work at all: its rows are morning ("m") or free time ("f"), never work.
-          // After the late night: back to sleep after Fajr; the sport is after Maghrib, never in the morning.
           d("m", "06:00", "08:30", "😴 Back to sleep after Fajr", "😴 نوم تاني بعد الفجر", { cat: "sleep" }),
           d("m", "08:30", "08:45", "📿 Morning azkar", "📿 أذكار الصباح"),
           d("m", "08:45", "09:00", "📖 Quran and khulwa: quiet time alone, phone away", "📖 قرآن وخلوة: وقت لوحدك والموبايل بعيد"),
           d("m", "09:00", "09:30", "🍳 Breakfast, then shower and get dressed", "🍳 فطار وبعدين دش واِلبس"),
-          d("f", "09:30", "12:15", "💑 With my wife: a morning out together", "💑 مع مراتي: خروجة الصبح مع بعض"),
-          d("f", "12:45", "15:15", "👨‍👩‍👧 With the family: lunch and a visit", "👨‍👩‍👧 مع العيلة: غدا وزيارة"),
-          d("f", "15:45", "17:30", "🤝 With friends", "🤝 مع الصحاب"),
+          d("f", "09:30", "12:15", "💑 With my wife: a morning out together", "💑 مع مراتي: خروجة الصبح مع بعض", { cat: "wife" }),
+          d("f", "12:45", "15:15", "👨‍👩‍👧 With the family: lunch and a visit", "👨‍👩‍👧 مع العيلة: غدا وزيارة", { cat: "family" }),
+          d("f", "15:45", "17:15", "🤝 With friends", "🤝 مع الصحاب", { cat: "friends" }),
+          d("f", "17:15", "17:30", "📋 Plan Monday: open Tomorrow in the Today tab", "📋 خطّط للاثنين: افتح بكرة في تاب النهارده", { cat: "life" }),   // the day off holds no work rows, so it is filed as getting ready
           d("f", "18:00", "19:00", "⚽ Sport after Maghrib: padel, football or swimming, until Isha", "⚽ رياضة بعد المغرب: بادل أو كورة أو سباحة، لحد العشا", { cat: "fitness" })
-        ],
-        1: day("content", [
-          i("6 video scripts with Claude: 3 English, 3 Arabic", "6 سكريبتات فيديو مع Claude: 3 إنجليزي و3 عربي", 35)
-        ], "🎥 Shoot: English", "🎥 تصوير: إنجليزي", [
-          i("Shoot 3 English videos, or make them with AI", "صوّر 3 فيديوهات إنجليزي، أو اعملهم بالذكاء الاصطناعي", 25),
-          i("2 LinkedIn posts with Claude", "2 بوست LinkedIn مع Claude", 10)
-        ], "🎥 Shoot: Arabic", "🎥 تصوير: عربي", [
-          i("Shoot 3 Arabic videos, or make them with AI", "صوّر 3 فيديوهات عربي، أو اعملهم بالذكاء الاصطناعي", 25),
-          i("Upload the raw videos to one folder", "ارفع الفيديوهات الخام في فولدر واحد", 5, false)
-        ], null, true),
-        2: day("content", [
-          i("13 product posts with AI: GoBachaloria 6, Techmakerz 4, Ashrhly 3", "13 بوست للمنتجات بالذكاء الاصطناعي: GoBachaloria 6، Techmakerz 4، Ashrhly 3", 35)
-        ], "🎬 Montage: the English videos", "🎬 مونتاج: الفيديوهات الإنجليزي", [
-          i("Montage 3 videos: template, AI captions", "مونتاج 3 فيديوهات: قالب وترجمة بالذكاء الاصطناعي", 35)
-        ], "🎬 Montage the Arabic videos, then schedule", "🎬 مونتاج العربي وبعدين الجدولة", [
-          i("Montage 3 videos: template, AI captions", "مونتاج 3 فيديوهات: قالب وترجمة بالذكاء الاصطناعي", 20),
-          i("Schedule everything at the best hours", "جدول كل حاجة في أحسن المواعيد", 10, false),
-          i("Wednesday's emails with Claude, scheduled", "إيميلات الأربعاء مع Claude ومتجدولة", 8)
-        ]),
-        3: [
-          d("w", "08:00", "08:15", "✉️ Emails go out on their own (UAE 8 AM, Egypt schools 10 AM)", "✉️ الإيميلات بتتبعت لوحدها (الإمارات 8 الصبح، مدارس مصر 10 الصبح)", { cat: "content" }),
-          office()[0], food(), office()[1], job(),
-          d("w", "15:45", "17:30", "🇦🇪 Distribute: UAE (offices still open)", "🇦🇪 التوزيع: الإمارات (المكاتب لسه فاتحة)", { cat: "content", pomo: 1, items: [
-            i("Today's call list and DMs, written with Claude", "ليستة مكالمات النهارده والرسايل، مكتوبة مع Claude", 35),
-            i("Cold calls to UAE businesses, about 5", "مكالمات لشركات في الإمارات، حوالي 5", 25, false),
-            i("Send the DMs", "ابعت الرسايل", 10, false)
-          ] }),
-          d("w", "18:00", "18:30", "🇪🇬 Distribute: Egypt (4 PM Cairo, after school) + clients", "🇪🇬 التوزيع: مصر (4 العصر بتوقيت القاهرة، بعد المدرسة) + العملاء", { cat: "content", pomo: 1, items: [
-            i("Replies to paying students + DMs to who tried and did not pay", "ردود للطلبة الدافعين + رسايل للي جرّبوا وما دفعوش", 30),
-            i("Reply to current clients", "رد على العملاء الحاليين", 8, false),
-            comments()
-          ] })
-        ],
-        4: day("plan", [
-          i("Reports + money check: each product vs last week, Claude writes it", "التقارير ومراجعة الفلوس: كل منتج قدام الأسبوع اللي فات، Claude يكتبها", 35)
-        ], "🔎 Search page and next week", "🔎 صفحة البحث والأسبوع الجاي", [
-          i("1 search page with Claude: it answers 1 real question", "صفحة بحث واحدة مع Claude: بتجاوب سؤال حقيقي واحد", 25),
-          i("Top 3 for next week", "أهم 3 حاجات للأسبوع الجاي", 10, false)
-        ], "🧗 My path", "🧗 طريقي", [
-          i("Where am I against my goals, edit the path", "أنا فين من أهدافي، وعدّل الطريق", 38, false)
-        ], "content"),
-        5: [
-          early("product", [i("Fix bugs, top of the list first, screen recording on", "صلّح الأخطاء من أول القايمة، وتسجيل الشاشة شغال", 35)]),
-          office(true)[0],
-          d("w", "13:30", "13:45", "🥗 Food at the desk", "🥗 أكل على المكتب"),
-          office(true)[1], office(true)[2],
-          job("16:00", "16:30"),
-          d("w", "16:30", "17:30", "🛠️ Good Product: what stops clients paying, one new feature", "🛠️ Good Product: اللي بيمنع العميل يدفع، وميزة جديدة", { cat: "product", pomo: 1, items: [
-            i("What stops clients from paying", "اللي بيمنع العميل يدفع", 30),
-            i("One new feature, tested on the live site", "ميزة جديدة واحدة، ومتجربة على الموقع الحقيقي", 30)
-          ] }),
-          d("w", "18:00", "18:30", "🤖 One problem → one AI agent", "🤖 مشكلة واحدة ← AI agent واحد", { cat: "product", pomo: 1, items: [
-            i("Pick the problem from Saturday's list (GoBachaloria first)", "اختار المشكلة من ليستة السبت (GoBachaloria الأول)", 8, false),
-            i("Build the agent with Claude", "ابني الـagent مع Claude", 30),
-            i("Test it, switch it on, write how it works", "جرّبه وشغّله واكتب بيشتغل إزاي", 10)
-          ] })
         ]
       } };
   }
@@ -295,13 +233,13 @@
   var CAT = {
     deen:    { c: "#3AA682", ico: "🕌", en: "Islamic", ar: "دين" },
     learn:   { c: "#F9B233", ico: "🧠", en: "Learning", ar: "تعلّم" },
-    office:  { c: "#C9B79C", ico: "🏢", en: "Part-time job · 4 h a day", ar: "البارت تايم · 4 ساعات في اليوم" },
+    office:  { c: "#C9B79C", ico: "🏢", en: "Part-time · 4 h a day", ar: "البارت تايم · 4 ساعات في اليوم" },
     job:     { c: "#FF6B5B", ico: "🎯", en: "Job search", ar: "البحث عن وظيفة" },
     client:  { c: "#E86A92", ico: "🤝", en: "Client meetings", ar: "مواعيد العملاء" },
     udacity: { c: "#F28C6B", ico: "🎓", en: "Udacity", ar: "يوداسيتي" },
-    product: { c: "#7F94C2", ico: "🛠️", en: "Good Product (incl. AI agents)", ar: "Good Product (ومعاه الـAI agents)" },
-    system:  { c: "#9D8DF1", ico: "⚙️", en: "Good System", ar: "Good System" },
-    content: { c: "#4FB3BF", ico: "📣", en: "Good Marketing", ar: "Good Marketing" },
+    product: { c: "#7F94C2", ico: "🛠️", en: "Product (bugs & features)", ar: "المنتج (الأخطاء والميزات)" },
+    system:  { c: "#9D8DF1", ico: "⚙️", en: "Business System (operations & automation)", ar: "سيستم البيزنس (التشغيل والأتمتة)" },
+    content: { c: "#4FB3BF", ico: "🎥", en: "Media (script · shoot · edit · schedule · distribute)", ar: "ميديا (سكريبت · تصوير · مونتاج · جدولة · توزيع)" },
     agents:  { c: "#B48EE8", ico: "🤖", en: "Good AI Agents", ar: "Good AI Agents" },
     plan:    { c: "#8FA3C2", ico: "📋", en: "Planning", ar: "التخطيط" },
     biz:     { c: "#5E86C1", ico: "💼", en: "Open business time", ar: "وقت بيزنس مفتوح" },
@@ -941,7 +879,8 @@
   // work stops when the Isha block starts (7 PM in a Dubai winter, later in summer)
   // what counts as work for the three parts of the day: it never sits in Morning routine or Free time
   var WORK_PART = /^(office|job|client|udacity|product|system|content|agents|biz|plan|learn)$/;
-  function workEnd(dow) { var p = prayers(dow)[4]; return p ? p.from : 1140; }
+  // owner, 2026-12-07: the 72 h week has work after Isha until 11 PM; the day off keeps no work after Isha
+  function workEnd(dow) { if (tpl(dow) !== 0) return 1380; var p = prayers(dow)[4]; return p ? p.from : 1140; }
   function clashes(dow) {
     var M = meetings(dow).filter(function (p) { return p.kind === "meet"; }), out = [];
     rowsOf(dow).forEach(function (x) {
@@ -1095,6 +1034,37 @@
     var days = function (re) { return ORDER.filter(function (n) { return W.myday.filter(function (x) { return x.on && onDay(x, n); }).concat(W.days[tpl(n)] || []).some(function (x) { return catOf(x) === "fitness" && re.test(x.en || ""); }); }).map(function (n) { return T(DAY[n].en, DAY[n].ar); }).join(" · "); };
     if (f) return "<b>" + esc((/sport/i.test(f.en) ? "⚽ " + T("Sport day: ", "يوم رياضة: ") : "🏋️ " + T("Gym day: ", "يوم جيم: ")) + ap(f.from) + " · " + howLong(f.from, f.to)) + "</b>";
     return esc("🛋️ " + T("Rest from sport today (gym: " + days(/gym/i) + " · sport: " + days(/sport/i) + ")", "راحة من الرياضة النهارده (جيم: " + days(/gym/i) + " · رياضة: " + days(/sport/i) + ")"));
+  }
+  /* The week in hours (owner, 2026-12-07: "a clear weekly table with daily hours and weekly totals"):
+     work categories by day, Monday to Sunday, from the week itself, prayer time taken out; the target is
+     the 72 h week. Edits to the week show here straight away. */
+  var HT = [["office", 24], ["content", 21], ["product", 8], ["system", 13], ["learn", 6]];
+  function hoursTable() {
+    var h = function (m) { return m ? (Math.round(m / 6) / 10).toString().replace(/\.0$/, "") : "–"; };
+    var per = {}, tot = {}, dayTot = {};
+    WK.forEach(function (n) {
+      var map = {}, P = prayers(n);
+      W.myday.filter(function (x) { return onDay(x, n); }).concat(W.days[tpl(n)] || []).forEach(function (x) {
+        if (!x.from || !x.to) return; var c = catOf(x); if (!HT.some(function (r) { return r[0] === c; })) return;
+        for (var m = mins(x.from); m < mins(x.to); m++) if (!P.some(function (p) { return m >= p.from && m < p.to; })) map[m] = c;
+      });
+      per[n] = {}; dayTot[n] = 0;
+      for (var k in map) { per[n][map[k]] = (per[n][map[k]] || 0) + 1; tot[map[k]] = (tot[map[k]] || 0) + 1; dayTot[n]++; }
+    });
+    var all = WK.reduce(function (a, n) { return a + dayTot[n]; }, 0), goal = HT.reduce(function (a, r) { return a + r[1]; }, 0);
+    var mark = function (got, want) { var g = Math.round(got / 6) / 10; return Math.abs(g - want) < 0.05 ? " is-ok" : " is-off"; };
+    return '<section class="wkh"><h3>📅 ' + esc(T("The week in hours", "الأسبوع بالساعات")) + '</h3><div class="wkh__scroll"><table><thead><tr><th></th>' +
+      WK.map(function (n) { return '<th class="' + (n === todayDow ? "is-today" : "") + '">' + esc(T(DAY[n].en, DAY[n].ar)) + "</th>"; }).join("") +
+      "<th>" + esc(T("Week", "الأسبوع")) + "</th><th>" + esc(T("Target", "الهدف")) + "</th></tr></thead><tbody>" +
+      HT.map(function (r) {
+        var c = r[0];
+        return '<tr style="--cat:' + CAT[c].c + '"><th>' + CAT[c].ico + " " + esc(T(CAT[c].en, CAT[c].ar).replace(/ ·.*| \(.*/, "")) + "</th>" +
+          WK.map(function (n) { return "<td>" + h(per[n][c] || 0) + "</td>"; }).join("") +
+          '<td class="wkh__sum' + mark(tot[c] || 0, r[1]) + '">' + h(tot[c] || 0) + "</td><td>" + r[1] + "</td></tr>";
+      }).join("") +
+      '<tr class="wkh__total"><th>' + esc(T("Total", "المجموع")) + "</th>" + WK.map(function (n) { return "<td>" + h(dayTot[n]) + "</td>"; }).join("") +
+      '<td class="wkh__sum' + mark(all, goal) + '">' + h(all) + "</td><td>" + goal + "</td></tr></tbody></table></div>" +
+      '<p class="muted">' + esc(T("Hours from the week's blocks, prayer time not counted. Green: on target.", "الساعات من بلوكات الأسبوع، من غير وقت الصلاة. الأخضر: مظبوط على الهدف.")) + "</p></section>";
   }
   // Weekend: Auto (from where you are) · Friday · Sunday
   function weekendSwitch() {
@@ -1281,13 +1251,13 @@
     }
     host.innerHTML = (tday ? headToday :
       '<div class="card__head week__head"><h2>🗓️ ' + esc(T("My week", "أسبوعي")) + '</h2><span class="muted week__status">' + esc(status) + "</span></div>" +
-      weekendSwitch()) +
+      weekendSwitch() + hoursTable()) +
       jobsCard() +
       (tday ? "" : '<p class="day-funnel">📈 ') + (tday ? "" : esc(T(
         "The numbers: " + j.daily + " tailored a day × 26 working days = about " + (j.daily * 26) + " a month. Roughly 1 in 20 gets a reply → about " + Math.round(j.daily * 26 / 20) + " first calls → 2 final rounds → about 1 offer every 1–2 months. 25K AED a month ≈ €75K a year; in Europe aim for €70K+ with visa sponsorship (Netherlands, Germany, Ireland).",
         "الأرقام: " + j.daily + " تقديمات متظبطة في اليوم × 26 يوم شغل = حوالي " + (j.daily * 26) + " في الشهر. تقريبًا واحد من كل 20 بيرد ← حوالي " + Math.round(j.daily * 26 / 20) + " مكالمات أولى ← 2 مقابلات نهائية ← حوالي عرض شغل كل شهر أو شهرين. 25 ألف درهم في الشهر ≈ 75 ألف يورو في السنة؛ في أوروبا خلّي هدفك 70 ألف يورو أو أكتر بكفالة فيزا (هولندا، ألمانيا، أيرلندا).")) + "</p>") +
       (tday ? "" : '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" +
-      '<div class="week-days" role="tablist">' + ORDER.map(function (n) {
+      '<div class="week-days" role="tablist">' + WK.map(function (n) {
         var x = { en: DAY[n].en, ar: DAY[n].ar, ico: DAY[tpl(n)].ico, fen: DAY[tpl(n)].fen, far: DAY[tpl(n)].far };
         return '<button type="button" role="tab" class="week-day' + (n === sel ? " is-on" : "") + (n === todayDow ? " is-today" : "") + '" data-day="' + n + '" aria-selected="' + (n === sel) + '">' +
           "<small>" + esc(T(x.en, x.ar)) + "</small><em>" + x.ico + "</em><b>" + esc(T(x.fen, x.far)) + "</b></button>";
