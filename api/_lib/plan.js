@@ -253,25 +253,28 @@ html.embedded body{background:transparent;padding:0}
 <script>
 (function(){
   var DEFAULT = {
-    settings:{startDate:'2026-10-21', birthDate:'1998-05-15', egpPerUsd:50, salaryUsd:2000, offerMonth:3, startRevenueK:7, growthPct:12, expensesK:20, goalYearlyUsd:500000},
-    hours:{p1:{biz:5,brand:3,job:2.5,learn:1.5}, p2:{biz:2,brand:1.5,job:8,learn:0.5}, p3:{biz:2.5,brand:1,job:8,learn:0.5}, p4:{biz:6,brand:4,job:0,learn:2}},
+    settings:{startDate:'2026-10-21', birthDate:'1998-05-15', egpPerUsd:50, salaryUsd:2000, offerMonth:3, startRevenueK:7, growthPct:12, expensesK:20, goalYearlyUsd:200000},   // owner, 2026-12-07: the goal after the last phase is $200K a year
+    /* v2 (owner, 2026-12-07): three phases, not four. 1: part-time job (UAE) 4 · media 4 · business 3 · learning 1.
+       2: full-time job (UAE) 8 · media + hiring 2 · business + hiring 2 · learning 0.5. 3: business 6 · media 4 · learning 2. */
+    v:2,
+    hours:{p1:{biz:3,brand:4,job:4,learn:1}, p2:{biz:2,brand:2,job:8,learn:0.5}, p3:{biz:6,brand:4,job:0,learn:2}},
     milestones:{offer:{done:false,date:''}, team:{done:false,date:''}, passed:{done:false,date:''}, left:{done:false,date:''}, goal200:{done:false,date:''}, goal:{done:false,date:''}},
     /* "in series": a stretch of dates for a phase, worked one thing at a time (owner, 2026-10-21) */
-    series:{p1:{from:'',to:'',weekend:[5,6],hours:null}, p2:{from:'',to:'',weekend:[5,6],hours:null}, p3:{from:'',to:'',weekend:[5,6],hours:null}, p4:{from:'',to:'',weekend:[5,6],hours:null}}
+    series:{p1:{from:'',to:'',weekend:[5,6],hours:null}, p2:{from:'',to:'',weekend:[5,6],hours:null}, p3:{from:'',to:'',weekend:[5,6],hours:null}}
   };
   /* Every word on the page, in both languages. English is the default; the
      button in the corner flips it, and the choice stays on this device. */
   var L = {
     en: {
-      title:"Ahmed's plan: from a job to $500K", sub:"12 hours a day on four things. Tick what's done, change the numbers, and the chart moves.",
+      title:"Ahmed's plan: from a job to $200K a year", sub:"12 hours a day, in three phases. Tick what's done, change the numbers, and the chart moves.",
       incomeTitle:"Income per month (thousand EGP, log scale)", hoursTitle:"The 12 hours a day",
-      job:"Job", bizRevenue:"Business revenue", expenses:"Expenses", goal:"Goal", biz:"Business", brand:"Branding", learn:"Learning",
+      job:"Job (UAE)", bizRevenue:"Business revenue", expenses:"Expenses", goal:"Goal", biz:"Business", brand:"Media", learn:"Learning",
       msTitle:"Milestones: tick what's done", msNote:"The milestone after the last tick is the phase you're in. The date fills itself in the day you tick, and you can change it. Tick one early and everything after it moves earlier by the same amount, late and it moves back.",
       numbers:"Numbers", reset:"The numbers we agreed on", tableTitle:"Hours in each phase (half-hour steps, must total 12)", phase:"Phase", total:"Total",
       d_startDate:"Plan start", d_birthDate:"Your birthday", d_egpPerUsd:"Dollar rate (EGP)", d_salaryUsd:"Job salary (USD a month)", d_offerMonth:"Expected job-offer month",
       d_startRevenueK:"Business revenue now (thousand EGP)", d_growthPct:"Business growth a month (%)", d_expensesK:"Your expenses a month (thousand EGP)", d_goalYearlyUsd:"Goal (USD a year)",
-      ms:{offer:"Job offer", team:"Business covered expenses for 3 months, and I hired a team", passed:"Business passed the salary", left:"Left the job", goal200:"$200K a year", goal:"The goal"},
-      phases:["","Job hunt and building the business","Job and business together","Job, with the team running","Business full-time","Arrived"],
+      ms:{offer:"Full-time job offer (UAE)", team:"Business covered expenses for 3 months, and I hired a team", passed:"Business passed the salary", left:"Left the job", goal200:"$200K a year", goal:"The goal"},
+      phases:["","Part-time job (UAE) and building the business","Full-time job (UAE), hiring for media and the business","Business full-time","Arrived"],
       phaseN:function(n,name){ return "Phase <b>"+n+"</b> · "+name; }, monthOfPlan:function(n,a){ return "Month "+n+" of the plan · age "+a; },
       next:function(t,n){ return "Next: "+t+" · month "+n; }, allDone:"All milestones done", month:function(n){ return "month "+n; },
       growth:function(m,y,a){ return "At this growth the goal lands around month "+m+", about "+y+" years, when you're "+a+". Every extra 1% of growth brings it a few months closer."; },
@@ -291,15 +294,15 @@ html.embedded body{background:transparent;padding:0}
       age:function(a){ return "age "+a; }, ages:function(a,b){ return a===b ? "age "+a : "age "+a+"–"+b; }, birthday:function(a){ return "🎂 "+a; }
     },
     ar: {
-      title:"خطة أحمد: من الوظيفة للـ ٥٠٠ ألف دولار", sub:"١٢ ساعة في اليوم على أربع حاجات. علّم على اللي خلص، وغيّر الأرقام، والرسمة بتتحرك.",
+      title:"خطة أحمد: من الوظيفة للـ ٢٠٠ ألف دولار في السنة", sub:"١٢ ساعة في اليوم، على ٣ مراحل. علّم على اللي خلص، وغيّر الأرقام، والرسمة بتتحرك.",
       incomeTitle:"الدخل في الشهر (ألف جنيه، المحور بيتضاعف)", hoursTitle:"الـ ١٢ ساعة في اليوم",
-      job:"الوظيفة", bizRevenue:"إيراد البيزنس", expenses:"المصاريف", goal:"الهدف", biz:"البيزنس", brand:"البراندينج", learn:"التعلم",
+      job:"الوظيفة (الإمارات)", bizRevenue:"إيراد البيزنس", expenses:"المصاريف", goal:"الهدف", biz:"البيزنس", brand:"الميديا", learn:"التعلم",
       msTitle:"المحطات: علّم على اللي خلص", msNote:"المحطة اللي بعد آخر علامة هي المرحلة اللي أنت فيها. التاريخ بيتحط لوحده يوم ما تعلّم، وتقدر تغيّره. لو خلّصت محطة بدري، كل اللي بعدها بيتقدّم بنفس المدة، ولو اتأخرت بتتأخر.",
       numbers:"الأرقام", reset:"الأرقام اللي اتفقنا عليها", tableTitle:"الساعات في كل مرحلة (بالنص ساعة، المجموع لازم ١٢)", phase:"المرحلة", total:"المجموع",
       d_startDate:"بداية الخطة", d_birthDate:"عيد ميلادك", d_egpPerUsd:"سعر الدولار بالجنيه", d_salaryUsd:"مرتب الوظيفة (دولار في الشهر)", d_offerMonth:"شهر عرض الشغل المتوقع",
       d_startRevenueK:"إيراد البيزنس دلوقتي (ألف جنيه)", d_growthPct:"نمو البيزنس في الشهر (٪)", d_expensesK:"مصاريفك في الشهر (ألف جنيه)", d_goalYearlyUsd:"الهدف (دولار في السنة)",
-      ms:{offer:"عرض شغل", team:"البيزنس غطّى المصاريف ٣ شهور، وعيّنت فريق", passed:"البيزنس عدّى المرتب", left:"سبت الوظيفة", goal200:"٢٠٠ ألف دولار في السنة", goal:"الهدف"},
-      phases:["","بحث عن شغل وبناء البيزنس","الوظيفة والبيزنس معاك","الوظيفة والفريق شغال","البيزنس فول تايم","وصلت"],
+      ms:{offer:"عرض وظيفة فول تايم (الإمارات)", team:"البيزنس غطّى المصاريف ٣ شهور، وعيّنت فريق", passed:"البيزنس عدّى المرتب", left:"سبت الوظيفة", goal200:"٢٠٠ ألف دولار في السنة", goal:"الهدف"},
+      phases:["","بارت تايم (الإمارات) وبناء البيزنس","وظيفة فول تايم (الإمارات)، وتعيين فريق للميديا والبيزنس","البيزنس فول تايم","وصلت"],
       phaseN:function(n,name){ return "المرحلة <b>"+n+"</b> · "+name; }, monthOfPlan:function(n,a){ return "شهر "+n+" من الخطة · عندك "+a+" سنة"; },
       next:function(t,n){ return "الجاية: "+t+" · شهر "+n; }, allDone:"كل المحطات خلصت", month:function(n){ return "شهر "+n; },
       growth:function(m,y,a){ return "بالنمو ده الهدف بييجي شهر "+m+" تقريبًا، يعني "+y+" سنة، وأنت عندك "+a+" سنة. كل ١٪ زيادة في النمو بتقرّبه كذا شهر."; },
@@ -323,11 +326,10 @@ html.embedded body{background:transparent;padding:0}
   var T = L[lang];
   var MS = [
     {k:'offer',  phaseAfter:2},
-    {k:'team',   phaseAfter:3},
-    {k:'passed', phaseAfter:3},
-    {k:'left',   phaseAfter:4},
-    {k:'goal200',phaseAfter:4},
-    {k:'goal',   phaseAfter:5}
+    {k:'team',   phaseAfter:2},
+    {k:'passed', phaseAfter:2},
+    {k:'left',   phaseAfter:3},
+    {k:'goal',   phaseAfter:4}
   ];
   var TRACKS = [['biz','biz'],['brand','brand'],['job','job'],['learn','learn']];
   function msTitle(x){ return T.ms[x.k]; }
@@ -376,7 +378,7 @@ html.embedded body{background:transparent;padding:0}
   if(['all','now','phase'].indexOf(range)===-1) range='all';
   function window_(M){
     if(range==='now'){ var a=Math.max(1,M.cur-6), b=Math.min(M.N,a+12); a=Math.max(1,b-12); return [a,b]; }
-    if(range==='phase'){ var p=M.phaseAt(M.cur), a2=p===1?1:p===2?M.mm.offer:p===3?M.mm.team:M.mm.left, b2=p===1?M.mm.offer-1:p===2?M.mm.team-1:p===3?M.mm.left-1:M.N;
+    if(range==='phase'){ var p=M.phaseAt(M.cur), a2=p===1?1:p===2?M.mm.offer:M.mm.left, b2=p===1?M.mm.offer-1:p===2?M.mm.left-1:M.N;
       a2=Math.min(a2,M.cur); b2=Math.max(b2,M.cur); if(b2-a2<5){ b2=Math.min(M.N,a2+5); a2=Math.max(1,b2-5); } return [Math.max(1,a2),Math.min(M.N,b2)]; }
     return [1,M.N];
   }
@@ -412,8 +414,8 @@ html.embedded body{background:transparent;padding:0}
       mm[x.k]=Math.max(mm[x.k], prev); prev=mm[x.k]; });
     var N2=Math.min(N, mm.goal+3);
     var phase=1; MS.forEach(function(x){ if(state.milestones[x.k].done) phase=Math.max(phase,x.phaseAfter); });
-    if(phase<5 && cur>=mm.goal && state.milestones.goal.done) phase=5;
-    function phaseAt(m){ if(m<mm.offer) return 1; if(m<mm.team) return 2; if(m<mm.left) return 3; return 4; }
+    if(phase<4 && cur>=mm.goal && state.milestones.goal.done) phase=4;
+    function phaseAt(m){ if(m<mm.offer) return 1; if(m<mm.left) return 2; return 3; }
     return {rev:rev.slice(0,N2), N:N2, mm:mm, salaryK:salaryK, goalK:goalK, cur:cur, phase:phase, phaseAt:phaseAt};
   }
 
@@ -422,7 +424,7 @@ html.embedded body{background:transparent;padding:0}
     return {id:'marks', beforeDatasetsDraw:function(c){
       var x=c.scales.x, ctx=c.ctx, top=c.chartArea.top, bot=c.chartArea.bottom;
       var w=window_(M);
-      var p=M.phase; if(p>=1&&p<=4){ var a=p===1?1:p===2?M.mm.offer:p===3?M.mm.team:M.mm.left; var b=p===1?M.mm.offer-1:p===2?M.mm.team-1:p===3?M.mm.left-1:M.N;
+      var p=M.phase; if(p>=1&&p<=3){ var a=p===1?1:p===2?M.mm.offer:M.mm.left; var b=p===1?M.mm.offer-1:p===2?M.mm.left-1:M.N;
         a=Math.max(w[0],a); b=Math.min(w[1],b); if(b>=a){ var x0=x.getPixelForValue(a), x1=x.getPixelForValue(b); ctx.save(); ctx.fillStyle=css('--accent-soft'); ctx.globalAlpha=.55; ctx.fillRect(Math.min(x0,x1),top,Math.abs(x1-x0),bot-top); ctx.restore(); } }
     }, afterDraw:function(c){
       var x=c.scales.x, ctx=c.ctx, top=c.chartArea.top, bot=c.chartArea.bottom, muted=css('--muted');
@@ -477,7 +479,7 @@ html.embedded body{background:transparent;padding:0}
   }
 
   function renderStatus(M){
-    document.getElementById('phasePill').innerHTML=T.phaseN(ar(Math.min(M.phase,4)), T.phases[M.phase]);
+    document.getElementById('phasePill').innerHTML=T.phaseN(ar(Math.min(M.phase,3)), T.phases[M.phase]);
     document.getElementById('monthPill').textContent=T.monthOfPlan(ar(M.cur), ar(ageOn(new Date())));
     var next=null; for(var i=0;i<MS.length;i++){ if(!state.milestones[MS[i].k].done){ next=MS[i]; break; } }
     document.getElementById('nextPill').textContent = next ? T.next(msShort(next), ar(M.mm[next.k])+' · '+monthLabel(M.mm[next.k])+' · '+T.age(ar(ageAt(M.mm[next.k])))) : T.allDone;
@@ -501,8 +503,8 @@ html.embedded body{background:transparent;padding:0}
   }
   function renderHoursTable(M){
     var tb=document.querySelector('#hoursTable tbody'); tb.innerHTML='';
-    var names={p1:ar(1)+': '+T.phases[1], p2:ar(2)+': '+T.phases[2], p3:ar(3)+': '+T.phases[3], p4:ar(4)+': '+T.phases[4]};
-    ['p1','p2','p3','p4'].forEach(function(p,i){ var tr=document.createElement('tr'); if(M.phase===i+1) tr.className='cur';
+    var names={p1:ar(1)+': '+T.phases[1], p2:ar(2)+': '+T.phases[2], p3:ar(3)+': '+T.phases[3]};
+    ['p1','p2','p3'].forEach(function(p,i){ var tr=document.createElement('tr'); if(M.phase===i+1) tr.className='cur';
       var sum=0, pomos=0; var html='<td>'+names[p]+'<button type="button" class="btn tiny" data-series="'+p+'">'+T.seriesBtn+'</button></td>';
       TRACKS.forEach(function(t){ var v=state.hours[p][t[0]]; sum+=v; html+='<td><input type="number" step="0.5" min="0" max="12" id="h_'+p+'_'+t[0]+'" value="'+v+'" aria-label="'+T[t[1]]+'"><small class="pm">'+T.pomoCell(ar(pomosIn(v)))+'</small></td>'; pomos+=pomosIn(v); });
       html+='<td class="sum'+(Math.abs(sum-12)>0.01?' bad':'')+'">'+ar(Math.round(sum*2)/2)+(Math.abs(sum-12)>0.01?T.notTwelve:'')+'<small class="pm">'+T.pomoCell(ar(pomos))+'</small></td>';
@@ -548,7 +550,7 @@ html.embedded body{background:transparent;padding:0}
   }
   function renderSeriesOut(){
     var out=document.getElementById('seriesOut'), html='';
-    ['p1','p2','p3','p4'].forEach(function(p,i){ var S=seriesPlan(p); if(!S) return; var c=state.series[p];
+    ['p1','p2','p3'].forEach(function(p,i){ var S=seriesPlan(p); if(!S) return; var c=state.series[p];
       html+='<div class="sr-phase" data-phase="'+p+'"><h3>'+T.seriesOut+' · '+T.phaseN(ar(i+1), T.phases[i+1])+' <span class="muted">'+fmtDY(dateOf(c.from))+T.arrow+fmtDY(dateOf(c.to))+'</span></h3>'+seriesHtml(p,S)+'</div>'; });
     out.innerHTML=html;
   }
@@ -600,12 +602,15 @@ html.embedded body{background:transparent;padding:0}
       .then(function(r){ if(!r.ok) throw new Error(r.status===401?'auth':'bad'); writing=false; setSave('saved'); if(dirty) flush(); })
       .catch(function(e){ writing=false; dirty=true; setSave(e.message==='auth'?'signIn':'notSaved'); }); }
 
-  try{ var saved=localStorage.getItem('khatet'); if(saved) state=merge(DEFAULT, JSON.parse(saved)); }catch(e){}
+  /* a plan saved before v2 (four phases) takes the three phases' hours once, and is saved back */
+  var upgraded=false;
+  function adopt(raw){ var s=merge(DEFAULT, raw); if(!raw || raw.v!==DEFAULT.v){ s.hours=clone(DEFAULT.hours); s.series=clone(DEFAULT.series); s.settings.goalYearlyUsd=DEFAULT.settings.goalYearlyUsd; s.v=DEFAULT.v; upgraded=true; } return s; }
+  try{ var saved=localStorage.getItem('khatet'); if(saved) state=adopt(JSON.parse(saved)); }catch(e){}
   render();
   window.replan=render; // the page around this one calls it when the theme changes
 
   fetch(API,{credentials:'same-origin'}).then(function(r){ if(!r.ok) throw new Error(r.status===401?'auth':'bad'); return r.json(); })
-    .then(function(d){ if(d.state){ state=merge(DEFAULT,d.state); try{ localStorage.setItem('khatet',JSON.stringify(state)); }catch(e){} render(); setSave('saved'); }
+    .then(function(d){ if(d.state){ upgraded=false; state=adopt(d.state); try{ localStorage.setItem('khatet',JSON.stringify(state)); }catch(e){} render(); setSave('saved'); if(upgraded){ dirty=true; flush(); } }
       else { dirty=true; flush(); } })
     .catch(function(e){ setSave(e.message==='auth'?'signIn':'local'); });
 })();
