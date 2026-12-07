@@ -248,7 +248,7 @@ html.embedded body{background:transparent;padding:0}
     v:3,
     hours:{p1:{biz:3,brand:4,job:4,learn:1}, p2:{biz:2,brand:2,job:8,learn:0.5}, p3:{biz:6,brand:4,job:0,learn:2}},
     /* the goals (owner, 2026-12-07): part-time job (UAE) → full-time job → business beats the salary and I leave → $100K → $150K → $200K a year */
-    milestones:{part:{done:false,date:''}, full:{done:false,date:''}, left:{done:false,date:''}, g100:{done:false,date:''}, g150:{done:false,date:''}, goal:{done:false,date:''}},
+    milestones:{part:{done:false,date:''}, full:{done:false,date:''}, spare:{done:false,date:''}, bizSpare:{done:false,date:''}, left:{done:false,date:''}, g100:{done:false,date:''}, g150:{done:false,date:''}, goal:{done:false,date:''}},
     /* "in series": a stretch of dates for a phase, worked one thing at a time (owner, 2026-10-21) */
     series:{p1:{from:'',to:'',weekend:[5,6],hours:null}, p2:{from:'',to:'',weekend:[5,6],hours:null}, p3:{from:'',to:'',weekend:[5,6],hours:null}}
   };
@@ -263,7 +263,7 @@ html.embedded body{background:transparent;padding:0}
       numbers:"Numbers", reset:"The numbers we agreed on", tableTitle:"Hours in each phase (half-hour steps, must total 12)", phase:"Phase", total:"Total",
       d_startDate:"Plan start", d_birthDate:"Your birthday", d_egpPerUsd:"Dollar rate (EGP)", d_salaryUsd:"Full-time job salary (USD a month)", d_partMonth:"Expected part-time job month", d_offerMonth:"Expected full-time job month",
       d_startRevenueK:"Business revenue now (thousand EGP)", d_growthPct:"Business growth a month (%)", d_expensesK:"Your expenses a month (thousand EGP)", d_goalYearlyUsd:"Goal (USD a year)",
-      ms:{part:"Part-time job (UAE)", full:"Full-time job (UAE)", left:"Business makes more than the full-time job, and I leave it", g100:"$100K a year", g150:"$150K a year", goal:"The goal"},
+      ms:{part:"Part-time job (UAE)", full:"Full-time job (UAE)", spare:"5 months of spare money saved", bizSpare:"3 months of spare money for the business", left:"Business makes more than the full-time job, and I leave it", g100:"$100K a year", g150:"$150K a year", goal:"The goal"},
       phases:["","Part-time job (UAE) and building the business","Full-time job (UAE), hiring for media and the business","Business full-time","Arrived"],
       phaseN:function(n,name){ return "Phase <b>"+n+"</b> · "+name; }, monthOfPlan:function(n,a){ return "Month "+n+" of the plan · age "+a; },
       next:function(t,n){ return "Next: "+t+" · month "+n; }, allDone:"All milestones done", month:function(n){ return "month "+n; },
@@ -291,7 +291,7 @@ html.embedded body{background:transparent;padding:0}
       numbers:"الأرقام", reset:"الأرقام اللي اتفقنا عليها", tableTitle:"الساعات في كل مرحلة (بالنص ساعة، المجموع لازم ١٢)", phase:"المرحلة", total:"المجموع",
       d_startDate:"بداية الخطة", d_birthDate:"عيد ميلادك", d_egpPerUsd:"سعر الدولار بالجنيه", d_salaryUsd:"مرتب الوظيفة الفول تايم (دولار في الشهر)", d_partMonth:"شهر البارت تايم المتوقع", d_offerMonth:"شهر الوظيفة الفول تايم المتوقع",
       d_startRevenueK:"إيراد البيزنس دلوقتي (ألف جنيه)", d_growthPct:"نمو البيزنس في الشهر (٪)", d_expensesK:"مصاريفك في الشهر (ألف جنيه)", d_goalYearlyUsd:"الهدف (دولار في السنة)",
-      ms:{part:"بارت تايم (الإمارات)", full:"وظيفة فول تايم (الإمارات)", left:"البيزنس بيجيب أكتر من الوظيفة الفول تايم، وأسيبها", g100:"١٠٠ ألف دولار في السنة", g150:"١٥٠ ألف دولار في السنة", goal:"الهدف"},
+      ms:{part:"بارت تايم (الإمارات)", full:"وظيفة فول تايم (الإمارات)", spare:"احتياطي ٥ شهور متحوّش", bizSpare:"احتياطي ٣ شهور للبيزنس", left:"البيزنس بيجيب أكتر من الوظيفة الفول تايم، وأسيبها", g100:"١٠٠ ألف دولار في السنة", g150:"١٥٠ ألف دولار في السنة", goal:"الهدف"},
       phases:["","بارت تايم (الإمارات) وبناء البيزنس","وظيفة فول تايم (الإمارات)، وتعيين فريق للميديا والبيزنس","البيزنس فول تايم","وصلت"],
       phaseN:function(n,name){ return "المرحلة <b>"+n+"</b> · "+name; }, monthOfPlan:function(n,a){ return "شهر "+n+" من الخطة · عندك "+a+" سنة"; },
       next:function(t,n){ return "الجاية: "+t+" · شهر "+n; }, allDone:"كل المحطات خلصت", month:function(n){ return "شهر "+n; },
@@ -317,6 +317,8 @@ html.embedded body{background:transparent;padding:0}
   var MS = [
     {k:'part',   phaseAfter:1},
     {k:'full',   phaseAfter:2},
+    {k:'spare',  phaseAfter:2},
+    {k:'bizSpare',phaseAfter:2},
     {k:'left',   phaseAfter:3},
     {k:'g100',   phaseAfter:3},
     {k:'g150',   phaseAfter:3},
@@ -388,7 +390,9 @@ html.embedded body{background:transparent;padding:0}
     var mm={};
     mm.part = Math.max(1, Math.round(s.partMonth||1));
     mm.full = Math.max(mm.part, Math.round(s.offerMonth));
-    mm.left = Math.max(mm.full, firstAtLeast(salaryK)||N);
+    mm.spare = mm.full + 5;          // saving a month's spare each month of the full-time job (an estimate: tick it when it's done)
+    mm.bizSpare = mm.spare + 3;
+    mm.left = Math.max(mm.bizSpare, firstAtLeast(salaryK)||N);
     mm.g100 = Math.max(mm.left, firstAtLeast(g100K)||N);
     mm.g150 = Math.max(mm.g100, firstAtLeast(g150K)||N);
     mm.goal = Math.max(mm.g150, firstAtLeast(goalK)||N);
