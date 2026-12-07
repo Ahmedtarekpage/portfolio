@@ -162,24 +162,13 @@ html.embedded body{background:transparent;padding:0}
 
   <section class="card">
     <div class="head" style="margin-bottom:6px">
-      <h2 data-t="incomeTitle" style="margin:0"></h2>
+      <h2 data-t="hoursTitle" style="margin:0"></h2>
       <div class="seg" id="rangeSeg" role="group">
         <button type="button" class="seg__btn" data-range="all" data-t="rangeAll"></button>
         <button type="button" class="seg__btn" data-range="now" data-t="rangeNow"></button>
         <button type="button" class="seg__btn" data-range="phase" data-t="rangePhase"></button>
       </div>
     </div>
-    <div class="legend">
-      <span><i class="sw" style="background:var(--job)"></i><span data-t="job"></span></span>
-      <span><i class="sw" style="background:var(--biz)"></i><span data-t="bizRevenue"></span></span>
-      <span style="color:var(--muted)"><i class="sw dash"></i><span data-t="expenses"></span></span>
-      <span style="color:var(--goal)"><i class="sw dash"></i><span data-t="goal"></span></span>
-    </div>
-    <div class="chart"><canvas id="incomeChart" role="img"></canvas></div>
-  </section>
-
-  <section class="card">
-    <h2 data-t="hoursTitle"></h2>
     <div class="legend">
       <span><i class="sw" style="background:var(--biz)"></i><span data-t="biz"></span></span>
       <span><i class="sw" style="background:var(--brand)"></i><span data-t="brand"></span></span>
@@ -203,10 +192,10 @@ html.embedded body{background:transparent;padding:0}
         <label class="f"><span data-t="d_birthDate"></span><input type="date" id="s_birthDate"></label>
         <label class="f"><span data-t="d_egpPerUsd"></span><input type="number" id="s_egpPerUsd" min="1" step="1"></label>
         <label class="f"><span data-t="d_salaryUsd"></span><input type="number" id="s_salaryUsd" min="0" step="50"></label>
+        <label class="f"><span data-t="d_partMonth"></span><input type="number" id="s_partMonth" min="1" step="1"></label>
         <label class="f"><span data-t="d_offerMonth"></span><input type="number" id="s_offerMonth" min="1" step="1"></label>
         <label class="f"><span data-t="d_startRevenueK"></span><input type="number" id="s_startRevenueK" min="0" step="1"></label>
         <label class="f"><span data-t="d_growthPct"></span><input type="number" id="s_growthPct" min="0" step="0.5"></label>
-        <label class="f"><span data-t="d_expensesK"></span><input type="number" id="s_expensesK" min="0" step="1"></label>
         <label class="f"><span data-t="d_goalYearlyUsd"></span><input type="number" id="s_goalYearlyUsd" min="0" step="10000"></label>
       </div>
       <p class="note" id="growthNote"></p>
@@ -253,12 +242,13 @@ html.embedded body{background:transparent;padding:0}
 <script>
 (function(){
   var DEFAULT = {
-    settings:{startDate:'2026-10-21', birthDate:'1998-05-15', egpPerUsd:50, salaryUsd:2000, offerMonth:3, startRevenueK:7, growthPct:12, expensesK:20, goalYearlyUsd:200000},   // owner, 2026-12-07: the goal after the last phase is $200K a year
+    settings:{startDate:'2026-10-21', birthDate:'1998-05-15', egpPerUsd:50, salaryUsd:2000, partMonth:1, offerMonth:6, startRevenueK:7, growthPct:12, expensesK:20, goalYearlyUsd:200000},   // owner, 2026-12-07: the goal after the last phase is $200K a year
     /* v2 (owner, 2026-12-07): three phases, not four. 1: part-time job (UAE) 4 · media 4 · business 3 · learning 1.
        2: full-time job (UAE) 8 · media + hiring 2 · business + hiring 2 · learning 0.5. 3: business 6 · media 4 · learning 2. */
-    v:2,
+    v:3,
     hours:{p1:{biz:3,brand:4,job:4,learn:1}, p2:{biz:2,brand:2,job:8,learn:0.5}, p3:{biz:6,brand:4,job:0,learn:2}},
-    milestones:{offer:{done:false,date:''}, team:{done:false,date:''}, passed:{done:false,date:''}, left:{done:false,date:''}, goal200:{done:false,date:''}, goal:{done:false,date:''}},
+    /* the goals (owner, 2026-12-07): part-time job (UAE) → full-time job → business beats the salary and I leave → $100K → $150K → $200K a year */
+    milestones:{part:{done:false,date:''}, full:{done:false,date:''}, left:{done:false,date:''}, g100:{done:false,date:''}, g150:{done:false,date:''}, goal:{done:false,date:''}},
     /* "in series": a stretch of dates for a phase, worked one thing at a time (owner, 2026-10-21) */
     series:{p1:{from:'',to:'',weekend:[5,6],hours:null}, p2:{from:'',to:'',weekend:[5,6],hours:null}, p3:{from:'',to:'',weekend:[5,6],hours:null}}
   };
@@ -271,9 +261,9 @@ html.embedded body{background:transparent;padding:0}
       job:"Job (UAE)", bizRevenue:"Business revenue", expenses:"Expenses", goal:"Goal", biz:"Business", brand:"Media", learn:"Learning",
       msTitle:"Milestones: tick what's done", msNote:"The milestone after the last tick is the phase you're in. The date fills itself in the day you tick, and you can change it. Tick one early and everything after it moves earlier by the same amount, late and it moves back.",
       numbers:"Numbers", reset:"The numbers we agreed on", tableTitle:"Hours in each phase (half-hour steps, must total 12)", phase:"Phase", total:"Total",
-      d_startDate:"Plan start", d_birthDate:"Your birthday", d_egpPerUsd:"Dollar rate (EGP)", d_salaryUsd:"Job salary (USD a month)", d_offerMonth:"Expected job-offer month",
+      d_startDate:"Plan start", d_birthDate:"Your birthday", d_egpPerUsd:"Dollar rate (EGP)", d_salaryUsd:"Full-time job salary (USD a month)", d_partMonth:"Expected part-time job month", d_offerMonth:"Expected full-time job month",
       d_startRevenueK:"Business revenue now (thousand EGP)", d_growthPct:"Business growth a month (%)", d_expensesK:"Your expenses a month (thousand EGP)", d_goalYearlyUsd:"Goal (USD a year)",
-      ms:{offer:"Full-time job offer (UAE)", team:"Business covered expenses for 3 months, and I hired a team", passed:"Business passed the salary", left:"Left the job", goal200:"$200K a year", goal:"The goal"},
+      ms:{part:"Part-time job (UAE)", full:"Full-time job (UAE)", left:"Business makes more than the full-time job, and I leave it", g100:"$100K a year", g150:"$150K a year", goal:"The goal"},
       phases:["","Part-time job (UAE) and building the business","Full-time job (UAE), hiring for media and the business","Business full-time","Arrived"],
       phaseN:function(n,name){ return "Phase <b>"+n+"</b> · "+name; }, monthOfPlan:function(n,a){ return "Month "+n+" of the plan · age "+a; },
       next:function(t,n){ return "Next: "+t+" · month "+n; }, allDone:"All milestones done", month:function(n){ return "month "+n; },
@@ -299,9 +289,9 @@ html.embedded body{background:transparent;padding:0}
       job:"الوظيفة (الإمارات)", bizRevenue:"إيراد البيزنس", expenses:"المصاريف", goal:"الهدف", biz:"البيزنس", brand:"الميديا", learn:"التعلم",
       msTitle:"المحطات: علّم على اللي خلص", msNote:"المحطة اللي بعد آخر علامة هي المرحلة اللي أنت فيها. التاريخ بيتحط لوحده يوم ما تعلّم، وتقدر تغيّره. لو خلّصت محطة بدري، كل اللي بعدها بيتقدّم بنفس المدة، ولو اتأخرت بتتأخر.",
       numbers:"الأرقام", reset:"الأرقام اللي اتفقنا عليها", tableTitle:"الساعات في كل مرحلة (بالنص ساعة، المجموع لازم ١٢)", phase:"المرحلة", total:"المجموع",
-      d_startDate:"بداية الخطة", d_birthDate:"عيد ميلادك", d_egpPerUsd:"سعر الدولار بالجنيه", d_salaryUsd:"مرتب الوظيفة (دولار في الشهر)", d_offerMonth:"شهر عرض الشغل المتوقع",
+      d_startDate:"بداية الخطة", d_birthDate:"عيد ميلادك", d_egpPerUsd:"سعر الدولار بالجنيه", d_salaryUsd:"مرتب الوظيفة الفول تايم (دولار في الشهر)", d_partMonth:"شهر البارت تايم المتوقع", d_offerMonth:"شهر الوظيفة الفول تايم المتوقع",
       d_startRevenueK:"إيراد البيزنس دلوقتي (ألف جنيه)", d_growthPct:"نمو البيزنس في الشهر (٪)", d_expensesK:"مصاريفك في الشهر (ألف جنيه)", d_goalYearlyUsd:"الهدف (دولار في السنة)",
-      ms:{offer:"عرض وظيفة فول تايم (الإمارات)", team:"البيزنس غطّى المصاريف ٣ شهور، وعيّنت فريق", passed:"البيزنس عدّى المرتب", left:"سبت الوظيفة", goal200:"٢٠٠ ألف دولار في السنة", goal:"الهدف"},
+      ms:{part:"بارت تايم (الإمارات)", full:"وظيفة فول تايم (الإمارات)", left:"البيزنس بيجيب أكتر من الوظيفة الفول تايم، وأسيبها", g100:"١٠٠ ألف دولار في السنة", g150:"١٥٠ ألف دولار في السنة", goal:"الهدف"},
       phases:["","بارت تايم (الإمارات) وبناء البيزنس","وظيفة فول تايم (الإمارات)، وتعيين فريق للميديا والبيزنس","البيزنس فول تايم","وصلت"],
       phaseN:function(n,name){ return "المرحلة <b>"+n+"</b> · "+name; }, monthOfPlan:function(n,a){ return "شهر "+n+" من الخطة · عندك "+a+" سنة"; },
       next:function(t,n){ return "الجاية: "+t+" · شهر "+n; }, allDone:"كل المحطات خلصت", month:function(n){ return "شهر "+n; },
@@ -325,10 +315,11 @@ html.embedded body{background:transparent;padding:0}
   var lang = document.documentElement.lang === "ar" ? "ar" : "en";
   var T = L[lang];
   var MS = [
-    {k:'offer',  phaseAfter:2},
-    {k:'team',   phaseAfter:2},
-    {k:'passed', phaseAfter:2},
+    {k:'part',   phaseAfter:1},
+    {k:'full',   phaseAfter:2},
     {k:'left',   phaseAfter:3},
+    {k:'g100',   phaseAfter:3},
+    {k:'g150',   phaseAfter:3},
     {k:'goal',   phaseAfter:4}
   ];
   var TRACKS = [['biz','biz'],['brand','brand'],['job','job'],['learn','learn']];
@@ -339,8 +330,7 @@ html.embedded body{background:transparent;padding:0}
     Array.prototype.forEach.call(document.querySelectorAll("[data-t]"), function(el){ el.textContent = T[el.getAttribute("data-t")]; });
     document.getElementById("langBtn").textContent = T.langBtn;
     document.title = T.title.split(":")[0];
-    document.getElementById("incomeChart").setAttribute("aria-label", T.incomeTitle);
-    document.getElementById("hoursChart").setAttribute("aria-label", T.hoursTitle);
+        document.getElementById("hoursChart").setAttribute("aria-label", T.hoursTitle);
   }
   var lastSave = "";
 
@@ -378,7 +368,7 @@ html.embedded body{background:transparent;padding:0}
   if(['all','now','phase'].indexOf(range)===-1) range='all';
   function window_(M){
     if(range==='now'){ var a=Math.max(1,M.cur-6), b=Math.min(M.N,a+12); a=Math.max(1,b-12); return [a,b]; }
-    if(range==='phase'){ var p=M.phaseAt(M.cur), a2=p===1?1:p===2?M.mm.offer:M.mm.left, b2=p===1?M.mm.offer-1:p===2?M.mm.left-1:M.N;
+    if(range==='phase'){ var p=M.phaseAt(M.cur), a2=p===1?1:p===2?M.mm.full:M.mm.left, b2=p===1?M.mm.full-1:p===2?M.mm.left-1:M.N;
       a2=Math.min(a2,M.cur); b2=Math.max(b2,M.cur); if(b2-a2<5){ b2=Math.min(M.N,a2+5); a2=Math.max(1,b2-5); } return [Math.max(1,a2),Math.min(M.N,b2)]; }
     return [1,M.N];
   }
@@ -392,16 +382,16 @@ html.embedded body{background:transparent;padding:0}
 
   function model(){
     var s=state.settings, g=1+s.growthPct/100, salaryK=s.salaryUsd*s.egpPerUsd/1000;
-    var goalK=s.goalYearlyUsd*s.egpPerUsd/12000, g200K=200000*s.egpPerUsd/12000;
+    var goalK=s.goalYearlyUsd*s.egpPerUsd/12000, g100K=100000*s.egpPerUsd/12000, g150K=150000*s.egpPerUsd/12000;
     var rev=[], N=120; for(var m=1;m<=N;m++) rev.push(s.startRevenueK*Math.pow(g,m-1));
     function firstAtLeast(v, consecutive){ var run=0; for(var m=1;m<=N;m++){ if(rev[m-1]>=v){ run++; if(run>=(consecutive||1)) return m; } else run=0; } return null; }
     var mm={};
-    mm.offer = Math.max(1, Math.round(s.offerMonth));
-    mm.team = Math.max(mm.offer, firstAtLeast(s.expensesK,3)||N);
-    mm.passed = Math.max(mm.team, firstAtLeast(salaryK)||N);
-    mm.left = mm.passed+3;
-    mm.goal200 = Math.max(mm.left, firstAtLeast(g200K)||N);
-    mm.goal = Math.max(mm.goal200, firstAtLeast(goalK)||N);
+    mm.part = Math.max(1, Math.round(s.partMonth||1));
+    mm.full = Math.max(mm.part, Math.round(s.offerMonth));
+    mm.left = Math.max(mm.full, firstAtLeast(salaryK)||N);
+    mm.g100 = Math.max(mm.left, firstAtLeast(g100K)||N);
+    mm.g150 = Math.max(mm.g100, firstAtLeast(g150K)||N);
+    mm.goal = Math.max(mm.g150, firstAtLeast(goalK)||N);
     var cur = monthOf(today());
     /* A ticked milestone sits on the day it was ticked, and everything after it
        keeps its planned distance from that day: finish early and the rest comes
@@ -415,7 +405,7 @@ html.embedded body{background:transparent;padding:0}
     var N2=Math.min(N, mm.goal+3);
     var phase=1; MS.forEach(function(x){ if(state.milestones[x.k].done) phase=Math.max(phase,x.phaseAfter); });
     if(phase<4 && cur>=mm.goal && state.milestones.goal.done) phase=4;
-    function phaseAt(m){ if(m<mm.offer) return 1; if(m<mm.left) return 2; return 3; }
+    function phaseAt(m){ if(m<mm.full) return 1; if(m<mm.left) return 2; return 3; }
     return {rev:rev.slice(0,N2), N:N2, mm:mm, salaryK:salaryK, goalK:goalK, cur:cur, phase:phase, phaseAt:phaseAt};
   }
 
@@ -424,7 +414,7 @@ html.embedded body{background:transparent;padding:0}
     return {id:'marks', beforeDatasetsDraw:function(c){
       var x=c.scales.x, ctx=c.ctx, top=c.chartArea.top, bot=c.chartArea.bottom;
       var w=window_(M);
-      var p=M.phase; if(p>=1&&p<=3){ var a=p===1?1:p===2?M.mm.offer:M.mm.left; var b=p===1?M.mm.offer-1:p===2?M.mm.left-1:M.N;
+      var p=M.phase; if(p>=1&&p<=3){ var a=p===1?1:p===2?M.mm.full:M.mm.left; var b=p===1?M.mm.full-1:p===2?M.mm.left-1:M.N;
         a=Math.max(w[0],a); b=Math.min(w[1],b); if(b>=a){ var x0=x.getPixelForValue(a), x1=x.getPixelForValue(b); ctx.save(); ctx.fillStyle=css('--accent-soft'); ctx.globalAlpha=.55; ctx.fillRect(Math.min(x0,x1),top,Math.abs(x1-x0),bot-top); ctx.restore(); } }
     }, afterDraw:function(c){
       var x=c.scales.x, ctx=c.ctx, top=c.chartArea.top, bot=c.chartArea.bottom, muted=css('--muted');
@@ -462,15 +452,7 @@ html.embedded body{background:transparent;padding:0}
 
   function renderCharts(M){
     var labels=[]; for(var i=1;i<=M.N;i++) labels.push(i);
-    var s=state.settings, muted=css('--muted'), grid=css('--line');
-    var job=labels.map(function(m){ return m>=M.mm.offer && m<M.mm.left ? M.salaryK : null; });
-    var exp=labels.map(function(){ return s.expensesK; });
-    var goal=labels.map(function(){ return M.goalK; });
-    var top=Math.max(M.goalK, M.salaryK, s.expensesK)*1.6;
-    destroy('income');
-    charts.income=new Chart(document.getElementById('incomeChart'),{type:'line', plugins:[markerPlugin(M)],
-      data:{labels:labels, datasets:[line(T.job,job,css('--job')), line(T.biz,M.rev.map(function(v){return Math.round(v*10)/10;}),css('--biz')), line(T.expenses,exp,muted,[6,4]), line(T.goal,goal,css('--goal'),[6,4])]},
-      options:baseOpts(M,{type:'logarithmic',min:Math.max(1,Math.min(s.startRevenueK,s.expensesK)/1.5),max:top,grid:{color:grid},ticks:{color:muted,font:{family:css('--font'),size:11},callback:function(v){ var ok=[1,2,5,10,20,50,100,200,500,1000,2000,5000,10000]; return ok.indexOf(v)>=0?(v>=1000?ar(v/1000)+T.million:ar(v)):''; }}}, fmtK)});
+    var muted=css('--muted'), grid=css('--line');
     var h=state.hours; function row(k){ return labels.map(function(m){ return h['p'+M.phaseAt(m)][k]; }); }
     destroy('hours');
     charts.hours=new Chart(document.getElementById('hoursChart'),{type:'line', plugins:[markerPlugin(M)],
@@ -604,7 +586,10 @@ html.embedded body{background:transparent;padding:0}
 
   /* a plan saved before v2 (four phases) takes the three phases' hours once, and is saved back */
   var upgraded=false;
-  function adopt(raw){ var s=merge(DEFAULT, raw); if(!raw || raw.v!==DEFAULT.v){ s.hours=clone(DEFAULT.hours); s.series=clone(DEFAULT.series); s.settings.goalYearlyUsd=DEFAULT.settings.goalYearlyUsd; s.v=DEFAULT.v; upgraded=true; } return s; }
+  function adopt(raw){ var s=merge(DEFAULT, raw); if(!raw || raw.v!==DEFAULT.v){ s.hours=clone(DEFAULT.hours); s.series=clone(DEFAULT.series); s.settings.goalYearlyUsd=DEFAULT.settings.goalYearlyUsd;
+    var om=raw && raw.milestones; if(om && om.offer && om.offer.done){ s.milestones.part={done:true,date:om.offer.date||''}; }
+    if(raw && raw.settings && raw.v!==2 && raw.v!==3){ s.settings.partMonth=Math.max(1,Math.round(raw.settings.offerMonth||1)); s.settings.offerMonth=DEFAULT.settings.offerMonth; }
+    s.v=DEFAULT.v; upgraded=true; } return s; }
   try{ var saved=localStorage.getItem('khatet'); if(saved) state=adopt(JSON.parse(saved)); }catch(e){}
   render();
   window.replan=render; // the page around this one calls it when the theme changes
