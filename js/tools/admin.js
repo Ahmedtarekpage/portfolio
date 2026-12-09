@@ -615,6 +615,7 @@
       renderClient(data);
       renderMeetings(!refresh);
       show("view-client");
+      if (!refresh) askMissed(id);
       renderChart(data.timeline);
       if (anchor) anchor();
     }).catch(function (e) { toast(e.message, true); nav({ name: "clients" }, true, true); });
@@ -1383,6 +1384,45 @@
     $("#meetingForm").elements[k].addEventListener("input", planSeries);
     $("#meetingForm").elements[k].addEventListener("change", planSeries);
   });
+
+  /* ❓ Every time a client opens (owner, 2026-12-09): each past session of theirs with nothing logged asks
+     what happened. It happened → it is logged (the record form opens, filled in) · they missed → nothing
+     changes · I missed → their running packages last that many days longer (api/_lib/estate.js). */
+  function askMissed(cid) {
+    api("/api/sessions?resource=estate&part=missed&client_id=" + cid).then(function (r) {
+      var list = (r && r.missed) || [], name = firstName(state.detail && state.detail.client && state.detail.client.name) || T("the client", "العميل");
+      var next = function (i) {
+        if (i >= list.length || state.clientId !== cid || $("#view-client").hidden) return;
+        var m = list[i], d = new Date(m.starts_at), z = myZone();
+        var when = Meet.fmt(d, z, { weekday: "long", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(d, z);
+        ask("❓ " + T("Did this session happen?", "الجلسة دي حصلت؟") + (list.length > 1 ? " (" + (i + 1) + "/" + list.length + ")" : ""),
+          when + (m.topic ? " · " + m.topic : "") + " — " + T("Nothing is logged for it. If it was missed, who missed it?", "مفيش حاجة متسجّلة ليها. لو اتلغت، مين اللي غاب؟"),
+          [{ value: "held", label: "✅ " + T("It happened: log it", "حصلت: سجّلها"), cls: "btn--primary" },
+           { value: "client", label: "🙋 " + T(name + " missed it", name + " غاب") },
+           { value: "me", label: "🧑‍🏫 " + T("I missed it (+7 days on their package)", "أنا غبت (+7 أيام على باقته)") },
+           { value: "later", label: T("Later", "بعدين") }]
+        ).then(function (v) {
+          if (!v || v === "later") return;
+          return api("/api/sessions?resource=estate&part=missed", { method: "POST", body: { meeting_id: m.meeting_id, who: v, days: 7 } }).then(function (x) {
+            if (v === "held") {
+              var form = $("#addSessionForm");
+              stopEditSession();
+              form.elements.session_date.value = Meet.localFields(d, z).date;
+              form.elements.hours.value = Math.max(0.25, Math.round((m.duration_min || 60) / 15) / 4);
+              form.elements.topic.value = m.topic || "";
+              Go.wizard.review(form);
+              form.scrollIntoView({ behavior: "smooth", block: "center" });
+              return; // the rest wait for the next time the client opens, so the log is not lost under another popup
+            }
+            toast(v === "me" ? T("✅ Their package got " + (x.extended || 7) + " more days", "✅ باقته اتمدّت " + (x.extended || 7) + " أيام") : T("✅ Marked: " + name + " missed it", "✅ اتسجّل: " + name + " غاب"));
+            if (v === "me") openClient(cid);
+            next(i + 1);
+          });
+        }).catch(function (e) { toast(e.message, true); });
+      };
+      next(0);
+    }).catch(function () {});
+  }
 
   /* A question with more than two answers, which confirm() cannot ask.
      Resolves to the chosen button's value, or null if it was dismissed. */

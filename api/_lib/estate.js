@@ -484,6 +484,20 @@ export async function handleEstate(req, res, sql) {
   const id = Number(req.query.id) || null;
   const clean = (v, n = 200) => String(v == null ? "" : v).trim().slice(0, n);
 
+  // owner, 2026-12-09: opening a client asks about each of their past sessions with nothing logged
+  if (req.method === "GET" && req.query.part === "missed") {
+    const cid = Number(req.query.client_id);
+    if (!cid) return json(res, 400, { error: "client_id needed" });
+    await findMissed(sql);
+    const missed = await sql`SELECT mm.meeting_id, mm.client_id, mm.starts_at, m.topic, m.duration_min, m.timezone
+      FROM missed_meetings mm LEFT JOIN meetings m ON m.id = mm.meeting_id
+      WHERE mm.who IS NULL AND mm.client_id = ${cid}
+        AND NOT EXISTS (SELECT 1 FROM client_sessions s WHERE s.client_id = mm.client_id
+          AND s.session_date BETWEEN (mm.starts_at::date - 1) AND (mm.starts_at::date + 1))
+      ORDER BY mm.starts_at`;
+    return json(res, 200, { missed });
+  }
+
   if (req.method === "GET") {
     const last = await getKey(sql, "owner_last_seen");
     const trusted = await sql`SELECT id, name, email, phone, relation, gender FROM trusted_people ORDER BY id`;
