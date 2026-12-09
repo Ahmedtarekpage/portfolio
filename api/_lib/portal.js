@@ -1171,6 +1171,13 @@ export async function adminPortal(req, res, sql) {
   }
 
   // a temporary password for this client; they must make their own when they log in with it
+  // owner, 2026-12-09: or no temporary one at all: the password is cleared, so the next time they open
+  // their link it asks them to make a new one (every device signed in before is signed out)
+  if (req.method === "POST" && act === "reset_pass" && b.open) {
+    await sql`UPDATE clients SET pass_hash = NULL, pass_ver = pass_ver + 1, pass_temp = false, pass_reset_asked_at = NULL, pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
+    await log(sql, c.id, "pass_reset");
+    return json(res, 200, { open: true, link: c.share_token ? `${SITE()}/c/${c.share_token}` : null, phone: c.phone || null, email: c.email || null });
+  }
   if (req.method === "POST" && act === "reset_pass") {
     const temp = tempPassword();
     await sql`UPDATE clients SET pass_hash = ${hashPass(temp)}, pass_ver = pass_ver + 1, pass_temp = true, pass_reset_asked_at = NULL, pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
@@ -1178,10 +1185,11 @@ export async function adminPortal(req, res, sql) {
     return json(res, 200, { temp, link: c.share_token ? `${SITE()}/c/${c.share_token}` : null, phone: c.phone || null, email: c.email || null });
   }
   if (req.method === "POST" && act === "mail_pass") {
-    const temp = clean(b.temp, 40);
+    const temp = clean(b.temp, b.open ? 600 : 40);
     if (!c.email) return json(res, 400, { error: "This client has no email." });
     if (!temp) return json(res, 400, { error: "No password to send." });
-    await mailClient(c, "Your temporary password", "Here is your temporary password", `Your temporary password: ${temp}\n\nOpen your page, log in with it, then choose your own password.`);
+    if (b.open) await mailClient(c, "Choose a new password", "Your password was reset", `Your password was reset. Open your page and choose a new password:\n\n${temp}`);
+    else await mailClient(c, "Your temporary password", "Here is your temporary password", `Your temporary password: ${temp}\n\nOpen your page, log in with it, then choose your own password.`);
     return json(res, 200, { ok: true });
   }
   if (req.method === "POST" && act === "test_buyer") {

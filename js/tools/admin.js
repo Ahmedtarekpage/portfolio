@@ -3059,17 +3059,19 @@
     /* a temporary password for a client: make it, then copy / WhatsApp / email it (owner, 2026-12-02) */
     function resetPass(client, btn) {
       if (!client) return;
-      if (!confirm(T("Make a temporary password for " + client.name + "? Their current password stops working.", "تعمل باسورد مؤقت لـ " + client.name + "؟ الباسورد القديم هيبطل يشتغل."))) return;
+      /* owner, 2026-12-09: a reset clears the password: their link asks for a new one the next time it opens */
+      if (!confirm(T("Reset " + client.name + "'s password? Their current one stops working, and the next time they open their link it asks them to make a new one.", "تعمل ريسيت لباسورد " + client.name + "؟ الباسورد القديم هيبطل، وأول ما يفتح اللينك بتاعه هيطلب منه باسورد جديد."))) return;
       if (btn) btn.disabled = true;
-      api(P + "&do=reset_pass", { method: "POST", body: { client_id: client.id } }).then(function (d) {
+      api(P + "&do=reset_pass", { method: "POST", body: { client_id: client.id, open: true } }).then(function (d) {
         if (btn) btn.disabled = false;
         var first = String(client.name || "").split(" ")[0];
-        var msg = "Hi " + first + "! Your temporary password: " + d.temp + "\nOpen your page" + (d.link ? " " + d.link : "") + ", log in with it, then choose your own password.";
+        var msg = "Hi " + first + "! Your password was reset. Open your page" + (d.link ? " " + d.link : "") + " and choose a new password.";
+        d.temp = d.link || "";
         var phone = String(d.phone || "").replace(/[^\d]/g, "");
         var box = document.createElement("div"); box.className = "pw-dlg";
-        box.innerHTML = '<div class="pw-dlg__card"><div class="pw-dlg__ic">🔑</div><h3>' + esc(T("Temporary password for ", "باسورد مؤقت لـ ") + client.name) + "</h3>" +
+        box.innerHTML = '<div class="pw-dlg__card"><div class="pw-dlg__ic">🔑</div><h3>' + esc(T("Password reset for ", "ريسيت الباسورد لـ ") + client.name) + "</h3>" +
           '<button type="button" class="pw-dlg__code" data-pw-copy title="' + esc(T("Copy", "انسخ")) + '">' + esc(d.temp) + "<small>" + esc(T("tap to copy", "دوس عشان تنسخ")) + "</small></button>" +
-          '<p class="muted">' + esc(T("They log in with it once, then must pick their own.", "هيدخل بيه مرة واحدة، وبعدين لازم يختار باسورد خاص بيه.")) + "</p>" +
+          '<p class="muted">' + esc(T("Their link now asks for a new password when they open it. Send them the link.", "اللينك بتاعه دلوقتي هيطلب باسورد جديد أول ما يفتحه. ابعتله اللينك.")) + "</p>" +
           '<div class="pw-dlg__acts">' + (phone ? '<a class="btn btn--primary btn--sm pw-wa" target="_blank" rel="noopener" href="https://wa.me/' + phone + "?text=" + encodeURIComponent(msg) + '">🟢 WhatsApp</a>' : "") +
           (d.email ? '<button type="button" class="btn btn--ghost btn--sm" data-pw-mail>📧 ' + esc(T("Email it", "ابعته إيميل")) + "</button>" : "") +
           '<button type="button" class="btn btn--ghost btn--sm" data-pw-msg>📋 ' + esc(T("Copy message", "انسخ الرسالة")) + '</button></div><button type="button" class="pw-dlg__x" data-pw-x>' + esc(T("Done", "تمام")) + "</button></div>";
@@ -3078,9 +3080,9 @@
         box.addEventListener("click", function (ev) {
           var b = ev.target.closest("button"); if (ev.target === box || (b && b.hasAttribute("data-pw-x"))) { box.classList.remove("is-on"); setTimeout(function () { box.remove(); }, 200); return; }
           if (!b) return;
-          if (b.hasAttribute("data-pw-copy")) return copy(d.temp, T("Password copied", "الباسورد اتنسخ"));
+          if (b.hasAttribute("data-pw-copy")) return copy(d.temp, T("Link copied", "اللينك اتنسخ"));
           if (b.hasAttribute("data-pw-msg")) return copy(msg, T("Message copied", "الرسالة اتنسخت"));
-          if (b.hasAttribute("data-pw-mail")) { b.disabled = true; api(P + "&do=mail_pass", { method: "POST", body: { client_id: client.id, temp: d.temp } }).then(function () { toast("📧 " + T("Emailed to ", "اتبعت لـ ") + d.email); b.textContent = "✓ " + T("Emailed", "اتبعت"); }).catch(function (e) { toast(e.message, true); b.disabled = false; }); }
+          if (b.hasAttribute("data-pw-mail")) { b.disabled = true; api(P + "&do=mail_pass", { method: "POST", body: { client_id: client.id, temp: d.temp, open: true } }).then(function () { toast("📧 " + T("Emailed to ", "اتبعت لـ ") + d.email); b.textContent = "✓ " + T("Emailed", "اتبعت"); }).catch(function (e) { toast(e.message, true); b.disabled = false; }); }
         });
         if (cur && cur.id === client.id) fetchOverview();
         reqHome();
