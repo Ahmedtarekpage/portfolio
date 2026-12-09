@@ -845,7 +845,7 @@
   /* 📅 every client meeting in Google Calendar (owner, 2026-12-02). They go into the "My day" calendar the
      Time page made; after any change here the whole list is put in step (only what changed is sent). */
   var gsync = (function () {
-    var btn = $("#btnGsync"), st = null, timer = null, running = false;
+    var btn = $("#btnGsync"), st = null, timer = null, running = false, retries = 0;
     function label(txt, cls) { btn.hidden = false; btn.textContent = txt; btn.className = "btn btn--ghost btn--sm gsync" + (cls ? " gsync--" + cls : ""); }
     function check() {
       return fetch("/api/ideas?gcal=status", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (d) {
@@ -863,6 +863,9 @@
         .then(function (d) {
           label("📅 " + T("Google ✓ " + d.total, "Google ✓ " + d.total), "on");
           btn.title = T(d.total + " meetings in Google Calendar · " + d.made + " added, " + d.changed + " changed, " + d.removed + " removed", d.total + " اجتماع في Google Calendar · " + d.made + " اتضاف، " + d.changed + " اتعدّل، " + d.removed + " اتشال");
+          if (d.meetFailed && retries < 3) { retries++; setTimeout(function () { run(false); }, 20000); }
+          else if (!d.meetFailed) retries = 0;
+          if (d.meetFailed && !d.meet && (loud || retries === 1)) toast("🎥 " + T(d.meetWhy || "Google has not made the Meet link yet", "جوجل لسه ما عملش لينك Google Meet، هحاول تاني بعد شوية"), !!/could not/.test(d.meetWhy || ""));
           if (d.meet) {
             toast("🎥 " + T(d.meet + " Google Meet link" + (d.meet === 1 ? "" : "s") + " made ✓", "اتعمل " + d.meet + " لينك Google Meet ✓"));
             if (state.route === "client" && state.clientId) openClient(state.clientId); else loadClients();
@@ -1057,6 +1060,21 @@
     renderMeetings();
   }
 
+  /* owner, 2026-12-09: change every session to Zoom (paste its link) or to Google Meet (each gets its own, made by Google) */
+  function linkAllKind() {
+    var f = $("#linkAllForm"), meet = !f.elements.link.value.trim();
+    $("#btnLinkAllMeet").setAttribute("aria-pressed", String(meet));
+    $("#btnLinkAllZoom").setAttribute("aria-pressed", String(!meet && /zoom\./i.test(f.elements.link.value)));
+    $("#linkAllMeetNote").hidden = !meet;
+    var n = upcomingMeetings().length;
+    $("#btnLinkAllSubmit").textContent = meet
+      ? T("Use Google Meet on " + n + " meeting" + (n === 1 ? "" : "s") + " ✓", "استخدم Google Meet في " + I18N.N(n, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + " ✓")
+      : T("Change the link on " + n + " meeting" + (n === 1 ? "" : "s") + " ✓", "غيّر اللينك في " + I18N.N(n, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + " ✓");
+  }
+  $("#btnLinkAllMeet").addEventListener("click", function () { var f = $("#linkAllForm"); f.elements.link.value = ""; showLinkAllApp(); linkAllKind(); });
+  $("#btnLinkAllZoom").addEventListener("click", function () { var f = $("#linkAllForm"); if (!/zoom\./i.test(f.elements.link.value)) f.elements.link.value = ""; f.elements.link.placeholder = "https://zoom.us/j/…"; f.elements.link.focus(); linkAllKind(); $("#btnLinkAllZoom").setAttribute("aria-pressed", "true"); $("#linkAllMeetNote").hidden = true; });
+  $("#linkAllForm").elements.link.addEventListener("input", linkAllKind);
+  $("#btnLinkAll").addEventListener("click", function () { setTimeout(linkAllKind, 0); });
   $("#btnLinkAll").addEventListener("click", openLinkAll);
   $("#btnLinkAllCancel").addEventListener("click", closeLinkAll);
   $("#linkAllForm").elements.link.addEventListener("input", showLinkAllApp);
@@ -1075,15 +1093,16 @@
         var byId = {};
         r.meetings.forEach(function (m) { byId[m.id] = m; });
         state.agenda = state.agenda.map(function (m) { return byId[m.id] ? Object.assign({}, m, { link: byId[m.id].link, platform: byId[m.id].platform }) : m; });
-        var next = saveDefault && link
+        var next = saveDefault
           ? api("/api/sessions?resource=settings", { method: "PUT", body: { default_link: link } }).then(function (s) { useSettings(s.settings); })
           : Promise.resolve();
         return next.then(function () {
           toast(link
             ? T("Link changed on " + r.changed + " meeting" + (r.changed === 1 ? "" : "s") + (saveDefault ? ", and saved as your usual one ✓" : " ✓"),
               "اللينك اتغيّر في " + I18N.N(r.changed, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + (saveDefault ? "، واتحفظ كلينكك المعتاد ✓" : " ✓"))
-            : T("Link removed from " + r.changed + " meeting" + (r.changed === 1 ? "" : "s"),
-              "اللينك اتشال من " + I18N.N(r.changed, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"])));
+            : T("🎥 Google Meet on " + r.changed + " meeting" + (r.changed === 1 ? "" : "s") + ": the links are being made now",
+              "🎥 Google Meet في " + I18N.N(r.changed, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + ": اللينكات بتتعمل دلوقتي"));
+          if (!link) gsync.soon();
           Go.play("success");
           closeLinkAll();
         });

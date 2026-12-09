@@ -350,7 +350,7 @@
   // Calendar or into the Today tab for an earlier day
   // owner, 2026-11-27: the plan starts on Monday 30 Nov. Before it a day has no plan; as the one exception the
   // "Tomorrow" button opens that first day, so it can be planned ahead as if it were tomorrow.
-  var PLAN_START = "2026-12-07";   // the full plan starts Monday 7 Dec (owner, 2026-12-04; was Fri 4 Dec)
+  var PLAN_START = "2026-12-14";   // the full plan starts Monday 14 Dec (owner, 2026-12-07; was Mon 7 Dec, and Fri 4 Dec before that)
   // days before the start that still run something: Sat 5 Dec is planning only (owner, 2026-12-04: "plan only, the exception")
   var PRE = {};
   function before(k) { return k < PLAN_START && !(PRE[k] && W && W.dates && W.dates[k] && W.dates[k].plan); }

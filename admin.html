@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=40" />
+  <link rel="stylesheet" href="css/tools/app.css?v=41" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=50" />
@@ -344,9 +344,14 @@
               <p class="muted" id="linkAllHint" data-ar="الصق لينك Zoom أو Google Meet الجديد. الاجتماعات اللي فاتت هتفضل بلينكها.">Paste the new Zoom or Google Meet link. Meetings that already happened keep theirs.</p>
             </div>
           </div>
+          <div class="link-all__kinds">
+            <button type="button" class="chip meetauto" id="btnLinkAllMeet" aria-pressed="false" data-ar="🎥 جوجل ميت (يتعمل لوحده)">🎥 Google Meet (made for you)</button>
+            <button type="button" class="chip" id="btnLinkAllZoom" aria-pressed="false" data-ar="📹 Zoom (الصق اللينك)">📹 Zoom (paste the link)</button>
+          </div>
           <label><span data-ar="لينك الاجتماع">Meeting link</span>
             <input name="link" type="url" placeholder="https://meet.google.com/… or https://zoom.us/j/…" data-ar-placeholder="https://meet.google.com/… أو https://zoom.us/j/…" autocomplete="off" />
           </label>
+          <p class="muted meetauto__note" id="linkAllMeetNote" hidden data-ar="كل جلسة جاية هتاخد لينك Google Meet خاص بيها، بيتعمل لوحده ويظهر للعميل.">Every upcoming session gets its own Google Meet link, made for you and shown to the client.</p>
           <p class="link-all__app" id="linkAllApp" hidden></p>
           <label class="link-all__check">
             <input name="save_default" type="checkbox" />
@@ -565,7 +570,7 @@
   <script src="js/tools/files.js?v=3"></script>
   <script src="js/tools/invoice.js?v=3"></script>
   <script src="js/tools/quips.js?v=1"></script>
-  <script src="js/tools/admin.js?v=49"></script>
+  <script src="js/tools/admin.js?v=50"></script>
   <script src="js/tools/phone-cc.js?v=1"></script>
   <script src="js/tools/estate.js?v=7"></script>
 </body>
