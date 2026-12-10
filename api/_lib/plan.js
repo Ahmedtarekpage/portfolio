@@ -273,14 +273,14 @@ html.embedded body{background:transparent;padding:0}
       notTwelve:" ≠ 12", saving:"Saving…", saved:"Saved", signIn:"Sign in first so it saves", notSaved:"Not saved — will try again on the next change", local:"Saved on this device only for now",
       resetDone:"Back to the numbers we agreed on", langBtn:"عربي", locale:"en-US", dateLocale:"en-GB", sep:",",
       rangeAll:"All", rangeNow:"Around now", rangePhase:"This phase", monthDate:function(n,d,a){ return "month "+n+" · "+d+" · age "+a; },
-      pomos:function(n){ return n+" pomodoros"; }, pomoCell:function(n){ return n+" 🍅"; },
+      pomos:function(n){ return n+" pomodoros"; }, pomoCell:function(n){ return n+" 🍅"; }, weekCell:function(n){ return n+" h/week"; },
       seriesBtn:"📅 In series", seriesTitle:function(n){ return "Phase "+n+", one thing at a time"; },
       seriesIntro:"Instead of all four every day, give each its own stretch of days. The hours a day decide how long each stretch is: 5 hours of business out of 12 is 5⁄12 of the days.",
       from:"From", to:"To", weekend:"Weekend", hoursDay:"Hours a day", useRow:"Take the hours from the table", close:"Done",
       working:function(w,t,off,h,tot){ return w+" working days of "+t+" ("+off+" weekend) · "+h+" h a day · "+tot+" h in all"; },
       block:function(d,h,p){ return d+" days · "+h+" h · "+p+" 🍅"; }, shared:function(day,ha,a,hb,b){ return day+" is shared: "+ha+" h "+a+", then "+hb+" h "+b; },
       noDates:"Pick the dates and the stretches appear here.", seriesOut:"In series", dayOf:function(d){ return d; }, arrow:" → ",
-      pomoNote:function(w,s,l,r){ return "🍅 is how many pomodoros fit in those hours the way your timer runs them: "+w+" min focus, a "+s+"-min break, and a "+l+"-min break after every "+r+". Change the timer on the Focus tab and these follow."; },
+      pomoNote:function(w,s,l,r){ return "🍅 is how many pomodoros fit in those hours the way your timer runs them: "+w+" min focus, a "+s+"-min break, and a "+l+"-min break after every "+r+". Change the timer on the Focus tab and these follow. The line under it is the hours a week: six working days, one day off."; },
       age:function(a){ return "age "+a; }, ages:function(a,b){ return a===b ? "age "+a : "age "+a+"–"+b; }, birthday:function(a){ return "🎂 "+a; }
     },
     ar: {
@@ -301,14 +301,14 @@ html.embedded body{background:transparent;padding:0}
       notTwelve:" ≠ ١٢", saving:"بيتحفظ…", saved:"اتحفظ", signIn:"سجّل دخولك الأول عشان يتحفظ", notSaved:"ما اتحفظش، هنجرّب تاني مع أول تغيير", local:"محفوظ على الجهاز ده بس دلوقتي",
       resetDone:"رجعت الأرقام اللي اتفقنا عليها", langBtn:"English", locale:"ar-EG", dateLocale:"ar-EG", sep:"،",
       rangeAll:"الكل", rangeNow:"حوالين دلوقتي", rangePhase:"المرحلة دي", monthDate:function(n,d,a){ return "شهر "+n+" · "+d+" · عندك "+a+" سنة"; },
-      pomos:function(n){ return n+" بومودورو"; }, pomoCell:function(n){ return n+" 🍅"; },
+      pomos:function(n){ return n+" بومودورو"; }, pomoCell:function(n){ return n+" 🍅"; }, weekCell:function(n){ return n+" ساعة/أسبوع"; },
       seriesBtn:"📅 بالتتابع", seriesTitle:function(n){ return "المرحلة "+n+"، حاجة واحدة في المرة"; },
       seriesIntro:"بدل الأربعة كل يوم، كل واحدة تاخد أيامها ورا بعض. الساعات في اليوم هي اللي بتحدد طول كل فترة: ٥ ساعات بيزنس من ١٢ يعني ٥ من ١٢ من الأيام.",
       from:"من", to:"إلى", weekend:"الويك إند", hoursDay:"ساعات في اليوم", useRow:"خد الساعات من الجدول", close:"تمام",
       working:function(w,t,off,h,tot){ return w+" يوم شغل من "+t+" ("+off+" ويك إند) · "+h+" ساعة في اليوم · "+tot+" ساعة كلهم"; },
       block:function(d,h,p){ return d+" يوم · "+h+" ساعة · "+p+" 🍅"; }, shared:function(day,ha,a,hb,b){ return day+" مقسوم: "+ha+" ساعة "+a+"، وبعدين "+hb+" ساعة "+b; },
       noDates:"اختار التواريخ والفترات بتظهر هنا.", seriesOut:"بالتتابع", dayOf:function(d){ return d; }, arrow:" ← ",
-      pomoNote:function(w,s,l,r){ return "🍅 هي عدد البومودورو اللي بتلحق في الساعات دي زي ما التايمر بتاعك شغال: "+w+" دقيقة تركيز، وبريك "+s+" دقايق، وبريك "+l+" دقيقة بعد كل "+r+". غيّر التايمر في تاب Focus وهي بتتغيّر معاه."; },
+      pomoNote:function(w,s,l,r){ return "🍅 هي عدد البومودورو اللي بتلحق في الساعات دي زي ما التايمر بتاعك شغال: "+w+" دقيقة تركيز، وبريك "+s+" دقايق، وبريك "+l+" دقيقة بعد كل "+r+". غيّر التايمر في تاب Focus وهي بتتغيّر معاه. والسطر اللي تحتها هو الساعات في الأسبوع: ٦ أيام شغل ويوم أجازة."; },
       age:function(a){ return "عندك "+a+" سنة"; }, ages:function(a,b){ return a===b ? "عندك "+a : "عندك "+a+"–"+b; }, birthday:function(a){ return "🎂 "+a; }
     }
   };
@@ -487,13 +487,15 @@ html.embedded body{background:transparent;padding:0}
   function renderSettings(){
     Object.keys(state.settings).forEach(function(k){ var el=document.getElementById('s_'+k); if(el && document.activeElement!==el) el.value=state.settings[k]; });
   }
+  /* Six working days a week: one day off. The line under each cell is the hours a day times six. */
+  var WORKDAYS=6;
   function renderHoursTable(M){
     var tb=document.querySelector('#hoursTable tbody'); tb.innerHTML='';
     var names={p1:ar(1)+': '+T.phases[1], p2:ar(2)+': '+T.phases[2], p3:ar(3)+': '+T.phases[3]};
     ['p1','p2','p3'].forEach(function(p,i){ var tr=document.createElement('tr'); if(M.phase===i+1) tr.className='cur';
       var sum=0, pomos=0; var html='<td>'+names[p]+'<button type="button" class="btn tiny" data-series="'+p+'">'+T.seriesBtn+'</button></td>';
-      TRACKS.forEach(function(t){ var v=state.hours[p][t[0]]; sum+=v; html+='<td><input type="number" step="0.5" min="0" max="12" id="h_'+p+'_'+t[0]+'" value="'+v+'" aria-label="'+T[t[1]]+'"><small class="pm">'+T.pomoCell(ar(pomosIn(v)))+'</small></td>'; pomos+=pomosIn(v); });
-      html+='<td class="sum'+(Math.abs(sum-12)>0.01?' bad':'')+'">'+ar(Math.round(sum*2)/2)+(Math.abs(sum-12)>0.01?T.notTwelve:'')+'<small class="pm">'+T.pomoCell(ar(pomos))+'</small></td>';
+      TRACKS.forEach(function(t){ var v=state.hours[p][t[0]]; sum+=v; html+='<td><input type="number" step="0.5" min="0" max="12" id="h_'+p+'_'+t[0]+'" value="'+v+'" aria-label="'+T[t[1]]+'"><small class="pm">'+T.pomoCell(ar(pomosIn(v)))+'</small><small class="pm">'+T.weekCell(ar(v*WORKDAYS))+'</small></td>'; pomos+=pomosIn(v); });
+      html+='<td class="sum'+(Math.abs(sum-12)>0.01?' bad':'')+'">'+ar(Math.round(sum*2)/2)+(Math.abs(sum-12)>0.01?T.notTwelve:'')+'<small class="pm">'+T.pomoCell(ar(pomos))+'</small><small class="pm">'+T.weekCell(ar(Math.round(sum*2)/2*WORKDAYS))+'</small></td>';
       tr.innerHTML=html; tb.appendChild(tr);
       TRACKS.forEach(function(t){ tr.querySelector('#h_'+p+'_'+t[0]).addEventListener('change',function(e){ var v=Math.max(0,Math.min(12,Math.round(parseFloat(e.target.value||0)*2)/2)); state.hours[p][t[0]]=v; e.target.value=v; changed(); }); });
     });
