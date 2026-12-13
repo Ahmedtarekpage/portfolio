@@ -230,6 +230,14 @@ const ONE_TIME = {
       if (x.plan && x.plan.first) x.plan.first = "2027-01-01";
     }
   },
+  // 2026-12-13, owner: the loan from his wife (both currencies) is paid back on 1 February 2027.
+  "wife-due-2026-12-13": (d) => {
+    for (const x of Array.isArray(d.debts) ? d.debts : []) {
+      if (!/^(wife|مراتي|زوجتي)$/i.test(String(x.name || "").trim())) continue;
+      x.due = "2027-02-01";
+      if (x.plan && x.plan.first) x.plan.first = "2027-02-01";
+    }
+  },
 };
 function applyOnce(data) {
   const done = new Set(Array.isArray(data.applied) ? data.applied : []);
