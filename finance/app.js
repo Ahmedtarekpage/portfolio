@@ -5035,6 +5035,58 @@ document.addEventListener('click', e => {
 pinIn.addEventListener('input', () => sfx.key());
 
 document.body.classList.add('locked');
+/* 🔄 Reset (owner, 2026-12-13, urgent): the numbers come from the server (S.resetPlan, see ONE_TIME in api/_lib/finance.js).
+   Every wallet goes to 0, Essentials becomes exactly plan.aed AED (for food etc.), the items still to pay this cycle count
+   as paid, and Dad's debt goes up by plan.dad again. All of it is normal log entries in one "sort:" group,
+   so "↩️ Undo the sorting" puts everything back. Runs once. */
+function applyReset(plan) {
+  const grp = 'sort:' + uid(), dt = today(), tag = L('🔄 بداية جديدة', '🔄 Fresh start'), n0 = S.tx.length;
+  // 1) every wallet (growth, safety, free money, sadaqa) in every currency back to 0
+  const R = ctx().R;
+  for (const [cu, w] of Object.entries(R.bal || {})) for (const b of ['growth', 'stability', 'reward', 'sadaqa']) {
+    const v = +w[b] || 0, r = rate(cu);
+    if (v > 0.005) S.tx.push({ id: uid(), date: dt, type: 'expense', bucket: b, amount: +v.toFixed(2), cur: cu, rate: r, cat: B[b]?.n || b, note: `${tag}: ${L('المحفظة بقت 0', 'wallet set to 0')}` });
+    else if (v < -0.005) S.tx.push({ id: uid(), date: dt, type: 'transfer', bucket: 'essentials', amount: +(-v).toFixed(2), cur: cu, rate: r, to: cu, toBucket: b, toAmount: +(-v).toFixed(2), toRate: r, note: `${tag}: ${L('قفل السالب', 'closing the minus')}` });
+  }
+  // 2) Dad's money: owed again (before the money step: debt changes how Essentials are counted)
+  if (+plan.dad > 0) {
+    S.debts = debtList(S).slice();
+    let d = S.debts.find(x => /^(dad|baba|father|بابا|ابويا|أبويا)$/i.test(String(x.name || '').trim()));
+    if (!d) { d = { id: uid(), name: 'Dad', kind: 'person', balance: 0, since: dt, cur: 'AED' }; S.debts.push(d); }
+    S.tx.push({ id: uid(), date: dt, grp, type: 'debtadj', debt: d.id, amount: +(+plan.dad / rate(cOf(d))).toFixed(2), cur: cOf(d), rate: rate(cOf(d)), dir: 1, why: 'correction', note: `${tag}: ${L(`فلوس بابا ${+plan.dad} رجعتلي تاني (عليّا تاني)`, `Dad's ${+plan.dad} came back to me (owed again)`)}` });
+  }
+  // 3) everything else is already paid: only the daily items (food etc.) still need money this cycle
+  const real = S, ymNow = ctx().ym;
+  for (const e of S.essentials) if (!e.daily && !e.outside) e.outside = { ym: ymNow, grp };
+  // 4) Essentials money: 0 in every currency but AED, then AED until "Left for essentials" (all together) is exactly plan.aed
+  const log = (cu, df, want) => {
+    const r = rate(cu);
+    if (df > 0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'expense', bucket: 'essentials', amount: +df.toFixed(2), cur: cu, rate: r, cat: B.essentials.n, note: `${tag}: ${L('الفرق مع اللي معايا فعلًا', 'gap with what I really have')}` });
+    else if (df < -0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'essadj', dir: 1, amount: +(-df).toFixed(2), cur: cu, rate: r, note: `${tag}: ${L(`معايا ${want} في الأساسيات`, `${want} in Essentials`)}` });
+  };
+  for (const cu of MONEY.filter(x => x !== 'AED')) {
+    let have = 0;
+    try { S = viewState(cu); have = dailyPlan(ctx(), true).realHave; } catch { have = 0; } finally { S = real; }
+    log(cu, have, 0);
+  }
+  const want = +plan.aed || 0;
+  for (let k = 0; k < 4; k++) { // the cycle math is not linear (carry, caps), so check again after each step
+    const have = dailyPlan(ctx(), true).realHave;
+    if (Math.abs(have - want) < 0.01) break;
+    log('AED', have - want, want);
+  }
+  for (const t of S.tx.slice(n0)) t.grp = grp;
+  // 5) this month's pocket = all of it
+  let c; try { S = viewState('AED'); c = ctx(); } finally { S = real; UI.R = ctx().R; }
+  S.monthPlan = { ym: c.ym, cu: 'AED', m: want, n: 0, spent0: +(c.mo.essSpent || 0).toFixed(2), grp };
+  plan.done = dt;
+}
+// after the first live rates (the math converts with them), once
+function runReset() {
+  if (!S.resetPlan || S.resetPlan.done || (HOSTED && FILE.missing)) return;
+  try { applyReset(S.resetPlan); save(); render(); setTimeout(() => toast(L(`🔄 بداية جديدة: ${+S.resetPlan.aed} درهم في الأساسيات للأكل وغيره`, `🔄 Fresh start: ${+S.resetPlan.aed} AED in Essentials for food etc.`)), 800); }
+  catch (e) { console.warn('reset', e); }
+}
 /* 🎉 سلفة الفلوس الحرّة تبدأ من صفر (طلب صاحب الحساب، 2026-12-02: "شيل السلفة دلوقتي، تبدأ 0") — مرة واحدة.
    الفلوس دي اتصرفت فعلًا (أكل برّه) من فلوس الأساسيات، فالقفل تحويل من الأساسيات للفلوس الحرّة زي "رتّب فلوسي":
    الفلوس الحقيقية ما بتتغيرش، والسجل بيوريه، ومسحه بيرجّع السلفة. */
@@ -5093,7 +5145,7 @@ if (HOSTED && FILE.missing) firstRun();
 document.addEventListener('visibilitychange', syncFile); window.addEventListener('focus', syncFile); setInterval(syncFile, 20000);
 menu();
 setTimeout(() => dailyCheck().catch(() => {}), 1500);
-loadRates(); setInterval(loadRates, 60 * 1000);
+loadRates().finally(runReset); setInterval(loadRates, 60 * 1000);
 setTimeout(autoPay, 2500); setInterval(autoPay, 30 * 60 * 1000);
 setTimeout(() => document.body.classList.remove('first'), 1600);
 import('./scene.js').then(m => {

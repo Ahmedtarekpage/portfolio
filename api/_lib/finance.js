@@ -216,6 +216,12 @@ const ONE_TIME = {
     d.noSit = [...new Set([...(Array.isArray(d.noSit) ? d.noSit : []), "EGP+AED"])];
     for (const e of d.essentials || []) if (e.whereMode === "both" && e.where) delete e.where["EGP+AED"];
   },
+  // 2026-12-13, owner (urgent reset): "all the money I have now is 240 AED, everything is already paid,
+  // put it in essentials for food etc." and "Dad's 285 that I paid back, I got it again" (owed again).
+  // The page applies it once with normal log entries (see applyReset in finance/app.js); "↩️ Undo the sorting" reverses it.
+  "reset-240-2026-12-13": (d) => {
+    d.resetPlan = { date: "2026-12-13", aed: 240, dad: 285 };
+  },
 };
 function applyOnce(data) {
   const done = new Set(Array.isArray(data.applied) ? data.applied : []);
