@@ -222,6 +222,14 @@ const ONE_TIME = {
   "reset-240-2026-12-13": (d) => {
     d.resetPlan = { date: "2026-12-13", aed: 240, dad: 285 };
   },
+  // 2026-12-13, owner: the Tabby "home" debt (80 AED, added 11 Dec) has to be paid on 1 January 2027.
+  "tabby-home-due-2026-12-13": (d) => {
+    for (const x of Array.isArray(d.debts) ? d.debts : []) {
+      if (!/tabby/i.test(String(x.name || "")) || !/home/i.test(String(x.item || x.name || ""))) continue;
+      x.due = "2027-01-01";
+      if (x.plan && x.plan.first) x.plan.first = "2027-01-01";
+    }
+  },
 };
 function applyOnce(data) {
   const done = new Set(Array.isArray(data.applied) ? data.applied : []);
