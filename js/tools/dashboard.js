@@ -375,7 +375,10 @@
 
   /* ---------- visitors (the private log behind /product) ---------- */
 
-  var visits = [];
+  var visits = [], here = null;
+  // Any device that opens this dashboard is the owner's: remember it, so the
+  // portfolio logs its visits as "you" even when signed out.
+  try { localStorage.setItem("at_owner", "1"); } catch (e) {}
   function esc(x) { return String(x == null ? "" : x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function dubai(d) {
     return new Date(d).toLocaleString("en-GB", { timeZone: "Asia/Dubai", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -389,24 +392,35 @@
     var count = {}, nth = {};
     rows.slice().reverse().forEach(function (v) { var k = v.city + "|" + v.country + "|" + v.device; count[k] = (count[k] || 0) + 1; nth[v.id] = count[k]; });
     var people = Object.keys(count).length;
-    $("#visitsSum").innerHTML = rows.length
+    var hereTxt = here ? "<div class=\"visits-here\">📍 " + T("This device: ", "الجهاز ده: ") + "<b>" + esc(here.device) + "</b> · " + esc([here.city, here.country].filter(Boolean).join(", ")) + " · " + screen.width + "x" + screen.height + " · " + esc(navigator.language) + T(" — visits from here are marked “you” from now on.", " — أي زيارة من هنا هتتعلّم “إنت” من دلوقتي.") + "</div>" : "";
+    $("#visitsSum").innerHTML = hereTxt + (rows.length
       ? "<b>" + rows.length + "</b> opens · <b>" + people + "</b> different place/device · last: <b>" + esc(dubai(rows[0].opened_at)) + "</b>"
         + (rows.some(function (v) { return v.cv; }) ? " · <b>CV downloaded</b> ✅" : "")
-      : T("No visits yet. They show up here the moment someone opens the link.", "لسه مفيش زيارات. أول ما حد يفتح اللينك هتظهر هنا.");
+      : T("No visits yet. They show up here the moment someone opens the link.", "لسه مفيش زيارات. أول ما حد يفتح اللينك هتظهر هنا."));
     $("#visitsTable tbody").innerHTML = rows.map(function (v) {
       var where = [v.city, v.country].filter(Boolean).join(", ") || "—";
       var reached = (v.sections || "").split(",").filter(Boolean).map(function (k) { return SEC[k] || k; }).join(", ");
       var k = v.city + "|" + v.country + "|" + v.device;
-      return "<tr" + (v.owner ? ' class="muted"' : "") + "><td>" + esc(dubai(v.opened_at)) + (v.owner ? " <em>(you)</em>" : "") + "</td><td>" + esc(where) + "</td><td>" + esc(v.device) + "</td>"
+      return "<tr" + (v.owner ? ' class="muted"' : "") + "><td>" + esc(dubai(v.opened_at)) + (v.owner ? " <em>(you)</em>" : "") + "</td><td>" + esc(where) + "</td><td>" + esc(v.device) + (v.screen ? "<br><small class=\"muted\">" + esc(v.screen) + (v.lang ? " · " + esc(v.lang) : "") + "</small>" : "") + "</td>"
         + "<td>" + nth[v.id] + (count[k] > 1 ? " of " + count[k] : "") + "</td><td>" + dur(v.secs) + "</td><td>" + (v.depth || 0) + "%</td>"
         + "<td>" + esc(reached || "—") + "</td><td>" + (v.cv ? "✅" : "") + "</td><td>" + (v.linkedin ? "✅" : "") + "</td><td>" + esc(v.referrer || "direct / email") + "</td></tr>";
     }).join("");
   }
   function loadVisits() {
     $("#visitsSum").textContent = T("Loading…", "بيحمّل…");
-    api("/api/cms?resource=visits").then(function (d) { visits = d.visits || []; renderVisits(); })
+    api("/api/cms?resource=visits").then(function (d) { visits = d.visits || []; here = d.here || null; renderVisits(); })
       .catch(function (e) { $("#visitsSum").textContent = e.message; });
   }
+  $("#visitsTable").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-me]");
+    if (!b) return;
+    b.disabled = true;
+    api("/api/cms?resource=visits&id=" + encodeURIComponent(b.dataset.me) + "&owner=" + b.dataset.to, { method: "PATCH" })
+      .then(function () {
+        visits.forEach(function (v) { if (v.id === b.dataset.me) v.owner = b.dataset.to === "1"; });
+        renderVisits(); toast(b.dataset.to === "1" ? T("Marked as you", "اتعلّمت إنها إنت") : T("Marked as a visitor", "اتعلّمت إنها زائر"));
+      }).catch(function (e) { b.disabled = false; toast(e.message, true); });
+  });
   $("#visitsFilter").addEventListener("change", renderVisits);
   $("#visitsMine").addEventListener("change", renderVisits);
   $("#btnReloadVisits").addEventListener("click", loadVisits);

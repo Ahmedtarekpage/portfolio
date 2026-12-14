@@ -323,6 +323,8 @@ function visitsTable(sql) {
     linkedin BOOLEAN NOT NULL DEFAULT false,
     owner BOOLEAN NOT NULL DEFAULT false
   )`.then(() => sql`CREATE INDEX IF NOT EXISTS page_visits_opened_idx ON page_visits (opened_at DESC)`)
+    .then(() => sql`ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS screen TEXT`)
+    .then(() => sql`ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS lang TEXT`)
     .catch((e) => { visitsReady = null; throw e; });
   return visitsReady;
 }
@@ -352,12 +354,15 @@ async function handleVisits(req, res, sql) {
     const secs = Math.max(0, Math.min(6 * 3600, Math.round(Number(b.s) || 0)));
     const sec = String(b.sec || "").replace(/[^a-z0-9,-]/gi, "").slice(0, 200);
     if (b.e === "open") {
-      const owner = isAuthed(req);
+      // the owner: signed in here, or on a device where the dashboard has been opened before
+      const owner = isAuthed(req) || b.me === 1;
+      const screen = String(b.scr || "").replace(/[^0-9x]/g, "").slice(0, 12);
+      const lang = String(b.lang || "").replace(/[^a-zA-Z-]/g, "").slice(0, 12);
       const city = hdr(req, "x-vercel-ip-city"), region = hdr(req, "x-vercel-ip-country-region"), country = hdr(req, "x-vercel-ip-country");
       const device = deviceOf(req.headers["user-agent"]);
       const ref = String(b.ref || "").slice(0, 120);
-      const rows = await sql`INSERT INTO page_visits (id, path, city, region, country, device, referrer, owner)
-        VALUES (${id}, ${path}, ${city}, ${region}, ${country}, ${device}, ${ref}, ${owner})
+      const rows = await sql`INSERT INTO page_visits (id, path, city, region, country, device, referrer, owner, screen, lang)
+        VALUES (${id}, ${path}, ${city}, ${region}, ${country}, ${device}, ${ref}, ${owner}, ${screen}, ${lang})
         ON CONFLICT (id) DO NOTHING RETURNING id`;
       if (rows.length && !owner && /for=reef/i.test(path)) {
         const where = [city, country].filter(Boolean).join(", ") || "Unknown place";
@@ -374,9 +379,16 @@ async function handleVisits(req, res, sql) {
   }
   if (!requireAuth(req, res)) return;
   if (req.method === "GET") {
-    const visits = await sql`SELECT id, path, opened_at, last_at, city, region, country, device, referrer, depth, secs, sections, cv, linkedin, owner
+    const visits = await sql`SELECT id, path, opened_at, last_at, city, region, country, device, referrer, depth, secs, sections, cv, linkedin, owner, screen, lang
       FROM page_visits ORDER BY opened_at DESC LIMIT 500`;
-    return json(res, 200, { visits });
+    // "you are here": the same lookups for the device reading the dashboard, to compare rows against
+    const here = { city: hdr(req, "x-vercel-ip-city"), country: hdr(req, "x-vercel-ip-country"), device: deviceOf(req.headers["user-agent"]) };
+    return json(res, 200, { visits, here });
+  }
+  if (req.method === "PATCH" && req.query.id) {
+    // "That was me" / "Not me" on one row
+    await sql`UPDATE page_visits SET owner = ${req.query.owner === "1"} WHERE id = ${String(req.query.id)}`;
+    return json(res, 200, { ok: true });
   }
   if (req.method === "DELETE" && req.query.id) {
     await sql`DELETE FROM page_visits WHERE id = ${String(req.query.id)}`;

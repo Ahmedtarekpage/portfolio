@@ -1134,7 +1134,11 @@ function visitLog() {
       fetch("/api/cms?resource=visits", {
         method: "POST", keepalive: true, credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ v, e, path, d: depth, s: secs(), sec: seen.join(","), ref: e === "open" ? (document.referrer ? new URL(document.referrer).hostname : "") : undefined }),
+        body: JSON.stringify(Object.assign({ v, e, path, d: depth, s: secs(), sec: seen.join(",") }, e === "open" ? {
+          ref: document.referrer ? new URL(document.referrer).hostname : "",
+          scr: screen.width + "x" + screen.height, lang: navigator.language,
+          me: (() => { try { return localStorage.getItem("at_owner") === "1" ? 1 : 0; } catch (_) { return 0; } })(),
+        } : {})),
       }).catch(() => {});
     } catch (_) {}
   };

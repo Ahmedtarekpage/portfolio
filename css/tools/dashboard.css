@@ -230,3 +230,4 @@
 .visits-sum { margin: 4px 0 14px; font-size: .95rem; }
 #visitsTable td { white-space: nowrap; }
 #visitsTable tr.muted td { opacity: .55; }
+.visits-here { margin-bottom: 8px; padding: 10px 12px; border-radius: 10px; background: var(--wash, #f3f3f7); font-size: .9rem; }
