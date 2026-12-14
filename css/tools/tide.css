@@ -1116,3 +1116,31 @@ html:not([data-theme="light"]) .plan-meets__row { background: rgba(255, 255, 255
 .plan-meets__t { font: 800 .95rem var(--font-ui); font-variant-numeric: tabular-nums; min-width: 74px; }
 .plan-meets__row > span:nth-child(2) { display: grid; flex: 1; min-width: 0; }
 .plan-meets__row small { opacity: .7; font-size: .8rem; }
+
+/* My week: modes and drag-drop (2026-12-15) */
+.wk-mode { margin-bottom: 8px; }
+.wk-mode small { flex-basis: 100%; font-weight: 500; }
+.week-days:not(.week-days--today) .week-day.is-movable { cursor: grab; }
+.week-day.is-drag { opacity: .55; transform: scale(.96); cursor: grabbing; }
+.week-day.is-drop { outline: 3px dashed var(--accent, #FF6B5B); outline-offset: 3px; transform: translateY(-2px); }
+
+/* ⭐ Top 3 today (2026-12-15) */
+.t3-box { margin: 12px 0; padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(127,127,127,.22); }
+.t3-box__h { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font: 700 .95rem var(--font-ui); }
+.t3-box__h > span { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: .82rem; opacity: .85; }
+.t3-box__all { font-size: 1rem; }
+.t3-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+@media (max-width: 760px) { .t3-grid { grid-template-columns: minmax(0, 1fr); } }
+.t3 { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(127,127,127,.22); border-inline-start: 4px solid var(--t3); }
+.t3.is-on { background: color-mix(in srgb, var(--t3) 14%, transparent); }
+.t3__tog { flex: none; width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--t3); background: transparent; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.t3__tog i { font-style: normal; font-weight: 800; color: #fff; }
+.t3.is-on .t3__tog { background: var(--t3); }
+.t3__tog:disabled { opacity: .4; cursor: default; }
+.t3__b { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.t3__b small { opacity: .8; }
+.t3__bar { display: block; height: 7px; border-radius: 99px; background: rgba(127,127,127,.2); overflow: hidden; }
+.t3__bar i { display: block; height: 100%; border-radius: 99px; background: var(--t3, #3AA682); }
+.t3__bar--all { width: 90px; } .t3__bar--all i { background: #FF6B5B; }
+.t3-note { margin: 8px 0 0; font-size: .78rem; }
+.day-tag--top3 { border-color: var(--t3) !important; }

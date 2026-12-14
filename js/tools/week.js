@@ -40,6 +40,38 @@
     0: { en: "Sun", ar: "الأحد", ico: "🌿", fen: "Day off", far: "إجازة", len: "Full day off: no office, no business. Gym in the morning, rest, and free time with my wife after Isha", lar: "إجازة كاملة: مفيش مكتب ولا بيزنس. جيم الصبح، وراحة، ووقت حر مع مراتي بعد العشا" }
   };
 
+  /* Modes (owner, 2026-12-15): "part-time or freelancing, full time, or business". The three phases of the
+     plan page (khatet). Each mode keeps its own week (days, morning rows, day labels) in W.modes; the one in
+     use sits in W.days / W.myday / W.lbl, so everything else (Today, the hours table) reads it unchanged.
+     Days can be swapped by dragging a day square onto another, and a block moved by dropping it on a day. */
+  var DAY0 = JSON.parse(JSON.stringify(DAY));
+  var MODES = [
+    { k: "part", ico: "🏢", en: "Part-time · freelance", ar: "بارت تايم · فريلانس", p: "p1" },
+    { k: "full", ico: "💼", en: "Full-time job", ar: "وظيفة فول تايم", p: "p2" },
+    { k: "biz", ico: "🚀", en: "Business", ar: "بيزنس", p: "p3" }
+  ];
+  function modeOf() { return W && W.mode && MODES.some(function (m) { return m.k === W.mode; }) ? W.mode : "part"; }
+  function applyLbl() {
+    Object.keys(DAY0).forEach(function (k) { DAY[k] = JSON.parse(JSON.stringify(DAY0[k])); });
+    var L0 = (W && W.lbl) || (W && modeOf() !== "part" ? MODE_LBL[modeOf()] : null);
+    if (L0) Object.keys(L0).forEach(function (k) { if (DAY[k]) ["ico", "fen", "far", "len", "lar"].forEach(function (f) { if (L0[k][f] != null) DAY[k][f] = L0[k][f]; }); });
+  }
+  function lblNow() { var o = {}; [1, 2, 3, 4, 5, 6, 0].forEach(function (k) { o[k] = { ico: DAY[k].ico, fen: DAY[k].fen, far: DAY[k].far, len: DAY[k].len, lar: DAY[k].lar }; }); return o; }
+  function setMode(m) {
+    if (m === modeOf()) return;
+    W.modes = W.modes || {};
+    W.modes[modeOf()] = { days: W.days, myday: W.myday, lbl: W.lbl || lblNow() };
+    var nx = W.modes[m] || seedMode(m);
+    W.days = nx.days; W.myday = nx.myday; W.lbl = nx.lbl; W.mode = m;
+    delete W.modes[m];
+    applyLbl();
+  }
+  /* the hours a day of each phase, from the plan page when this browser has it (khatet), else the agreed ones */
+  function phaseHours(p) {
+    var D = { p1: { biz: 2.5, brand: 3.5, job: 4, learn: 1 }, p2: { biz: 1, brand: 1.5, job: 8, learn: 0.5 }, p3: { biz: 5.5, brand: 3.5, job: 0, learn: 2 } };
+    try { var k = JSON.parse(localStorage.getItem("khatet") || "null"); if (k && k.hours && k.hours[p]) return k.hours[p]; } catch (e) {}
+    return D[p];
+  }
   function uid() { return "w" + Math.random().toString(36).slice(2, 9); }
   function it(from, to, en, ar, more) {
     var o = { id: uid(), from: from, to: to, en: en, ar: ar };
@@ -126,6 +158,75 @@
           d("f", "18:50", "19:05", "📋 Plan Monday: open Tomorrow in the Today tab", "📋 خطّط للاثنين: افتح بكرة في تاب النهارده", { cat: "life" })
         ]
       } };
+  }
+
+  /* The full-time and business weeks, built the same way as the part-time one (prayers go in by themselves).
+     Full-time (phase 2): learning 30 min · job 9:30–18:50 (≈ 8 h after Dhuhr, Asr, Maghrib) · after Isha one
+     focus block, 19:20–21:45, the day's own (media + hiring or business + hiring).
+     Business (phase 3): learning 2 h · business 10:30–16:30 + wrap up (≈ 5.5 h) · media 16:30–20:45 (≈ 3.5 h). */
+  var MODE_LBL = {
+    full: {
+      1: { ico: "🛠️", fen: "Job · Product", far: "الوظيفة · المنتج", len: "Job 8 h · learning 30 min · after Isha: Product + hiring 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: المنتج + تعيين ساعتين و25 د" },
+      2: { ico: "🎥", fen: "Job · Script · Shoot", far: "الوظيفة · سكريبت · تصوير", len: "Job 8 h · learning 30 min · after Isha: Media script and shoot 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: ميديا سكريبت وتصوير ساعتين و25 د" },
+      3: { ico: "⚙️", fen: "Job · System", far: "الوظيفة · السيستم", len: "Job 8 h · learning 30 min · after Isha: Business System + hiring 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: سيستم البيزنس + تعيين ساعتين و25 د" },
+      4: { ico: "🎬", fen: "Job · Edit", far: "الوظيفة · مونتاج", len: "Job 8 h · learning 30 min · after Isha: Media edit 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: ميديا مونتاج ساعتين و25 د" },
+      5: { ico: "📊", fen: "Job · Analysis · Script", far: "الوظيفة · تحليل · سكريبت", len: "Job 8 h · learning 30 min · after Isha: Product analysis 1 h 15, script next week 1 h 10", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: تحليل المنتج ساعة و15 د، سكريبت الأسبوع الجاي ساعة و10 د" },
+      6: { ico: "📣", fen: "Job · Schedule · Distribute", far: "الوظيفة · جدولة · توزيع", len: "Job 8 h · learning 30 min · after Isha: Media schedule and distribute 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: ميديا جدولة وتوزيع ساعتين و25 د" },
+      0: DAY0[0]
+    },
+    biz: {
+      1: { ico: "🛠️", fen: "Product · Script", far: "المنتج · سكريبت", len: "Learning 2 h · Product: bugs and features 5 h 30 · Media: script 3 h 30", lar: "تعلّم ساعتين · المنتج: أخطاء وميزات 5 س 30 د · ميديا: سكريبت 3 س 30 د" },
+      2: { ico: "⚙️", fen: "System · Shoot", far: "السيستم · تصوير", len: "Learning 2 h · Business System 5 h 30 · Media: shoot 3 h 30", lar: "تعلّم ساعتين · سيستم البيزنس 5 س 30 د · ميديا: تصوير 3 س 30 د" },
+      3: { ico: "🛠️", fen: "Product · Edit", far: "المنتج · مونتاج", len: "Learning 2 h · Product: features 5 h 30 · Media: edit 3 h 30", lar: "تعلّم ساعتين · المنتج: ميزات 5 س 30 د · ميديا: مونتاج 3 س 30 د" },
+      4: { ico: "🤖", fen: "Automation · Edit", far: "الأتمتة · مونتاج", len: "Learning 2 h · Business System: automation 5 h 30 · Media: edit 3 h 30", lar: "تعلّم ساعتين · سيستم البيزنس: الأتمتة 5 س 30 د · ميديا: مونتاج 3 س 30 د" },
+      5: { ico: "📊", fen: "Analysis · Script", far: "تحليل · سكريبت", len: "Learning 2 h · Product: analysis 5 h 30 · Media: script next week 3 h 30", lar: "تعلّم ساعتين · المنتج: تحليل 5 س 30 د · ميديا: سكريبت الأسبوع الجاي 3 س 30 د" },
+      6: { ico: "📣", fen: "Team · Distribute", far: "الفريق · توزيع", len: "Learning 2 h · Business: team and hiring 5 h 30 · Media: schedule and distribute 3 h 30", lar: "تعلّم ساعتين · البيزنس: الفريق والتعيين 5 س 30 د · ميديا: جدولة وتوزيع 3 س 30 د" },
+      0: DAY0[0]
+    }
+  };
+  function seedMode(m) {
+    var base = seed();
+    if (m === "part") return { days: base.days, myday: base.myday, lbl: null };
+    var d = function (sec, from, to, en, ar, more) { var o = it(from, to, en, ar, more); o.sec = sec; return o; };
+    var W6 = [6, 1, 2, 3, 4, 5];
+    var b = function (x, from, to) { return d("w", from, to, x[1], x[2], { cat: x[0], pomo: 1 }); };
+    // the morning, the free time and sleep stay as they are; learning and the drive change with the mode
+    var md = base.myday.filter(function (x) { return !(x.on && x.on.join() === W6.join() && /learn|life/.test(x.cat || "")); });
+    var days = { 0: base.days[0] }, lunch = function () { return d("w", "12:40", "13:10", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)", { cat: "food" }); };
+    if (m === "full") {
+      md = md.concat([
+        d("w", "08:30", "09:00", "🧠 Learning (30 min)", "🧠 تعلّم (نص ساعة)", { cat: "learn", pomo: 1, on: W6 }),
+        d("w", "09:00", "09:30", "🚗 Get ready and drive to work", "🚗 اجهز وروح الشغل", { cat: "life", on: W6 }),
+        d("w", "18:50", "19:05", "🚗 Drive home, to the masjid for Isha", "🚗 روّح، وعلى المسجد للعشا", { cat: "life", on: W6 })
+      ]);
+      var job = function () { return [
+        d("w", "09:30", "12:40", "💼 Full-time job: the day's work", "💼 الوظيفة: شغل اليوم", { cat: "fulljob", pomo: 1 }), lunch(),
+        d("w", "13:10", "18:50", "💼 Full-time job work, then wrap up", "💼 شغل الوظيفة وبعدين قفّل", { cat: "fulljob", pomo: 1 })]; };
+      var E = {
+        1: [["product", "🛠️ Product + hiring: bugs, features, the developer", "🛠️ المنتج + التعيين: أخطاء وميزات والمطوّر"]],
+        2: [["content", "🎥 Media + hiring: script and shoot", "🎥 ميديا + التعيين: سكريبت وتصوير"]],
+        3: [["system", "⚙️ Business System + hiring: operations", "⚙️ سيستم البيزنس + التعيين: التشغيل"]],
+        4: [["content", "🎬 Media: edit (or review the editor's cut)", "🎬 ميديا: مونتاج (أو راجع شغل المونتير)"]],
+        6: [["content", "📣 Media: schedule and distribute", "📣 ميديا: جدولة وتوزيع"]]
+      };
+      [1, 2, 3, 4, 6].forEach(function (k) { days[k] = job().concat([b(E[k][0], "19:20", "21:45")]); });
+      days[5] = job().concat([b(["product", "📊 Product: analysis", "📊 المنتج: تحليل"], "19:20", "20:35"), b(["content", "✍️ Media: script next week's videos", "✍️ ميديا: سكريبت فيديوهات الأسبوع الجاي"], "20:35", "21:45")]);
+    } else {
+      md = md.concat([d("w", "08:30", "10:30", "🧠 Learning (2 h)", "🧠 تعلّم (ساعتين)", { cat: "learn", pomo: 1, on: W6 })]);
+      var BZ = {
+        1: [["product", "🛠️ Product: bugs, then features", "🛠️ المنتج: الأخطاء وبعدين الميزات"], ["content", "✍️ Media: script", "✍️ ميديا: سكريبت"]],
+        2: [["system", "⚙️ Business System: operations", "⚙️ سيستم البيزنس: التشغيل"], ["content", "🎥 Media: shoot", "🎥 ميديا: تصوير"]],
+        3: [["product", "🛠️ Product: features", "🛠️ المنتج: الميزات"], ["content", "🎬 Media: edit", "🎬 ميديا: مونتاج"]],
+        4: [["system", "🤖 Business System: automation", "🤖 سيستم البيزنس: الأتمتة"], ["content", "🎬 Media: edit", "🎬 ميديا: مونتاج"]],
+        5: [["product", "📊 Product: analysis (numbers, users, what to build next)", "📊 المنتج: تحليل (الأرقام، المستخدمين، نبني إيه بعد كده)"], ["content", "✍️ Media: script next week's videos", "✍️ ميديا: سكريبت فيديوهات الأسبوع الجاي"]],
+        6: [["biz", "👥 Business: the team, hiring, partners", "👥 البيزنس: الفريق والتعيين والشركا"], ["content", "📣 Media: schedule and distribute", "📣 ميديا: جدولة وتوزيع"]]
+      };
+      [1, 2, 3, 4, 5, 6].forEach(function (k) {
+        days[k] = [b(BZ[k][0], "10:30", "12:40"), lunch(), b(BZ[k][0], "13:10", "16:30"), b(BZ[k][1], "16:30", "18:50"), b(BZ[k][1], "19:20", "20:45"),
+          d("w", "20:45", "21:15", "📋 Wrap up: tick the day, plan tomorrow", "📋 قفّل اليوم وخطّط لبكرة", { cat: "plan", pomo: 1 })];
+      });
+    }
+    return { days: days, myday: md, lbl: JSON.parse(JSON.stringify(MODE_LBL[m])) };
   }
 
   var SEC = {
@@ -222,6 +323,8 @@
     deen:    { c: "#3AA682", ico: "🕌", en: "Islamic", ar: "دين" },
     learn:   { c: "#F9B233", ico: "🧠", en: "Learning", ar: "تعلّم" },
     office:  { c: "#C9B79C", ico: "🏢", en: "Part-time · 4 h a day", ar: "البارت تايم · 4 ساعات في اليوم" },
+    fulljob: { c: "#B9A27E", ico: "💼", en: "Full-time job · 8 h a day", ar: "الوظيفة الفول تايم · 8 ساعات في اليوم" },
+    bizall:  { c: "#7F94C2", ico: "💼", en: "Business (product · system · team)", ar: "البيزنس (المنتج · السيستم · الفريق)" },
     job:     { c: "#FF6B5B", ico: "🎯", en: "Job search", ar: "البحث عن وظيفة" },
     client:  { c: "#E86A92", ico: "🤝", en: "Client meetings", ar: "مواعيد العملاء" },
     udacity: { c: "#F28C6B", ico: "🎓", en: "Udacity", ar: "يوداسيتي" },
@@ -576,6 +679,7 @@
       if (W.jobs) fresh.jobs = W.jobs;
       if (Array.isArray(W.meetings)) fresh.meetings = W.meetings;
       if (W.weekend) fresh.weekend = W.weekend;
+      if (W.modes) fresh.modes = W.modes;
       // past days keep what happened; today and later follow the new week (prayer ticks kept)
       if (W.dates) { var tk = iso(new Date()); fresh.dates = {}; Object.keys(W.dates).forEach(function (k) {
         if (k < tk) fresh.dates[k] = W.dates[k];
@@ -585,6 +689,7 @@
       W = fresh; moved = true;
     }
     if (!Array.isArray(W.myday)) { W.myday = seed().myday; moved = true; }
+    applyLbl();
     if (W.pendDone) { // today's prayer ticks carried into the new week
       var pk = iso(new Date()), pw = tpl(new Date().getDay()), cp = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
       W.dates = W.dates || {};
@@ -672,6 +777,9 @@
         '<div class="week-form__time" dir="ltr"><input type="time" name="from" value="' + esc(x.from || "") + '" aria-label="' + esc(T("From", "من")) + '"><span>–</span><input type="time" name="to" value="' + esc(x.to || "") + '" aria-label="' + esc(T("To", "لحد")) + '"></div>' +
         '<input type="text" name="text" maxlength="140" value="' + esc(x.text || T(x.en, x.ar)) + '" placeholder="' + esc(T("What is this time for?", "الوقت ده لإيه؟")) + '" aria-label="' + esc(T("What the time is for", "الوقت ده لإيه")) + '">' +
         '<select name="cat" class="week-form__cat" aria-label="' + esc(T("Category", "النوع")) + '">' + CAT_ORDER.map(function (k) { return '<option value="' + k + '"' + (catOf(x) === k ? " selected" : "") + ">" + CAT[k].ico + " " + esc(T(CAT[k].en, CAT[k].ar)) + "</option>"; }).join("") + "</select>" +
+        '<select name="top" class="week-form__cat" aria-label="' + esc(T("Top 3", "أهم 3")) + '"><option value="auto"' + (x.top == null ? " selected" : "") + ">⭐ " + esc(T("Top 3: by category", "أهم 3: حسب النوع")) + "</option>" +
+          TOP3.map(function (t) { return '<option value="' + t.k + '"' + (x.top === t.k ? " selected" : "") + ">⭐ " + t.ico + " " + esc(T(t.en, t.ar)) + "</option>"; }).join("") +
+          '<option value=""' + (x.top === "" ? " selected" : "") + ">✕ " + esc(T("Not in Top 3", "مش من أهم 3")) + "</option></select>" +
         '<label class="week-form__pomo"><input type="checkbox" name="pomo"' + (x.pomo ? " checked" : "") + "> 🍅 " + esc(T("Pomodoro", "بومودورو")) + "</label>" +
         '<div class="week-form__acts"><button class="btn btn--primary btn--sm" type="submit">' + esc(T("Save", "احفظ")) + '</button><button class="btn btn--ghost btn--sm" type="button" data-cancel>' + esc(T("Cancel", "إلغاء")) + "</button></div></form></li>";
     }
@@ -691,6 +799,8 @@
     if (pm) pm.pauses.forEach(function (p) { extra += ' <i class="day-tag' + (p.kind === "pray" ? " day-tag--pray" : " day-tag--meet") + '">' + (p.kind === "pray" ? "🕌 " : "🤝 ") + esc(T("stop for " + p.en, "وقف عشان " + p.ar) + " " + ap(p.from)) + "</i>"; });
     if (pm && live && x.pomo && pm.pray) extra += '<em class="day-now day-now--pray">' + (pm.pray.kind === "pray" ? "🕌 " + esc(T("Prayer time: no work now", "وقت الصلاة: مفيش شغل دلوقتي")) : "🤝 " + esc(T(pm.pray.en + " now", pm.pray.ar + " دلوقتي"))) + "</em>";
     else if (pm && live && x.pomo && pm.cycle) extra += '<em class="day-now' + (pm.focus ? "" : " day-now--break") + '">' + (pm.focus ? "🍅 " + esc(T("Focus", "تركيز")) : "☕ " + esc(T("Break", "بريك"))) + " · " + pm.cycle + "/" + pm.cycles + " · " + esc(T(pm.left + " min left", "فاضل " + pm.left + " دقيقة")) + "</em>";
+    var t3 = topOf(x), t3d = TOP3.filter(function (t) { return t.k === t3; })[0];
+    if (t3d) extra = ' <i class="day-tag day-tag--top3" style="--t3:' + t3d.c + '">⭐ ' + t3d.ico + " " + esc(T(t3d.en, t3d.ar)) + "</i>" + extra;
     var dn = mode === "today" && isDone(x.id);
     return '<li class="week-row has-cat' + (live ? " is-now" : "") + (past ? " is-past" : "") + (dn ? " is-done" : "") + '" data-id="' + x.id + '" style="--cat:' + CAT[cat].c + '">' +
       '<button type="button" class="week-row__grip" data-drag aria-label="' + esc(T("Drag to move", "اسحب عشان تنقل")) + '" title="' + esc(T("Drag to move", "اسحب عشان تنقل")) + '">⠿</button>' +
@@ -801,8 +911,8 @@
     var d = new Date(key + "T12:00:00"), dow = d.getDay(), o = W.dates && W.dates[key];
     var rows = o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []);
     var items = [];
-    rows.forEach(function (x) { if (x.from && x.to && mins(x.to) > mins(x.from)) items.push({ id: x.id, cat: catOf(x), a: mins(x.from), b: mins(x.to) }); });
-    prayers(dow).forEach(function (p) { items.push({ id: "pray:" + p.k, cat: "deen", a: p.from, b: p.to }); });
+    rows.forEach(function (x) { if (x.from && x.to && mins(x.to) > mins(x.from)) items.push({ id: x.id, cat: catOf(x), top: topOf(x), a: mins(x.from), b: mins(x.to) }); });
+    prayers(dow).forEach(function (p) { items.push({ id: "pray:" + p.k, cat: "deen", top: "deen", a: p.from, b: p.to }); });
     return { items: items, done: (o && o.done) || {}, own: !!o };
   }
   function tally(pl, upto, into) {
@@ -868,7 +978,7 @@
   // clashes: a block of the day under a meeting or lesson (with its prep), or two meetings at once
   // work stops when the Isha block starts (7 PM in a Dubai winter, later in summer)
   // what counts as work for the three parts of the day: it never sits in Morning routine or Free time
-  var WORK_PART = /^(office|job|client|udacity|product|system|content|agents|biz|plan|learn)$/;
+  var WORK_PART = /^(office|fulljob|job|client|udacity|product|system|content|agents|biz|plan|learn)$/;
     function workEnd(dow) { var p = prayers(dow)[4]; return p ? p.from : 1140; }   // free time starts at Isha (owner, 2026-12-07)
   function clashes(dow) {
     var M = meetings(dow).filter(function (p) { return p.kind === "meet"; }), out = [];
@@ -968,6 +1078,53 @@
   /* Live progress for Today: done against what was planned up to now, and a graph of the day
      (planned minutes building up as a dashed line, done minutes as a solid line, "now" marked).
      A tick counts the whole block, at the time it was ticked. */
+  /* ⭐ Top 3 (owner, 2026-12-15): every day three things come first: 🕌 prayer and azkar · 🏋️ fitness · 🎥 media.
+     A block belongs to one by its category, or by hand (x.top: "deen" | "fit" | "media", or "" for none).
+     The toggle on a Top 3 ticks all its blocks of the day, and ticking all of them below turns it on.
+     Progress: today per Top 3, and the quarter (from the plan start) for all blocks and for each Top 3. */
+  var TOP3 = [
+    { k: "deen", ico: "🕌", c: "#3AA682", en: "Prayer · azkar", ar: "الصلاة والأذكار", cats: ["deen"] },
+    { k: "fit", ico: "🏋️", c: "#9CCC65", en: "Fitness", ar: "الرياضة", cats: ["fitness"] },
+    { k: "media", ico: "🎥", c: "#4FB3BF", en: "Media", ar: "الميديا", cats: ["content"] }
+  ];
+  function topOf(x) {
+    if (x && x.top != null) return TOP3.some(function (t) { return t.k === x.top; }) ? x.top : null;
+    var c = x && x.kind === "pray" ? "deen" : catOf(x);
+    for (var i = 0; i < TOP3.length; i++) if (TOP3[i].cats.indexOf(c) > -1) return TOP3[i].k;
+    return null;
+  }
+  function qStart() { var n = new Date(), q = iso(new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1, 12)); return q < PLAN_START ? PLAN_START : q; }
+  function quarterTally() {
+    var today = iso(new Date()), nowM = new Date().getHours() * 60 + new Date().getMinutes(), all = { due: 0, done: 0 }, per = {};
+    TOP3.forEach(function (t) { per[t.k] = { due: 0, done: 0 }; });
+    for (var d = new Date(qStart() + "T12:00:00"); iso(d) <= today; d.setDate(d.getDate() + 1)) {
+      var k = iso(d), pl = planOf(k), upto = k === today ? nowM : 1440;
+      pl.items.forEach(function (x) {
+        var due = Math.max(0, Math.min(upto, x.b) - x.a), dn = pl.done[x.id] ? x.b - x.a : 0;
+        if (!due && !dn) return;
+        all.due += due; all.done += dn;
+        if (x.top && per[x.top]) { per[x.top].due += due; per[x.top].done += dn; }
+      });
+    }
+    return { all: all, per: per };
+  }
+  function top3Panel() {
+    var pl = planOf(todayKey()), can = viewOff <= 0, q = quarterTally();
+    var pc = function (a, b) { return b ? Math.min(100, Math.round(a / b * 100)) : 0; };
+    var cards = TOP3.map(function (t) {
+      var its = pl.items.filter(function (x) { return x.top === t.k; }), n = its.length, dn = its.filter(function (x) { return pl.done[x.id]; }).length;
+      var on = n > 0 && dn === n, qq = q.per[t.k], p = pc(dn, n);
+      return '<div class="t3' + (on ? " is-on" : "") + '" style="--t3:' + t.c + '">' +
+        '<button type="button" class="t3__tog" data-top3="' + t.k + '" aria-pressed="' + on + '"' + (can && n ? "" : " disabled") + ' title="' + esc(T("Tick all of it for this day", "علّم عليه كله اليوم ده")) + '"><i>' + (on ? "✓" : "") + "</i></button>" +
+        '<div class="t3__b"><b>' + t.ico + " " + esc(T(t.en, t.ar)) + "</b><small>" + esc(T(dn + " of " + n + " done today", dn + " من " + n + " خلصوا النهارده")) + "</small>" +
+        '<span class="t3__bar"><i style="width:' + p + '%"></i></span>' +
+        '<small class="t3__q">' + esc(T("Quarter", "الربع")) + " <b>" + pc(qq.done, qq.due) + "%</b> · " + hm2(qq.done) + " / " + hm2(qq.due) + "</small></div></div>";
+    }).join("");
+    return '<section class="t3-box"><div class="t3-box__h"><b>⭐ ' + esc(T("Top 3 today", "أهم 3 النهارده")) + "</b><span>" +
+      esc(T("Quarter so far, all blocks", "الربع لحد دلوقتي، كل البلوكات")) + ' <b class="t3-box__all">' + pc(q.all.done, q.all.due) + '%</b><span class="t3__bar t3__bar--all"><i style="width:' + pc(q.all.done, q.all.due) + '%"></i></span></span></div>' +
+      '<div class="t3-grid">' + cards + "</div>" +
+      '<p class="muted t3-note">' + esc(T("Turn one on and all its blocks below get ticked; tick them all below and it turns on. To put a block in a Top 3 (or take it out), edit it ✎.", "شغّل واحد وكل بلوكاته تحت تتعلّم؛ علّم عليهم كلهم تحت وهو يشتغل لوحده. عشان تحط بلوك في أهم 3 (أو تشيله)، عدّله ✎.")) + "</p></section>";
+  }
   function progressPanel(groups, nowM) {
     var ov = curOv(), done = (ov && ov.done) || {}, items = [];
     ["m", "w", "f"].forEach(function (k) { groups[k].forEach(function (g) {
@@ -1027,14 +1184,25 @@
   /* The week in hours (owner, 2026-12-07: "a clear weekly table with daily hours and weekly totals"):
      work categories by day, Monday to Sunday, from the week itself, prayer time taken out; the target is
      the 72 h week. Edits to the week show here straight away. */
-  var HT = [["office", 24], ["content", 10.75], ["product", 4.08], ["system", 6.33], ["learn", 6]];
+  var HT_PART = [["office", 24], ["content", 10.75], ["product", 4.08], ["system", 6.33], ["learn", 6]];
+  var HT = HT_PART;
+  /* targets a week for the mode in use: part-time keeps its own rows; the others come from the plan's hours a day × 6 */
+  function htNow() {
+    var m = modeOf(); if (m === "part") return HT_PART;
+    var h = phaseHours(m === "full" ? "p2" : "p3"), r = [];
+    if (m === "full") r.push(["fulljob", (+h.job || 0) * 6]);
+    r.push(["bizall", (+h.biz || 0) * 6, ["product", "system", "plan", "biz"]], ["content", (+h.brand || 0) * 6], ["learn", (+h.learn || 0) * 6]);
+    return r;
+  }
+  function rowKey(c) { for (var i = 0; i < HT.length; i++) if ((HT[i][2] || [HT[i][0]]).indexOf(c) > -1) return HT[i][0]; return null; }
   function hoursTable() {
     var h = function (m) { m = Math.round(m); if (!m) return "–"; var H = Math.floor(m / 60), M = m % 60; return M ? H + ":" + ("0" + M).slice(-2) : String(H); };
     var per = {}, tot = {}, dayTot = {};
+    HT = htNow();
     WK.forEach(function (n) {
       var map = {}, P = prayers(n);
       W.myday.filter(function (x) { return onDay(x, n); }).concat(W.days[tpl(n)] || []).forEach(function (x) {
-        if (!x.from || !x.to) return; var c = catOf(x); if (!HT.some(function (r) { return r[0] === c; })) return;
+        if (!x.from || !x.to) return; var c = rowKey(catOf(x)); if (!c) return;
         for (var m = mins(x.from); m < mins(x.to); m++) if (!P.some(function (p) { return m >= p.from && m < p.to; })) map[m] = c;
       });
       per[n] = {}; dayTot[n] = 0;
@@ -1056,6 +1224,12 @@
       '<p class="muted">' + esc(T("Hours (h:mm) from the week's blocks, prayer time not counted. Green: on target.", "الساعات (ساعة:دقيقة) من بلوكات الأسبوع، من غير وقت الصلاة. الأخضر: مظبوط على الهدف.")) + "</p></section>";
   }
   // Weekend: Auto (from where you are) · Friday · Sunday
+  function modeSwitch() {
+    var cur = modeOf();
+    return '<div class="wk-end wk-mode"><span>🧭 ' + esc(T("My mode", "وضعي")) + '</span><div class="tp__tabs">' + MODES.map(function (m) {
+      return '<button type="button" data-wmode="' + m.k + '" aria-pressed="' + (cur === m.k) + '" class="' + (cur === m.k ? "is-on" : "") + '">' + m.ico + " " + esc(T(m.en, m.ar)) + (cur === m.k ? " · " + esc(T("now", "دلوقتي")) : "") + "</button>";
+    }).join("") + '</div><small class="muted">' + esc(T("Each mode keeps its own week. Drag a day onto another day to swap them, or drag a block (⠿) onto a day to move it there.", "كل وضع ليه أسبوعه. اسحب يوم على يوم تاني تبدّلهم، أو اسحب بلوك (⠿) على يوم تنقله له.")) + "</small></div>";
+  }
   function weekendSwitch() {
     var w = W.weekend === "fri" || W.weekend === "sun" ? W.weekend : "auto", pl = place(), eg = (pl.cc || "AE") === "EG";
     var autoLbl = T("Auto", "تلقائي") + " · 📍 " + (eg ? T("Egypt → Fri", "مصر ← الجمعة") : T("UAE → Sun", "الإمارات ← الأحد"));
@@ -1240,18 +1414,18 @@
     }
     host.innerHTML = (tday ? headToday :
       '<div class="card__head week__head"><h2>🗓️ ' + esc(T("My week", "أسبوعي")) + '</h2><span class="muted week__status">' + esc(status) + "</span></div>" +
-      weekendSwitch() + hoursTable()) +
+      modeSwitch() + weekendSwitch() + hoursTable()) +
       jobsCard() +
       // (owner, 2026-12-07) the job-hunt numbers line is gone: the 72 h week has no job-hunt block
       (tday ? "" : '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" +
       '<div class="week-days" role="tablist">' + WK.map(function (n) {
         var x = { en: DAY[n].en, ar: DAY[n].ar, ico: DAY[tpl(n)].ico, fen: DAY[tpl(n)].fen, far: DAY[tpl(n)].far };
-        return '<button type="button" role="tab" class="week-day' + (n === sel ? " is-on" : "") + (n === todayDow ? " is-today" : "") + '" data-day="' + n + '" aria-selected="' + (n === sel) + '">' +
+        return '<button type="button" role="tab" class="week-day' + (n === sel ? " is-on" : "") + (n === todayDow ? " is-today" : "") + (tpl(n) !== 0 ? " is-movable" : "") + '" data-day="' + n + '" aria-selected="' + (n === sel) + '">' +
           "<small>" + esc(T(x.en, x.ar)) + "</small><em>" + x.ico + "</em><b>" + esc(T(x.fen, x.far)) + "</b></button>";
       }).join("") + "</div>") +
       '<p class="week__for"><b>' + esc(T(d.en, d.ar)) + " " + dateOf(sel).getDate() + ":</b> " + esc(T(d.len, d.lar)) +
         (nextP ? ' · <b>🕌 ' + esc(T(nextP.en + " iqama " + ap(nextP.iq), "إقامة " + nextP.ar + " " + ap(nextP.iq))) + "</b>" : "") +
-        " · " + gymNote() + " · 😴 " + esc(T("sleep ", "نوم ") + howLong(0, sleep)) + "</p>" + (tday && viewOff >= 0 ? clashBar() : tday ? "" : clashBar()) + (tday ? (viewOff > 0 ? "" : progressPanel(groups, viewOff < 0 ? 1440 : nowM) + realPanel(nowM)) : timePanel()) + strip +
+        " · " + gymNote() + " · 😴 " + esc(T("sleep ", "نوم ") + howLong(0, sleep)) + "</p>" + (tday && viewOff >= 0 ? clashBar() : tday ? "" : clashBar()) + (tday ? top3Panel() + (viewOff > 0 ? "" : progressPanel(groups, viewOff < 0 ? 1440 : nowM) + realPanel(nowM)) : timePanel()) + strip +
       sec("m", T(SEC.m.en, SEC.m.ar)) +
       sec("w", free ? T("🌿 " + DAY[sel].en + ": free day, no office, no business", "🌿 " + DAY[sel].ar + ": يوم حر، مفيش مكتب ولا بيزنس") : T(SEC.w.en, SEC.w.ar) + officeSplit()) +
       sec("f", T(SEC.f.en, SEC.f.ar)) +
@@ -1439,6 +1613,13 @@
   /* ---------- actions ---------- */
   host.addEventListener("click", function (e) {
     var t = e.target, b;
+    if ((b = t.closest("[data-top3]"))) {
+      var tk = b.getAttribute("data-top3"), pl3 = planOf(todayKey()), ids = pl3.items.filter(function (x) { return x.top === tk; }).map(function (x) { return x.id; });
+      var ov3 = ensureOv(); if (!ov3.done) ov3.done = {};
+      var allOn = ids.length && ids.every(function (id) { return ov3.done[id]; }), nw3 = new Date(), at = nw3.getHours() * 60 + nw3.getMinutes() || 1;
+      ids.forEach(function (id) { if (allOn) delete ov3.done[id]; else if (!ov3.done[id]) ov3.done[id] = at; });
+      save(); return render();
+    }
     if ((b = t.closest("[data-done]"))) { var ov = ensureOv(); if (!ov.done) ov.done = {}; var did = b.getAttribute("data-done"); if (ov.done[did]) delete ov.done[did]; else { var nw = new Date(); ov.done[did] = nw.getHours() * 60 + nw.getMinutes() || 1; } save(); return render(); }
     if (t.closest("[data-gc-now]")) { gcSync(); gcEvents(); return; }
     if ((b = t.closest("[data-clash]"))) {
@@ -1486,6 +1667,7 @@
     if ((b = t.closest("[data-dayjump]"))) { viewOff = Math.max(-120, Math.min(60, viewOff + +b.getAttribute("data-dayjump"))); editing = null; return render(); }
     if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again?", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟"))) return; if (todayKey() === "2026-12-05") W.x1205off = 1; delete W.dates[todayKey()]; save(); return render(); }
     if (t.closest("[data-to-week]")) { var wt = document.querySelector('#tabbar [data-tab="week"]'); if (wt) wt.click(); return; }
+    if ((b = t.closest("[data-wmode]"))) { setMode(b.getAttribute("data-wmode")); editing = null; save(); return render(); }
     if ((b = t.closest("[data-weekend]"))) { var v = b.getAttribute("data-weekend"); if (v === "auto") delete W.weekend; else W.weekend = v; editing = null; save(); return render(); }
     if (t.closest("[data-tp-open]")) { TP.open = !TP.open; tpSave(); return render(); }
     if ((b = t.closest("[data-tp-group]"))) { var gid = b.getAttribute("data-tp-group"); if (TP.shut[gid]) delete TP.shut[gid]; else TP.shut[gid] = 1; tpSave(); return render(); }
@@ -1562,6 +1744,7 @@
     x.from = f.elements.from.value; x.to = f.elements.to.value;
     if (f.elements.pomo.checked) x.pomo = 1; else delete x.pomo;
     var pick = f.elements.cat && f.elements.cat.value; delete x.cat; if (pick && pick !== catOf(x)) x.cat = pick;
+    var tp = f.elements.top ? f.elements.top.value : "auto"; delete x.top; if (tp !== "auto") x.top = tp;
     if (text !== T(x.en, x.ar)) x.text = text;
     editing = null; save(); render();
   });
@@ -1608,15 +1791,60 @@
     try { g.setPointerCapture(e.pointerId); } catch (err) {}
     e.preventDefault();
   });
+  function tileAt(e) { var o = document.elementFromPoint(e.clientX, e.clientY), t = o && o.closest(".week-day[data-day]"); return t && host.contains(t) ? t : null; }
+  function tileLit(t) { [].forEach.call(host.querySelectorAll(".week-day.is-drop"), function (x) { if (x !== t) x.classList.remove("is-drop"); }); if (t) t.classList.add("is-drop"); }
+  /* swap two days of the week in use: their work and their labels (the day off stays where it is) */
+  function swapDays(a, b) {
+    var ka = tpl(a), kb = tpl(b); if (ka === kb || ka === 0 || kb === 0) return false;
+    var x = W.days[ka]; W.days[ka] = W.days[kb] || []; W.days[kb] = x || [];
+    if (!W.lbl) W.lbl = lblNow();
+    var l = W.lbl[ka]; W.lbl[ka] = W.lbl[kb]; W.lbl[kb] = l; applyLbl();
+    return true;
+  }
+  /* a block dropped on another day: it moves there, same times (the clash list shows any overlap) */
+  function moveRow(id, to) {
+    var kt = tpl(to), ks = tpl(sel); if (kt === ks) return false;
+    var src = W.days[ks] || [], x = src.filter(function (r) { return r.id === id; })[0]; if (!x) return false;
+    W.days[ks] = src.filter(function (r) { return r.id !== id; });
+    (W.days[kt] = W.days[kt] || []).push(x);
+    return true;
+  }
+  var tdrag = null;
+  host.addEventListener("pointerdown", function (e) {
+    if (mode === "today" || e.target.closest("[data-drag]")) return;
+    var t = e.target.closest(".week-day.is-movable[data-day]"); if (!t) return;
+    tdrag = { el: t, n: +t.getAttribute("data-day"), sx: e.clientX, sy: e.clientY, on: false };
+  });
   host.addEventListener("pointermove", function (e) {
+    if (tdrag) {
+      if (!tdrag.on && Math.hypot(e.clientX - tdrag.sx, e.clientY - tdrag.sy) > 8) { tdrag.on = true; tdrag.el.classList.add("is-drag"); try { tdrag.el.setPointerCapture(e.pointerId); } catch (x) {} }
+      if (tdrag.on) { var tt = tileAt(e); tileLit(tt && tt !== tdrag.el && tt.classList.contains("is-movable") ? tt : null); }
+      return;
+    }
     if (!drag) return;
+    if (mode !== "today") { var tl = tileAt(e); tileLit(tl); if (tl) return; }
     var over = document.elementFromPoint(e.clientX, e.clientY), t = over && over.closest(".week-row");
     if (!t || t === drag.li || t.parentNode !== drag.ol) return;
     var r = t.getBoundingClientRect();
     drag.ol.insertBefore(drag.li, e.clientY > r.top + r.height / 2 ? t.nextSibling : t);
   });
-  function drop() {
+  var tileDropped = 0;
+  function drop(e) {
+    if (tdrag) {
+      var td = tdrag; tdrag = null; td.el.classList.remove("is-drag"); tileLit(null);
+      if (!td.on) return;
+      tileDropped = Date.now();
+      var to = e && e.clientX != null ? tileAt(e) : null;
+      if (to && to !== td.el && swapDays(td.n, +to.getAttribute("data-day"))) { sel = +to.getAttribute("data-day"); save(); render(); }
+      return;
+    }
     if (!drag) return;
+    var onTile = mode !== "today" && e && e.clientX != null ? tileAt(e) : null;
+    if (onTile) {
+      tileLit(null); var id = drag.li.getAttribute("data-id"); drag = null;
+      if (id && drag === null && moveRow(id, +onTile.getAttribute("data-day"))) { save(); return render(); }
+      return render();
+    }
     var sec = drag.ol.getAttribute("data-sec"), by = {};
     var ids = [].map.call(drag.ol.querySelectorAll(".week-row[data-id]"), function (li) { return li.getAttribute("data-id"); });
     ensureOv();

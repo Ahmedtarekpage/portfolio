@@ -1193,3 +1193,4 @@
 .wkh__sum.is-off { color: #FF6B5B; }
 .wkh__total th, .wkh__total td { font-weight: 700; border-top: 2px solid rgba(127,127,127,.4); }
 .wkh p { margin: 6px 0 0; font-size: .8rem; }
+.wkh td.wkh__sum.is-off { display: table-cell !important; } /* app.css hides every .is-off */
