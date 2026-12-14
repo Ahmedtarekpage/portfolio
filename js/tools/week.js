@@ -68,8 +68,8 @@
   }
   /* the hours a day of each phase, from the plan page when this browser has it (khatet), else the agreed ones */
   function phaseHours(p) {
-    var D = { p1: { biz: 2.5, brand: 3.5, job: 4, learn: 1 }, p2: { biz: 1, brand: 1.5, job: 8, learn: 0.5 }, p3: { biz: 5.5, brand: 3.5, job: 0, learn: 2 } };
-    try { var k = JSON.parse(localStorage.getItem("khatet") || "null"); if (k && k.hours && k.hours[p]) return k.hours[p]; } catch (e) {}
+    var D = { p1: { biz: 2, brand: 3, job: 3.5, learn: 1 }, p2: { biz: 1, brand: 1, job: 7, learn: 0.5 }, p3: { biz: 5, brand: 3, job: 0, learn: 1.5 } };   // owner, 2026-12-15: 9.5 h a day, same balance
+    try { var k = JSON.parse(localStorage.getItem("khatet") || "null"); if (k && k.v >= 5 && k.hours && k.hours[p]) return k.hours[p]; /* an older plan copy (11 h) waits for the plan page */ } catch (e) {}
     return D[p];
   }
   function uid() { return "w" + Math.random().toString(36).slice(2, 9); }
@@ -1317,7 +1317,6 @@
   /* targets a week for the mode in use: part-time keeps its own rows; the others come from the plan's hours a day × 6 */
   function htNow() {
     var m = modeOf(), md = MODES.filter(function (x) { return x.k === m; })[0];
-    if (m === "part" && !(W.wzPlan && W.wzPlan.part)) return HT_PART;   // the week we agreed on, until the wizard builds a new one
     var h = phaseHours(md.p), r = [], nd = WK.filter(function (d) { return d !== offDay(); }).length;
     if (+h.job) r.push([m === "full" ? "fulljob" : "office", (+h.job || 0) * nd]);
     r.push(["bizall", (+h.biz || 0) * nd, ["product", "system", "plan", "biz"]], ["content", (+h.brand || 0) * nd], ["learn", (+h.learn || 0) * nd]);
@@ -1384,7 +1383,7 @@
     var md = MODES.filter(function (x) { return x.k === m; })[0], h = phaseHours(md.p), off = offDay();
     var days = WK.filter(function (d) { return d !== off; });
     var order = ["learn", "job", "biz", "brand"].filter(function (k) { return (+h[k] || 0) > 0; });
-    WZ = { m: m, md: md, step: 0, plan: h, days: days, start: "08:30", lunch: "12:40", commute: m !== "biz", cats: order.map(function (k) {
+    WZ = { m: m, md: md, step: 0, plan: h, days: days, start: "08:30", lunch: "12:40", commute: false, cats: order.map(function (k) {
       var c = wzCatDef(k, m), per = {}; days.forEach(function (d) { per[d] = +h[k] || 0; });
       c.plan = +h[k] || 0; c.per = per; if (FOCUS_OF[k]) { c.focus = {}; days.forEach(function (d) { c.focus[d] = FOCUS_DEF[k][d]; }); } return c;
     }) };
@@ -1548,7 +1547,7 @@
   /* lay one day out: from the start time, each category in order, its hours counted only outside prayers;
      lunch (30 min) cuts in when it comes, and a 30 min drive goes before the job if asked */
   function wzDay(dow) {
-    var P = prayers(dow).map(function (p) { return [p.from, p.to]; }), lunch = mins(WZ.lunch), out = [], cur = mins(WZ.start), lunchDone = false;
+    var P = prayers(dow).map(function (p) { return [p.from, p.to]; }), lunch = mins(WZ.lunch), out = [], cur = mins(WZ.start), lunchDone = false, isha = workEnd(dow);
     var inPray = function (m) { return P.some(function (p) { return m >= p[0] && m < p[1]; }); };
     var mk = function (a, b, cat, en, ar, pomo) { var o = it(hhmm(a), hhmm(b), en, ar, { cat: cat }); if (pomo) o.pomo = 1; o.sec = "w"; return o; };
     var labels = [];
@@ -1558,13 +1557,18 @@
       var en = f ? f[1] : c.ico + " " + c.en, ar = f ? f[2] : c.ico + " " + c.ar;
       if (c.k === "job" && WZ.commute) { out.push(mk(cur, cur + 30, "life", "🚗 Get ready and drive to work", "🚗 اجهز وروح الشغل")); cur += 30; }
       labels.push({ c: c, f: f, h: c.per[dow] });
-      var a = cur;
-      while (left > 0 && cur < 1440) {
-        if (!lunchDone && cur >= lunch) { if (cur > a) out.push(mk(a, cur, cat, en, ar, true)); out.push(mk(cur, cur + 30, "food", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)")); cur += 30; a = cur; lunchDone = true; continue; }
-        if (!inPray(cur)) left--;
-        cur++;
+      // (owner, 2026-12-15) nothing starts or ends in a prayer, lunch never sits on one, and work stops at Isha
+      while (inPray(cur)) cur++;
+      var a = cur, last = cur;
+      while (left > 0 && cur < isha) {
+        if (!lunchDone && cur >= lunch && !P.some(function (p) { return cur < p[1] && cur + 30 > p[0]; })) {
+          if (last > a) out.push(mk(a, last, cat, en, ar, true));
+          out.push(mk(cur, cur + 30, "food", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)")); cur += 30; a = last = cur; lunchDone = true; continue;
+        }
+        if (!inPray(cur)) { left--; cur++; last = cur; } else cur++;
       }
-      if (cur > a) out.push(mk(a, cur, cat, en, ar, true));
+      if (last > a) out.push(mk(a, last, cat, en, ar, true));
+      cur = last;
     });
     return { rows: out, labels: labels };
   }

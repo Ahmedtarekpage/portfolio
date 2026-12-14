@@ -247,9 +247,12 @@ html.embedded body{background:transparent;padding:0}
        2: full-time job (UAE) 8 · media + hiring 2 · business + hiring 2 · learning 0.5. 3: business 6 · media 4 · learning 2.
        v4 (owner, 2026-12-10): 11 h a day, not 12 (8:30 AM to 9:45 PM, less prayers, lunch and the drive),
        six days, one day off. Same balance: 1: job 4 · media 3.5 · business 2.5 · learning 1.
-       2: job 8 · media 1.5 · business 1 · learning 0.5. 3: business 5.5 · media 3.5 · learning 2. */
-    v:4,
-    hours:{p1:{biz:2.5,brand:3.5,job:4,learn:1}, p2:{biz:1,brand:1.5,job:8,learn:0.5}, p3:{biz:5.5,brand:3.5,job:0,learn:2}},
+       2: job 8 · media 1.5 · business 1 · learning 0.5. 3: business 5.5 · media 3.5 · learning 2.
+       v5 (owner, 2026-12-15): 9.5 h a day, not 11 (8:30 AM to Isha, less prayers and lunch, no drive, no work after Isha).
+       Same balance, in half hours: 1: job 3.5 · media 3 · business 2 · learning 1. 2: job 7 · media 1 · business 1 · learning 0.5.
+       3: business 5 · media 3 · learning 1.5. */
+    v:5,
+    hours:{p1:{biz:2,brand:3,job:3.5,learn:1}, p2:{biz:1,brand:1,job:7,learn:0.5}, p3:{biz:5,brand:3,job:0,learn:1.5}},
     /* the goals (owner, 2026-12-07): part-time job (UAE) → full-time job → business beats the salary and I leave → $100K → $150K → $200K a year */
     milestones:{part:{done:false,date:''}, full:{done:false,date:''}, spare:{done:false,date:''}, bizSpare:{done:false,date:''}, left:{done:false,date:''}, g100:{done:false,date:''}, g150:{done:false,date:''}, goal:{done:false,date:''}},
     /* "in series": a stretch of dates for a phase, worked one thing at a time (owner, 2026-10-21) */
@@ -259,11 +262,11 @@ html.embedded body{background:transparent;padding:0}
      button in the corner flips it, and the choice stays on this device. */
   var L = {
     en: {
-      title:"Ahmed's plan: from a job to $200K a year", sub:"11 hours a day, six days a week, in three phases. Tick what's done, change the numbers, and the chart moves.",
-      incomeTitle:"Income per month (thousand EGP, log scale)", hoursTitle:"The 11 hours a day",
+      title:"Ahmed's plan: from a job to $200K a year", sub:"9.5 hours a day, six days a week, in three phases. Tick what's done, change the numbers, and the chart moves.",
+      incomeTitle:"Income per month (thousand EGP, log scale)", hoursTitle:"The 9.5 hours a day",
       job:"Job (UAE)", bizRevenue:"Business revenue", expenses:"Expenses", goal:"Goal", biz:"Business", brand:"Media", learn:"Learning",
       msTitle:"Milestones: tick what's done", msNote:"The milestone after the last tick is the phase you're in. The date fills itself in the day you tick, and you can change it. Tick one early and everything after it moves earlier by the same amount, late and it moves back.",
-      numbers:"Numbers", reset:"The numbers we agreed on", tableTitle:"Hours a day in each phase (half-hour steps, must total 11)", phase:"Phase", total:"Total",
+      numbers:"Numbers", reset:"The numbers we agreed on", tableTitle:"Hours a day in each phase (half-hour steps, must total 9.5)", phase:"Phase", total:"Total",
       d_startDate:"Plan start", d_birthDate:"Your birthday", d_egpPerUsd:"Dollar rate (EGP)", d_salaryUsd:"Full-time job salary (USD a month)", d_partMonth:"Expected part-time job month", d_offerMonth:"Expected full-time job month",
       d_startRevenueK:"Business revenue now (thousand EGP)", d_growthPct:"Business growth a month (%)", d_expensesK:"Your expenses a month (thousand EGP)", d_goalYearlyUsd:"Goal (USD a year)",
       ms:{part:"Part-time job (UAE)", full:"Full-time job (UAE)", spare:"5 months of spare money saved", bizSpare:"3 months of spare money for the business", left:"Business makes more than the full-time job, and I leave it", g100:"$100K a year", g150:"$150K a year", goal:"The goal"},
@@ -287,11 +290,11 @@ html.embedded body{background:transparent;padding:0}
       age:function(a){ return "age "+a; }, ages:function(a,b){ return a===b ? "age "+a : "age "+a+"–"+b; }, birthday:function(a){ return "🎂 "+a; }
     },
     ar: {
-      title:"خطة أحمد: من الوظيفة للـ ٢٠٠ ألف دولار في السنة", sub:"١١ ساعة في اليوم، ٦ أيام في الأسبوع، على ٣ مراحل. علّم على اللي خلص، وغيّر الأرقام، والرسمة بتتحرك.",
-      incomeTitle:"الدخل في الشهر (ألف جنيه، المحور بيتضاعف)", hoursTitle:"الـ ١١ ساعة في اليوم",
+      title:"خطة أحمد: من الوظيفة للـ ٢٠٠ ألف دولار في السنة", sub:"٩٫٥ ساعة في اليوم، ٦ أيام في الأسبوع، على ٣ مراحل. علّم على اللي خلص، وغيّر الأرقام، والرسمة بتتحرك.",
+      incomeTitle:"الدخل في الشهر (ألف جنيه، المحور بيتضاعف)", hoursTitle:"الـ ٩٫٥ ساعة في اليوم",
       job:"الوظيفة (الإمارات)", bizRevenue:"إيراد البيزنس", expenses:"المصاريف", goal:"الهدف", biz:"البيزنس", brand:"الميديا", learn:"التعلم",
       msTitle:"المحطات: علّم على اللي خلص", msNote:"المحطة اللي بعد آخر علامة هي المرحلة اللي أنت فيها. التاريخ بيتحط لوحده يوم ما تعلّم، وتقدر تغيّره. لو خلّصت محطة بدري، كل اللي بعدها بيتقدّم بنفس المدة، ولو اتأخرت بتتأخر.",
-      numbers:"الأرقام", reset:"الأرقام اللي اتفقنا عليها", tableTitle:"الساعات في اليوم في كل مرحلة (بالنص ساعة، المجموع لازم ١١)", phase:"المرحلة", total:"المجموع",
+      numbers:"الأرقام", reset:"الأرقام اللي اتفقنا عليها", tableTitle:"الساعات في اليوم في كل مرحلة (بالنص ساعة، المجموع لازم ٩٫٥)", phase:"المرحلة", total:"المجموع",
       d_startDate:"بداية الخطة", d_birthDate:"عيد ميلادك", d_egpPerUsd:"سعر الدولار بالجنيه", d_salaryUsd:"مرتب الوظيفة الفول تايم (دولار في الشهر)", d_partMonth:"شهر البارت تايم المتوقع", d_offerMonth:"شهر الوظيفة الفول تايم المتوقع",
       d_startRevenueK:"إيراد البيزنس دلوقتي (ألف جنيه)", d_growthPct:"نمو البيزنس في الشهر (٪)", d_expensesK:"مصاريفك في الشهر (ألف جنيه)", d_goalYearlyUsd:"الهدف (دولار في السنة)",
       ms:{part:"بارت تايم (الإمارات)", full:"وظيفة فول تايم (الإمارات)", spare:"احتياطي ٥ شهور متحوّش", bizSpare:"احتياطي ٣ شهور للبيزنس", left:"البيزنس بيجيب أكتر من الوظيفة الفول تايم، وأسيبها", g100:"١٠٠ ألف دولار في السنة", g150:"١٥٠ ألف دولار في السنة", goal:"الهدف"},
@@ -493,7 +496,7 @@ html.embedded body{background:transparent;padding:0}
   /* Six working days a week: one day off. The line under each cell is the hours a day times six. */
   var WORKDAYS=6;
   /* the hours a day every phase adds up to (owner, 2026-12-10: 11, not 12) */
-  var TARGET={p1:11, p2:11, p3:11};
+  var TARGET={p1:9.5, p2:9.5, p3:9.5};   // owner, 2026-12-15: 9.5
   function renderHoursTable(M){
     var tb=document.querySelector('#hoursTable tbody'); tb.innerHTML='';
     var names={p1:ar(1)+': '+T.phases[1], p2:ar(2)+': '+T.phases[2], p3:ar(3)+': '+T.phases[3]};
@@ -598,8 +601,8 @@ html.embedded body{background:transparent;padding:0}
   /* a plan saved before v2 (four phases) takes the three phases' hours once, and is saved back */
   var upgraded=false;
   function adopt(raw){ var s=merge(DEFAULT, raw);
-    /* v3 → v4: the hours become the 11-hour ones; milestones, numbers and "in series" are kept */
-    if(raw && raw.v===3){ s.hours=clone(DEFAULT.hours); s.v=DEFAULT.v; upgraded=true; return s; }
+    /* v3/v4 → v5: the hours become the 9.5-hour ones; milestones, numbers and "in series" are kept */
+    if(raw && (raw.v===3 || raw.v===4)){ s.hours=clone(DEFAULT.hours); s.v=DEFAULT.v; upgraded=true; return s; }
     if(!raw || raw.v!==DEFAULT.v){ s.hours=clone(DEFAULT.hours); s.series=clone(DEFAULT.series); s.settings.goalYearlyUsd=DEFAULT.settings.goalYearlyUsd;
     var om=raw && raw.milestones; if(om && om.offer && om.offer.done){ s.milestones.part={done:true,date:om.offer.date||''}; }
     if(raw && raw.settings && raw.v!==2 && raw.v!==3){ s.settings.partMonth=Math.max(1,Math.round(raw.settings.offerMonth||1)); s.settings.offerMonth=DEFAULT.settings.offerMonth; }
