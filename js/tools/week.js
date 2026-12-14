@@ -1188,10 +1188,12 @@
   var HT = HT_PART;
   /* targets a week for the mode in use: part-time keeps its own rows; the others come from the plan's hours a day × 6 */
   function htNow() {
-    var m = modeOf(); if (m === "part") return HT_PART;
-    var h = phaseHours(m === "full" ? "p2" : "p3"), r = [];
-    if (m === "full") r.push(["fulljob", (+h.job || 0) * 6]);
-    r.push(["bizall", (+h.biz || 0) * 6, ["product", "system", "plan", "biz"]], ["content", (+h.brand || 0) * 6], ["learn", (+h.learn || 0) * 6]);
+    var m = modeOf(), md = MODES.filter(function (x) { return x.k === m; })[0];
+    if (m === "part" && !(W.wzPlan && W.wzPlan.part)) return HT_PART;   // the week we agreed on, until the wizard builds a new one
+    var h = phaseHours(md.p), r = [], nd = WK.filter(function (d) { return d !== offDay(); }).length;
+    if (+h.job) r.push([m === "full" ? "fulljob" : "office", (+h.job || 0) * nd]);
+    r.push(["bizall", (+h.biz || 0) * nd, ["product", "system", "plan", "biz"]], ["content", (+h.brand || 0) * nd], ["learn", (+h.learn || 0) * nd]);
+    ((W.wzPlan && W.wzPlan[m]) || []).forEach(function (x) { if (!r.some(function (y) { return y[0] === x[0] || (y[2] || []).indexOf(x[0]) > -1; }) && CAT[x[0]]) r.push([x[0], x[1]]); });
     return r;
   }
   function rowKey(c) { for (var i = 0; i < HT.length; i++) if ((HT[i][2] || [HT[i][0]]).indexOf(c) > -1) return HT[i][0]; return null; }
@@ -1224,11 +1226,245 @@
       '<p class="muted">' + esc(T("Hours (h:mm) from the week's blocks, prayer time not counted. Green: on target.", "الساعات (ساعة:دقيقة) من بلوكات الأسبوع، من غير وقت الصلاة. الأخضر: مظبوط على الهدف.")) + "</p></section>";
   }
   // Weekend: Auto (from where you are) · Friday · Sunday
+  /* 🧭 Mode wizard (owner, 2026-12-15): picking a mode asks first, then builds the week step by step:
+     the days and start time → each category's hours for every day (recommended from the plan, editable,
+     business and media with a focus per day) → a review where every plan category must equal the plan.
+     Building lays the blocks out in time, prayers skipped and lunch put in, so the counted hours are exact. */
+  var FOCUS = {
+    bugs: ["product", "🛠️ Product: bugs", "🛠️ المنتج: الأخطاء", "Product: bugs", "المنتج: أخطاء"],
+    feat: ["product", "🛠️ Product: features", "🛠️ المنتج: الميزات", "Product: features", "المنتج: ميزات"],
+    analysis: ["product", "📊 Product: analysis", "📊 المنتج: تحليل", "Analysis", "تحليل"],
+    ops: ["system", "⚙️ Business System: operations", "⚙️ سيستم البيزنس: التشغيل", "System", "السيستم"],
+    auto: ["system", "🤖 Business System: automation", "🤖 سيستم البيزنس: الأتمتة", "Automation", "الأتمتة"],
+    team: ["biz", "👥 Business: team and hiring", "👥 البيزنس: الفريق والتعيين", "Team", "الفريق"],
+    script: ["content", "✍️ Media: script", "✍️ ميديا: سكريبت", "Script", "سكريبت"],
+    shoot: ["content", "🎥 Media: shoot", "🎥 ميديا: تصوير", "Shoot", "تصوير"],
+    edit: ["content", "🎬 Media: edit", "🎬 ميديا: مونتاج", "Edit", "مونتاج"],
+    dist: ["content", "📣 Media: schedule and distribute", "📣 ميديا: جدولة وتوزيع", "Distribute", "توزيع"]
+  };
+  var FOCUS_OF = { biz: ["bugs", "feat", "analysis", "ops", "auto", "team"], brand: ["script", "shoot", "edit", "dist"] };
+  var FOCUS_DEF = { biz: { 1: "bugs", 2: "feat", 3: "ops", 4: "auto", 5: "analysis", 6: "team", 0: "feat" }, brand: { 1: "script", 2: "shoot", 3: "edit", 4: "edit", 5: "script", 6: "dist", 0: "edit" } };
+  var WZ = null, wzEl = null;
+  function wzCatDef(k, m) {
+    if (k === "learn") return { k: k, cat: "learn", ico: "🧠", en: "Learning", ar: "التعلّم" };
+    if (k === "job") return m === "full" ? { k: k, cat: "fulljob", ico: "💼", en: "Full-time job", ar: "الوظيفة الفول تايم" } : { k: k, cat: "office", ico: "🏢", en: "Part-time · freelance", ar: "البارت تايم · الفريلانس" };
+    if (k === "biz") return { k: k, cat: "product", ico: "💼", en: "Business (product · system · team)", ar: "البيزنس (المنتج · السيستم · الفريق)" };
+    if (k === "brand") return { k: k, cat: "content", ico: "🎥", en: "Media", ar: "الميديا" };
+    var c = CAT[k] || CAT.product; return { k: k, cat: k, ico: c.ico, en: c.en.replace(/ ·.*| \(.*/, ""), ar: c.ar.replace(/ ·.*| \(.*/, ""), extra: true };
+  }
+  function wzOpen(m) {
+    var md = MODES.filter(function (x) { return x.k === m; })[0], h = phaseHours(md.p), off = offDay();
+    var days = WK.filter(function (d) { return d !== off; });
+    var order = ["learn", "job", "biz", "brand"].filter(function (k) { return (+h[k] || 0) > 0; });
+    WZ = { m: m, md: md, step: 0, plan: h, days: days, start: "08:30", lunch: "12:40", commute: m !== "biz", cats: order.map(function (k) {
+      var c = wzCatDef(k, m), per = {}; days.forEach(function (d) { per[d] = +h[k] || 0; });
+      c.plan = +h[k] || 0; c.per = per; if (FOCUS_OF[k]) { c.focus = {}; days.forEach(function (d) { c.focus[d] = FOCUS_DEF[k][d]; }); } return c;
+    }) };
+    if (!wzEl) {
+      wzEl = document.createElement("div"); wzEl.className = "wz-wrap"; document.body.appendChild(wzEl);
+      wzEl.addEventListener("click", wzClick); wzEl.addEventListener("change", wzChange);
+      wzEl.addEventListener("pointerdown", function (e) {
+        var tr = e.target.closest("[data-wz-track]"); if (!tr || !WZ) return;
+        var d = +tr.getAttribute("data-wz-track"), c = WZ.cats[WZ.step - 2]; if (!c) return;
+        wzDragging = { d: d, track: tr, base: wzBase(c, d) }; tr.classList.add("is-drag");
+        try { tr.setPointerCapture(e.pointerId); } catch (x) {}
+        e.preventDefault(); wzSetFromY(e);
+      });
+      wzEl.addEventListener("pointermove", function (e) { if (wzDragging) wzSetFromY(e); });
+      var wzUp = function () { if (!wzDragging) return; wzDragging.track.classList.remove("is-drag"); wzDragging = null; wzDraw(); };
+      wzEl.addEventListener("pointerup", wzUp); wzEl.addEventListener("pointercancel", wzUp);
+      wzEl.addEventListener("keydown", function (e) {
+        var tr = e.target.closest && e.target.closest("[data-wz-track]"); if (!tr || !WZ) return;
+        var st = e.key === "ArrowUp" ? 0.5 : e.key === "ArrowDown" ? -0.5 : 0; if (!st) return;
+        e.preventDefault(); var d = +tr.getAttribute("data-wz-track"), c = WZ.cats[WZ.step - 2];
+        c.per[d] = Math.max(0, Math.min(WZ_MAX - wzBase(c, d), (+c.per[d] || 0) + st)); wzLive(c, d);
+      });
+    }
+    wzEl.hidden = false; wzDraw();
+  }
+  function wzClose() { if (wzEl) wzEl.hidden = true; WZ = null; }
+  function wzSteps() { return 2 + WZ.cats.length + 1; } // confirm, days, one per category, review
+  function wzWeek(c) { return WZ.days.reduce(function (a, d) { return a + (+c.per[d] || 0); }, 0); }
+  function wzH(v) { v = Math.round(v * 100) / 100; return String(v).replace(/\.0+$/, ""); }
+  function wzDayName(d) { return T(DAY0[d].en, DAY0[d].ar); }
+  var WZ_MAX = 12, wzDragging = null;
+  function wzPlanDay() { var h = WZ.plan; return ["learn", "job", "biz", "brand"].reduce(function (a, k) { return a + (+h[k] || 0); }, 0); }
+  function wzColor(c) { return { learn: "#F9B233", job: "#B9A27E", biz: "#7F94C2", brand: "#4FB3BF" }[c.k] || (CAT[c.cat] || CAT.product).c; }
+  function wzOk(c) { return c.extra || Math.abs(wzWeek(c) - c.plan * WZ.days.length) < 0.01; }
+  function wzBase(c, d) { var b = 0; for (var i = 0; i < WZ.cats.length && WZ.cats[i] !== c; i++) b += +WZ.cats[i].per[d] || 0; return b; }
+  function wzFbParts(c) {
+    var wk = wzWeek(c), goal = c.plan * WZ.days.length, diff = Math.round((wk - goal) * 100) / 100;
+    var msg = c.extra ? "➕ " + T(wzH(wk) + " h a week on top of the plan", wzH(wk) + " ساعة في الأسبوع فوق الخطة")
+      : diff === 0 ? "✅ " + T("Equal to the plan. Tap Next", "قد الخطة بالظبط. دوس التالي")
+      : diff < 0 ? "⬆️ " + T(wzH(-diff) + " h left to place: drag a day up", "فاضل " + wzH(-diff) + " ساعة توزّعها: اسحب يوم لفوق")
+      : "⬇️ " + T(wzH(diff) + " h too many: take some off a day", "زيادة " + wzH(diff) + " ساعة: قلّل من يوم");
+    return { wk: wk, goal: goal, ok: c.extra || diff === 0, msg: msg, pct: goal ? Math.min(100, wk / goal * 100) : 100, over: diff > 0 };
+  }
+  function wzFb(c) {
+    var f = wzFbParts(c);
+    return '<div class="wz-fb ' + (f.ok ? "ok" : f.over ? "over" : "short") + '" data-wz-fb><div class="wz-fb__n"><b data-fb-n>' + wzH(f.wk) + "</b>" + (c.extra ? "" : " / " + wzH(f.goal)) + " " + esc(T("h this week", "ساعة الأسبوع ده")) + '</div><div class="wz-fb__bar"><i data-fb-bar style="width:' + f.pct + "%;background:" + wzColor(c) + '"></i></div><div class="wz-fb__msg" data-fb-msg>' + esc(f.msg) + "</div></div>";
+  }
+  function wzCol(c, d) {
+    var base = wzBase(c, d), cur = +c.per[d] || 0, tot = base + cur, pd = wzPlanDay(), pc = function (v) { return (Math.min(WZ_MAX, v) / WZ_MAX * 100).toFixed(2) + "%"; };
+    return '<div class="wz-col" data-wz-col="' + d + '"><b class="wz-col__v" data-col-v>' + wzH(cur) + T(" h", " س") + "</b>" +
+      '<div class="wz-col__track" data-wz-track="' + d + '" role="slider" aria-label="' + esc(wzDayName(d)) + '" aria-valuemin="0" aria-valuemax="' + WZ_MAX + '" aria-valuenow="' + cur + '" tabindex="0">' +
+      (function () { var acc = 0, o = ""; for (var i = 0; i < WZ.cats.length && WZ.cats[i] !== c; i++) { var v = +WZ.cats[i].per[d] || 0; if (v) o += '<i class="wz-col__base" style="bottom:' + pc(acc) + ";height:" + pc(v) + ";background:" + wzColor(WZ.cats[i]) + '"></i>'; acc += v; } return o; })() + '<i class="wz-col__cur" data-col-cur style="bottom:' + pc(base) + ";height:" + pc(cur) + ";background:" + wzColor(c) + '"><em></em></i>' +
+      '<i class="wz-col__cap" style="bottom:' + pc(pd) + '"></i></div>' +
+      "<strong>" + esc(wzDayName(d)) + '</strong><small class="' + (tot > pd + 0.01 ? "over" : Math.abs(tot - pd) < 0.01 ? "ok" : "") + '" data-col-tot>' + esc(T("day " + wzH(tot) + " h", "اليوم " + wzH(tot) + " س")) + "</small>" +
+      '<div class="wz-col__pm"><button type="button" data-wz-pm="' + d + '|-0.5" aria-label="−">−</button><button type="button" data-wz-pm="' + d + '|0.5" aria-label="+">+</button></div>' +
+      (c.focus ? '<select data-wz-fo="' + d + '" aria-label="' + esc(T("Focus", "التركيز")) + '">' + FOCUS_OF[c.k].map(function (f) { return '<option value="' + f + '"' + (c.focus[d] === f ? " selected" : "") + ">" + esc(T(FOCUS[f][3], FOCUS[f][4])) + "</option>"; }).join("") + "</select>" : "") + "</div>";
+  }
+  /* while dragging: update the one column and the counter in place (no redraw, so the drag keeps going) */
+  function wzLive(c, d) {
+    var col = wzEl.querySelector('[data-wz-col="' + d + '"]'); if (!col) return;
+    var base = wzBase(c, d), cur = +c.per[d] || 0, tot = base + cur, pd = wzPlanDay(), pc = function (v) { return (Math.min(WZ_MAX, v) / WZ_MAX * 100).toFixed(2) + "%"; };
+    col.querySelector("[data-col-cur]").style.height = pc(cur);
+    col.querySelector("[data-col-v]").textContent = wzH(cur) + T(" h", " س");
+    var tt = col.querySelector("[data-col-tot]"); tt.textContent = T("day " + wzH(tot) + " h", "اليوم " + wzH(tot) + " س"); tt.className = tot > pd + 0.01 ? "over" : Math.abs(tot - pd) < 0.01 ? "ok" : "";
+    var f = wzFbParts(c), fb = wzEl.querySelector("[data-wz-fb]");
+    fb.className = "wz-fb " + (f.ok ? "ok" : f.over ? "over" : "short");
+    fb.querySelector("[data-fb-n]").textContent = wzH(f.wk); fb.querySelector("[data-fb-bar]").style.width = f.pct + "%"; fb.querySelector("[data-fb-msg]").textContent = f.msg;
+    var nx = wzEl.querySelector('[data-wz="next"]'); if (nx) { nx.disabled = !f.ok; nx.textContent = f.ok ? T("Next →", "التالي ←") : T("Place the hours first", "وزّع الساعات الأول"); }
+  }
+  function wzSetFromY(e) {
+    var g = wzDragging, r = g.track.getBoundingClientRect(), c = WZ.cats[WZ.step - 2];
+    var hAt = (r.bottom - e.clientY) / r.height * WZ_MAX, v = Math.round((hAt - g.base) * 2) / 2;
+    v = Math.max(0, Math.min(WZ_MAX - g.base, v));
+    if (v !== c.per[g.d]) { c.per[g.d] = v; wzLive(c, g.d); }
+  }
+  function wzDraw() {
+    var S = WZ.step, n = wzSteps(), md = WZ.md, body = "", foot = "", h = WZ.plan;
+    var planDay = ["learn", "job", "biz", "brand"].reduce(function (a, k) { return a + (+h[k] || 0); }, 0);
+    var dots = '<div class="wz-dots">' + Array.apply(null, Array(n)).map(function (_, i) { return '<i class="' + (i === S ? "on" : i < S ? "done" : "") + '"></i>'; }).join("") + "</div>";
+    var back = S > 0 ? '<button type="button" class="btn btn--ghost btn--sm" data-wz="back">← ' + esc(T("Back", "رجوع")) + "</button>" : "";
+    if (S === 0) {
+      var same = md.k === modeOf(), has = same || (W.modes && W.modes[md.k]);
+      body = "<h3>" + md.ico + " " + esc(T("Switch to " + md.en + "?", "تتحوّل لـ" + md.ar + "؟")) + "</h3>" +
+        "<p>" + esc(T("Your plan for this phase: ", "خطتك في المرحلة دي: ")) + "<b>" + ["learn", "job", "biz", "brand"].filter(function (k) { return +h[k] > 0; }).map(function (k) { var c = wzCatDef(k, md.k); return c.ico + " " + esc(T(c.en, c.ar)) + " " + wzH(+h[k]) + T(" h", " س"); }).join(" · ") +
+        "</b> = " + wzH(planDay) + esc(T(" h a day", " ساعة في اليوم")) + "</p><p class=\"muted\">" +
+        esc(T("I'll take you step by step: your days, then every category's hours day by day (recommended from the plan, you can change them), then a check that the whole week equals the plan. Then I build the week.", "هاخدك خطوة خطوة: أيامك، وبعدين ساعات كل نوع يوم بيوم (مقترحة من الخطة وتقدر تغيّرها)، وبعدين نتأكد إن الأسبوع كله قد الخطة. وبعدها أبني الأسبوع.")) + "</p>";
+      foot = '<button type="button" class="btn btn--ghost btn--sm" data-wz="close">' + esc(T("Cancel", "إلغاء")) + "</button>" +
+        (has && !same ? '<button type="button" class="btn btn--ghost btn--sm" data-wz="keep">' + esc(T("Switch, keep its saved week", "اتحوّل بأسبوعه المحفوظ")) + "</button>" : "") +
+        '<button type="button" class="btn btn--primary btn--sm" data-wz="next">' + esc(T(same ? "Rebuild step by step →" : "Yes, build it step by step →", same ? "ابنيه تاني خطوة خطوة ←" : "أيوه، ابنيه خطوة خطوة ←")) + "</button>";
+    } else if (S === 1) {
+      body = "<h3>📅 " + esc(T("Step 1: your days", "خطوة 1: أيامك")) + "</h3>" +
+        '<div class="wz-days">' + WK.map(function (d) { var on = WZ.days.indexOf(d) > -1; return '<label class="wz-chip' + (on ? " on" : "") + '"><input type="checkbox" data-wz-day="' + d + '"' + (on ? " checked" : "") + (d === offDay() ? " disabled" : "") + "> " + esc(wzDayName(d)) + (d === offDay() ? " 🌿" : "") + "</label>"; }).join("") + "</div>" +
+        '<p class="muted">' + esc(T("🌿 is your day off (change it with My weekend).", "🌿 يوم إجازتك (غيّره من الإجازة بتاعتي).")) + "</p>" +
+        '<div class="wz-row"><label>⏰ ' + esc(T("Start the work day at", "ابدأ يوم الشغل الساعة")) + ' <input type="time" data-wz-f="start" value="' + WZ.start + '"></label>' +
+        '<label>🍽️ ' + esc(T("Lunch (30 min) at", "الغدا (30 دقيقة) الساعة")) + ' <input type="time" data-wz-f="lunch" value="' + WZ.lunch + '"></label>' +
+        (WZ.cats.some(function (c) { return c.k === "job"; }) ? '<label><input type="checkbox" data-wz-f="commute"' + (WZ.commute ? " checked" : "") + "> 🚗 " + esc(T("30 min drive before the job", "30 دقيقة مشوار قبل الشغل")) + "</label>" : "") + "</div>" +
+        "<h4>" + esc(T("The order of the day", "ترتيب اليوم")) + "</h4><ol class=\"wz-order\">" + WZ.cats.map(function (c, i) {
+          return "<li>" + c.ico + " " + esc(T(c.en, c.ar)) + ' <span><button type="button" class="iconbtn" data-wz-up="' + i + '"' + (i ? "" : " disabled") + '>↑</button><button type="button" class="iconbtn" data-wz-down="' + i + '"' + (i < WZ.cats.length - 1 ? "" : " disabled") + ">↓</button>" + (c.extra ? '<button type="button" class="iconbtn" data-wz-rm="' + i + '">✕</button>' : "") + "</span></li>";
+        }).join("") + "</ol>" +
+        '<div class="wz-row"><select data-wz-add><option value="">＋ ' + esc(T("Add a category (not in the plan)", "ضيف نوع (مش في الخطة)")) + "</option>" +
+        CAT_ORDER.filter(function (k) { return WORK_PART.test(k) && ["office", "fulljob", "learn", "product", "system", "content", "biz", "plan", "agents"].indexOf(k) < 0 && !WZ.cats.some(function (c) { return c.k === k; }); }).map(function (k) { return '<option value="' + k + '">' + CAT[k].ico + " " + esc(T(CAT[k].en, CAT[k].ar)) + "</option>"; }).join("") + "</select></div>";
+      foot = back + '<button type="button" class="btn btn--primary btn--sm" data-wz="next"' + (WZ.days.length ? "" : " disabled") + ">" + esc(T("Next →", "التالي ←")) + "</button>";
+    } else if (S < n - 1) {
+      var c = WZ.cats[S - 2], goal = c.plan * WZ.days.length;
+      body = "<h3>" + c.ico + " " + esc(T("Step " + S + " of " + (n - 2) + ": " + c.en, "خطوة " + S + " من " + (n - 2) + ": " + c.ar)) + "</h3>" +
+        "<p>" + (c.extra ? esc(T("Not in your plan: these hours come on top of it.", "مش في خطتك: الساعات دي فوقيها.")) : esc(T("Your plan: ", "خطتك: ")) + "<b>" + wzH(c.plan) + esc(T(" h a day × " + WZ.days.length + " days = " + wzH(goal) + " h a week", " ساعة في اليوم × " + WZ.days.length + " أيام = " + wzH(goal) + " ساعة في الأسبوع")) + "</b>") + "</p>" +
+        wzFb(c) +
+        '<p class="wz-hint">👆 ' + esc(T("Drag a bar up or down to set that day's hours (half-hour steps), or tap − / +. Take from one day and give to another; the counter tells you when the week equals the plan.", "اسحب العمود لفوق أو لتحت تحدد ساعات اليوم ده (بالنص ساعة)، أو دوس − / +. خد من يوم وادّي ليوم تاني؛ العدّاد هيقولك لما الأسبوع يبقى قد الخطة.")) + "</p>" +
+        '<div class="wz-cols">' + WZ.days.map(function (d) { return wzCol(c, d); }).join("") + "</div>" +
+        '<div class="wz-legend">' + WZ.cats.map(function (k, i) { return i <= S - 2 ? '<span><i style="background:' + wzColor(k) + (i < S - 2 ? ";opacity:.45" : "") + '"></i>' + k.ico + " " + esc(T(k.en, k.ar)) + "</span>" : ""; }).join("") + '<span><i class="wz-legend__cap"></i>' + esc(T(wzH(wzPlanDay()) + " h day", "يوم " + wzH(wzPlanDay()) + " ساعة")) + "</span></div>" +
+        '<button type="button" class="btn btn--ghost btn--sm" data-wz="even">↺ ' + esc(T("Back to the recommended (same every day)", "ارجع للمقترح (زي بعض كل يوم)")) + "</button>";
+      foot = back + '<button type="button" class="btn btn--primary btn--sm" data-wz="next"' + (wzOk(c) ? "" : " disabled") + ">" + esc(T(wzOk(c) ? "Next →" : "Place the hours first", wzOk(c) ? "التالي ←" : "وزّع الساعات الأول")) + "</button>";
+    } else {
+      var bad = WZ.cats.filter(function (c) { return !c.extra && Math.abs(wzWeek(c) - c.plan * WZ.days.length) > 0.01; });
+      var dayTot = function (d) { return WZ.cats.reduce(function (a, c) { return a + (+c.per[d] || 0); }, 0); };
+      var pc2 = function (v) { return (Math.min(WZ_MAX, v) / WZ_MAX * 100).toFixed(2) + "%"; };
+      var stack = '<div class="wz-cols wz-cols--sum">' + WZ.days.map(function (d) { var acc = 0;
+        return '<div class="wz-col"><b class="wz-col__v">' + wzH(dayTot(d)) + T(" h", " س") + '</b><div class="wz-col__track">' + WZ.cats.map(function (c) { var v = +c.per[d] || 0, o = '<i class="wz-col__cur" style="bottom:' + pc2(acc) + ";height:" + pc2(v) + ";background:" + wzColor(c) + '" title="' + esc(T(c.en, c.ar) + " " + wzH(v) + " h") + '"></i>'; acc += v; return o; }).join("") +
+          '<i class="wz-col__cap" style="bottom:' + pc2(planDay) + '"></i></div><strong>' + esc(wzDayName(d)) + "</strong></div>"; }).join("") + "</div>" +
+        '<div class="wz-legend">' + WZ.cats.map(function (k) { return '<span><i style="background:' + wzColor(k) + '"></i>' + k.ico + " " + esc(T(k.en, k.ar)) + "</span>"; }).join("") + "</div>";
+      body = "<h3>✅ " + esc(T("Last step: check the whole week", "آخر خطوة: راجع الأسبوع كله")) + "</h3>" + stack +
+        '<table class="wz-t"><tr><th></th>' + WZ.days.map(function (d) { return "<th>" + esc(wzDayName(d)) + "</th>"; }).join("") + "<th>" + esc(T("Week", "الأسبوع")) + "</th><th>" + esc(T("Plan", "الخطة")) + "</th></tr>" +
+        WZ.cats.map(function (c) { var wk = wzWeek(c), g = c.extra ? null : c.plan * WZ.days.length, ok = g == null || Math.abs(wk - g) < 0.01;
+          return "<tr><th>" + c.ico + " " + esc(T(c.en, c.ar)) + "</th>" + WZ.days.map(function (d) { return "<td>" + (c.per[d] ? wzH(c.per[d]) + (c.focus ? "<small>" + esc(T(FOCUS[c.focus[d]][3], FOCUS[c.focus[d]][4])) + "</small>" : "") : "–") + "</td>"; }).join("") +
+            '<td class="' + (ok ? "ok" : "bad") + '"><b>' + wzH(wk) + "</b></td><td>" + (g == null ? "–" : wzH(g)) + "</td></tr>"; }).join("") +
+        '<tr class="wz-tot"><th>' + esc(T("Day total", "مجموع اليوم")) + "</th>" + WZ.days.map(function (d) { var t = dayTot(d); return '<td class="' + (Math.abs(t - planDay) < 0.01 ? "ok" : "warn") + '">' + wzH(t) + "</td>"; }).join("") +
+        "<td><b>" + wzH(WZ.days.reduce(function (a, d) { return a + dayTot(d); }, 0)) + "</b></td><td>" + wzH(planDay * WZ.days.length) + "</td></tr></table>" +
+        (bad.length ? '<p class="wz-msg bad">⚠️ ' + esc(T("Not equal to the plan yet: ", "لسه مش قد الخطة: ")) + bad.map(function (c) { return c.ico + " " + esc(T(c.en, c.ar)); }).join(" · ") + ". " + esc(T("Go back and fix the hours.", "ارجع وظبّط الساعات.")) + "</p>"
+          : '<p class="wz-msg ok">✅ ' + esc(T("Every category equals the plan. A day that isn't " + wzH(planDay) + " h is fine as long as the week adds up.", "كل نوع قد الخطة. يوم مش " + wzH(planDay) + " ساعة مفيش مشكلة طالما الأسبوع مظبوط.")) + "</p>") +
+        '<p class="muted">' + esc(T("Building replaces this mode's work days (the day off and your morning and evening stay). Prayers are skipped, so the hours are real hours. You can still edit any block after.", "البناء بيغيّر أيام الشغل في الوضع ده (يوم الإجازة والصبح والليل زي ما هم). الصلاة مش محسوبة، فالساعات حقيقية. وتقدر تعدّل أي بلوك بعدها.")) + "</p>";
+      foot = back + '<button type="button" class="btn btn--primary btn--sm" data-wz="build"' + (bad.length ? " disabled" : "") + ">🧱 " + esc(T("Build my week", "ابني أسبوعي")) + "</button>";
+    }
+    wzEl.innerHTML = '<div class="wz" role="dialog" aria-modal="true"><div class="wz__top"><b>' + md.ico + " " + esc(T(md.en, md.ar)) + "</b>" + dots + '<button type="button" class="iconbtn" data-wz="close" aria-label="' + esc(T("Close", "اقفل")) + '">✕</button></div><div class="wz__body">' + body + '</div><div class="wz__foot">' + foot + "</div></div>";
+  }
+  function wzClick(e) {
+    var t = e.target, b;
+    if (t === wzEl) return wzClose();
+    if ((b = t.closest("[data-wz-up]"))) { var i = +b.getAttribute("data-wz-up"), x = WZ.cats.splice(i, 1)[0]; WZ.cats.splice(i - 1, 0, x); return wzDraw(); }
+    if ((b = t.closest("[data-wz-down]"))) { var j = +b.getAttribute("data-wz-down"), y = WZ.cats.splice(j, 1)[0]; WZ.cats.splice(j + 1, 0, y); return wzDraw(); }
+    if ((b = t.closest("[data-wz-pm]"))) { var pm = b.getAttribute("data-wz-pm").split("|"), cc = WZ.cats[WZ.step - 2], dd = +pm[0];
+      cc.per[dd] = Math.max(0, Math.min(WZ_MAX - wzBase(cc, dd), (+cc.per[dd] || 0) + +pm[1])); return wzLive(cc, dd); }
+    if ((b = t.closest("[data-wz-rm]"))) { WZ.cats.splice(+b.getAttribute("data-wz-rm"), 1); return wzDraw(); }
+    if (!(b = t.closest("[data-wz]"))) return;
+    var a = b.getAttribute("data-wz");
+    if (a === "close") return wzClose();
+    if (a === "back") { WZ.step--; return wzDraw(); }
+    if (a === "next") { WZ.step++; return wzDraw(); }
+    if (a === "keep") { setMode(WZ.m); wzClose(); editing = null; save(); return render(); }
+    if (a === "even") { var c = WZ.cats[WZ.step - 2]; WZ.days.forEach(function (d) { c.per[d] = c.plan; }); return wzDraw(); }
+    if (a === "build") { wzBuild(); wzClose(); editing = null; save(); return render(); }
+  }
+  function wzChange(e) {
+    var t = e.target, c = WZ && WZ.cats[WZ.step - 2];
+    if (t.hasAttribute("data-wz-day")) { var d = +t.getAttribute("data-wz-day"); WZ.days = t.checked ? WK.filter(function (x) { return x === d || WZ.days.indexOf(x) > -1; }) : WZ.days.filter(function (x) { return x !== d; });
+      WZ.cats.forEach(function (k) { if (t.checked) { k.per[d] = k.extra ? 0 : k.plan; if (k.focus) k.focus[d] = FOCUS_DEF[k.k][d]; } }); return wzDraw(); }
+    if (t.hasAttribute("data-wz-f")) { var f = t.getAttribute("data-wz-f"); WZ[f] = t.type === "checkbox" ? t.checked : t.value; return; }
+    if (t.hasAttribute("data-wz-add") && t.value) { var nc = wzCatDef(t.value, WZ.m); nc.plan = 0; nc.per = {}; WZ.days.forEach(function (d) { nc.per[d] = 1; }); WZ.cats.push(nc); return wzDraw(); }
+    if (t.hasAttribute("data-wz-h") && c) { c.per[+t.getAttribute("data-wz-h")] = Math.max(0, Math.min(12, Math.round((parseFloat(t.value) || 0) * 2) / 2)); return wzDraw(); }
+    if (t.hasAttribute("data-wz-fo") && c) { c.focus[+t.getAttribute("data-wz-fo")] = t.value; return wzDraw(); }
+  }
+  /* lay one day out: from the start time, each category in order, its hours counted only outside prayers;
+     lunch (30 min) cuts in when it comes, and a 30 min drive goes before the job if asked */
+  function wzDay(dow) {
+    var P = prayers(dow).map(function (p) { return [p.from, p.to]; }), lunch = mins(WZ.lunch), out = [], cur = mins(WZ.start), lunchDone = false;
+    var inPray = function (m) { return P.some(function (p) { return m >= p[0] && m < p[1]; }); };
+    var mk = function (a, b, cat, en, ar, pomo) { var o = it(hhmm(a), hhmm(b), en, ar, { cat: cat }); if (pomo) o.pomo = 1; o.sec = "w"; return o; };
+    var labels = [];
+    WZ.cats.forEach(function (c) {
+      var left = Math.round((+c.per[dow] || 0) * 60); if (!left) return;
+      var f = c.focus ? FOCUS[c.focus[dow]] : null, cat = f ? f[0] : c.cat;
+      var en = f ? f[1] : c.ico + " " + c.en, ar = f ? f[2] : c.ico + " " + c.ar;
+      if (c.k === "job" && WZ.commute) { out.push(mk(cur, cur + 30, "life", "🚗 Get ready and drive to work", "🚗 اجهز وروح الشغل")); cur += 30; }
+      labels.push({ c: c, f: f, h: c.per[dow] });
+      var a = cur;
+      while (left > 0 && cur < 1440) {
+        if (!lunchDone && cur >= lunch) { if (cur > a) out.push(mk(a, cur, cat, en, ar, true)); out.push(mk(cur, cur + 30, "food", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)")); cur += 30; a = cur; lunchDone = true; continue; }
+        if (!inPray(cur)) left--;
+        cur++;
+      }
+      if (cur > a) out.push(mk(a, cur, cat, en, ar, true));
+    });
+    return { rows: out, labels: labels };
+  }
+  function wzBuild() {
+    if (WZ.m !== modeOf()) setMode(WZ.m);
+    var W6 = WK.filter(function (d) { return d !== offDay(); });
+    // the work-ish morning rows (learning, the drives) now come from the wizard
+    W.myday = W.myday.filter(function (x) { return !(x.sec === "w" && /^(learn|life)$/.test(catOf(x)) && x.on && x.on.some(function (d) { return W6.indexOf(d) > -1; })); });
+    if (!W.lbl) W.lbl = lblNow();
+    WK.forEach(function (dow) {
+      if (dow === offDay()) return;
+      var key = tpl(dow);
+      if (WZ.days.indexOf(dow) < 0) { W.days[key] = []; W.lbl[key] = { ico: "🌿", fen: "Free day", far: "يوم حر", len: "No work planned this day", lar: "مفيش شغل متخطط اليوم ده" }; return; }
+      var r = wzDay(dow), main = r.labels.filter(function (l) { return l.c.k !== "learn" && l.c.k !== "job"; });
+      var name = function (l, ar) { return l.f ? (ar ? l.f[4] : l.f[3]) : (ar ? l.c.ar : l.c.en); };
+      W.days[key] = r.rows;
+      W.lbl[key] = { ico: (main[0] && main[0].f ? main[0].f[1] : (main[0] || r.labels[0] || { c: { ico: "🗓️" } }).c.ico).split(" ")[0],
+        fen: (main.length ? main : r.labels).map(function (l) { return name(l, false); }).join(" · "), far: (main.length ? main : r.labels).map(function (l) { return name(l, true); }).join(" · "),
+        len: r.labels.map(function (l) { return name(l, false) + " " + wzH(l.h) + " h"; }).join(" · "), lar: r.labels.map(function (l) { return name(l, true) + " " + wzH(l.h) + " س"; }).join(" · ") };
+    });
+    W.wzPlan = W.wzPlan || {}; W.wzPlan[WZ.m] = WZ.cats.map(function (c) { return [c.cat === "product" ? "bizall" : c.cat, wzWeek(c)]; });
+    applyLbl();
+  }
   function modeSwitch() {
     var cur = modeOf();
     return '<div class="wk-end wk-mode"><span>🧭 ' + esc(T("My mode", "وضعي")) + '</span><div class="tp__tabs">' + MODES.map(function (m) {
       return '<button type="button" data-wmode="' + m.k + '" aria-pressed="' + (cur === m.k) + '" class="' + (cur === m.k ? "is-on" : "") + '">' + m.ico + " " + esc(T(m.en, m.ar)) + (cur === m.k ? " · " + esc(T("now", "دلوقتي")) : "") + "</button>";
-    }).join("") + '</div><small class="muted">' + esc(T("Each mode keeps its own week. Drag a day onto another day to swap them, or drag a block (⠿) onto a day to move it there.", "كل وضع ليه أسبوعه. اسحب يوم على يوم تاني تبدّلهم، أو اسحب بلوك (⠿) على يوم تنقله له.")) + "</small></div>";
+    }).join("") + '</div><small class="muted">' + esc(T("Tap a mode to build its week step by step from your plan (tap the one you're in to rebuild it). Drag a day onto another day to swap them, or drag a block (⠿) onto a day to move it there.", "دوس على وضع تبني أسبوعه خطوة خطوة من خطتك (دوس على اللي إنت فيه تبنيه تاني). اسحب يوم على يوم تاني تبدّلهم، أو اسحب بلوك (⠿) على يوم تنقله له.")) + "</small></div>";
   }
   function weekendSwitch() {
     var w = W.weekend === "fri" || W.weekend === "sun" ? W.weekend : "auto", pl = place(), eg = (pl.cc || "AE") === "EG";
@@ -1667,7 +1903,7 @@
     if ((b = t.closest("[data-dayjump]"))) { viewOff = Math.max(-120, Math.min(60, viewOff + +b.getAttribute("data-dayjump"))); editing = null; return render(); }
     if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again?", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟"))) return; if (todayKey() === "2026-12-05") W.x1205off = 1; delete W.dates[todayKey()]; save(); return render(); }
     if (t.closest("[data-to-week]")) { var wt = document.querySelector('#tabbar [data-tab="week"]'); if (wt) wt.click(); return; }
-    if ((b = t.closest("[data-wmode]"))) { setMode(b.getAttribute("data-wmode")); editing = null; save(); return render(); }
+    if ((b = t.closest("[data-wmode]"))) { wzOpen(b.getAttribute("data-wmode")); return; }
     if ((b = t.closest("[data-weekend]"))) { var v = b.getAttribute("data-weekend"); if (v === "auto") delete W.weekend; else W.weekend = v; editing = null; save(); return render(); }
     if (t.closest("[data-tp-open]")) { TP.open = !TP.open; tpSave(); return render(); }
     if ((b = t.closest("[data-tp-group]"))) { var gid = b.getAttribute("data-tp-group"); if (TP.shut[gid]) delete TP.shut[gid]; else TP.shut[gid] = 1; tpSave(); return render(); }
