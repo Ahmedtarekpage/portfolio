@@ -259,7 +259,24 @@ export async function gcal(req, res, sql) {
     // owner, 2026-12-02: "instead of Zoom, auto-create a Google Meet link" — a meeting with no link gets one
     // made by Google on its event, and that link is written back onto the meeting so the client sees it
     const meetOf = (ev) => (ev && (ev.hangoutLink || ((ev.conferenceData || {}).entryPoints || []).find((e) => e.entryPointType === "video")?.uri)) || "";
+    // owner, 2026-12-09: "selected Google Meet, no URL made". Google often answers the request as
+    // "pending" and fills the link in a moment later, so the event is read again a few times before giving up.
+    let meetFailed = 0, meetWhy = "";
+    const t0 = Date.now();
+    const settle = async (ev) => {
+      for (let i = 0; i < 4 && ev && !meetOf(ev) && Date.now() - t0 < 7000; i++) {   // one sync waits 7 s at most in all
+        const st = ev.conferenceData && ev.conferenceData.createRequest && ev.conferenceData.createRequest.status && ev.conferenceData.createRequest.status.statusCode;
+        if (st === "failure") { meetFailed++; meetWhy = "Google could not make a Meet link on this calendar"; return ev; }
+        await new Promise((r) => setTimeout(r, 1500));
+        const g = await gfetch(tk.access, path + "/" + encodeURIComponent(ev.id) + "?conferenceDataVersion=1");
+        if (!g.ok) break;
+        ev = g.body;
+      }
+      if (ev && !meetOf(ev)) { meetFailed++; meetWhy = meetWhy || "Google has not made the Meet link yet: sync again in a minute"; }
+      return ev;
+    };
     const keepMeet = async (m, ev) => {
+      ev = await settle(ev);
       const link = meetOf(ev);
       if (!link || !/^https:\/\/meet\.google\.com\//.test(link)) return;
       const up = await sql`UPDATE meetings SET link = ${link} WHERE id = ${m.id} AND (link IS NULL OR link = '') RETURNING id`;
@@ -281,6 +298,10 @@ export async function gcal(req, res, sql) {
       let hash = crypto.createHash("sha1").update(JSON.stringify(body)).digest("hex");
       const old = byId[m.id];
       if (old && old.hash === hash && !wantMeet) continue;
+      if (old && wantMeet) {
+        const g = await gfetch(tk.access, path + "/" + encodeURIComponent(old.event_id) + "?conferenceDataVersion=1");
+        if (g.ok && meetOf(g.body) && g.body.status !== "cancelled") { await keepMeet(m, g.body); if (m.link) continue; }
+      }
       if (old) {
         const p = await gfetch(tk.access, path + "/" + encodeURIComponent(old.event_id) + "?conferenceDataVersion=1", { method: "PATCH", body: JSON.stringify({ ...body, ...conf }) });
         if (p.ok) {
@@ -308,7 +329,7 @@ export async function gcal(req, res, sql) {
       }
       await sql`DELETE FROM gcal_meet WHERE meeting_id = ${h.meeting_id}`;
     }
-    return json(res, 200, { ok: true, total: rows.length, made, changed, removed, failed, meet });
+    return json(res, 200, { ok: true, total: rows.length, made, changed, removed, failed, meet, meetFailed, meetWhy });
   }
 
   if (act === "events") {

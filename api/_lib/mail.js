@@ -195,6 +195,15 @@ async function pool(items, limit, fn) {
 }
 
 async function sendResend(key, messages) {
+  // the batch endpoint takes no attachments: messages carrying files go one by one (attachments: [{ filename, content: base64 }])
+  const withFiles = messages.filter((m) => m.attachments && m.attachments.length);
+  if (withFiles.length) {
+    const rs = await pool(withFiles, 4, ({ attachments, ...m }) => post("https://api.resend.com/emails", { Authorization: `Bearer ${key}` }, { ...m, attachments }));
+    const rest = messages.filter((m) => !(m.attachments && m.attachments.length));
+    const r2 = rest.length ? await sendResend(key, rest) : { sent: 0, failed: 0 };
+    const ok = rs.filter((x) => x.ok).length, bad = rs.find((x) => !x.ok);
+    return { sent: ok + r2.sent, failed: rs.length - ok + r2.failed, error: (bad && bad.error) || r2.error };
+  }
   const r = await post("https://api.resend.com/emails/batch", { Authorization: `Bearer ${key}` }, messages);
   return r.ok
     ? { sent: messages.length, failed: 0 }
@@ -212,6 +221,7 @@ async function sendBrevo(key, messages) {
       htmlContent: m.html,
       textContent: m.text,
       headers: m.headers,
+      ...(m.attachments && m.attachments.length ? { attachment: m.attachments.map((a) => ({ name: a.filename, content: a.content })) } : {}),
     });
   });
   const sent = results.filter((x) => x.ok).length;

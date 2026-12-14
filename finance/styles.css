@@ -965,15 +965,17 @@ body:has(#today:not([hidden])) .stage-top .dlyp { display: none; } /* مكرّر
   .td-mini { flex-direction: column; align-items: flex-start; gap: 0; }
 }
 
-/* 📱 UX على الموبايل (سنيك 2026-11-21): كروت بتتقفل، وأزرار أكبر للصباع (40px على الأقل) */
-.fold-chev { display: none; }
+/* كروت بتتقفل وتتفتح على أي شاشة (2026-12-03)، وأزرار أكبر للصباع على الموبايل (40px على الأقل) */
+.card > h2[data-fold] { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; min-height: 40px; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fold-chev { display: inline-block; margin-inline-start: auto; font-style: normal; font-size: 1.1rem; opacity: .7; transition: transform .25s; }
+.card.fold .fold-chev { transform: rotate(90deg); }
+.card.fold > h2 { margin-bottom: 0; }
+.card.fold > :not(h2) { display: none !important; }
+.card.fold { padding-block: 12px; }
+.fold-all { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.eday { display: block; color: #34d399; margin-top: 2px; }
+.ess .epct { color: #fbbf24; } .ess .eleft { color: #34d399; }
 @media (max-width: 560px) {
-  .card > h2[data-fold] { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; min-height: 40px; margin-bottom: 12px; }
-  .fold-chev { display: inline-block; margin-inline-start: auto; font-style: normal; font-size: 1.1rem; opacity: .7; transition: transform .25s; }
-  .card.fold .fold-chev { transform: rotate(90deg); }
-  .card.fold > h2 { margin-bottom: 0; }
-  .card.fold > :not(h2) { display: none !important; }
-  .card.fold { padding-block: 12px; }
   .pill, .chipc, button.pillx, .switch button, .seg button, .chips button, .exp-nav button, summary, .add, .btn, .chk { min-height: 40px; }
   .pill, button.pillx, .chipc { display: inline-flex; align-items: center; justify-content: center; }
   button.x[data-del], .eye, .nav .lang { min-width: 40px; min-height: 40px; }
@@ -1649,3 +1651,35 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .cal-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .82rem; padding-top: 4px; border-top: 1px dashed rgba(255,255,255,.12); }
 .cal-clr { font: inherit; font-size: .76rem; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.2); background: transparent; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .cal-d { transition: none; } }
+.lg-time { white-space: nowrap; }
+.lg-time small { display: inline !important; color: var(--mute); }
+/* ⚡ (2026-12-04) الكروت الكبيرة من غير blur ورا منها: الـ blur كان بيتحسب تاني مع كل سكرول لكل كارت. لون أتقل شوية بدل منه */
+#cards > .card.glass, #logs .card.glass, #stats .card.glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(30, 36, 58, .82); }
+#cards > .card { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+.lg-when { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding: 4px 10px; border-radius: 10px; background: rgba(245, 197, 66, .12); border: 1px solid rgba(245, 197, 66, .28); color: #f5d98a; font-size: .8rem; font-weight: 700; width: fit-content; }
+.lg-when .tz { background: rgba(255,255,255,.08); border-radius: 8px; padding: 1px 7px; color: #e8ecf6; }
+.lg-when .nt { color: var(--mute); font-weight: 600; }
+.tl .ti img.dav { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+.tl .ti .dav--e { width: 34px; height: 34px; display: grid; place-items: center; }
+.live-at { grid-column: 1 / -1; margin: 0 4px 4px; font-size: .8rem; color: var(--mute); }
+.live-at b { color: #34d399; }
+
+/* 💼 المحفظة بعد كل قبض */
+.wpath{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
+.wpath>li{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px}
+.wpath>li.now{border-color:rgba(120,170,255,.45)}
+.wpath>li.cross{border-color:rgba(62,207,142,.7);background:rgba(62,207,142,.08)}
+.wpath .wh{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}
+.wpath .wv{font-size:1.1em}.wpath .wv.neg,.wpath .neg b{color:#ff7b6b}.wpath .wv.pos{color:#3ecf8e}
+.wpath .wp{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.85em;opacity:.85;margin-top:4px}
+.wpath .wp.sub{opacity:.7}
+
+.wpath .flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
+.wpath .fa{opacity:.5;font-size:.9em}
+.wpath .fc{display:inline-flex;flex-direction:column;align-items:center;gap:1px;padding:6px 9px;border-radius:10px;font-size:.8em;line-height:1.25;direction:rtl;min-width:64px;text-align:center;border:1px solid}
+.wpath .fc i{font-style:normal;font-size:1.25em}.wpath .fc i img{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle}
+.wpath .fc small{opacity:.85}.wpath .fc em{font-style:normal;font-size:.9em;opacity:.95}
+.wpath .fc.neg{background:rgba(255,107,91,.12);border-color:rgba(255,107,91,.45)}.wpath .fc.neg>b{color:#ff8b7d}
+.wpath .fc.pos{background:rgba(62,207,142,.10);border-color:rgba(62,207,142,.4)}.wpath .fc.pos>b{color:#5fe0a6}
+.wpath .fc em.neg b{color:#ff8b7d}.wpath .fc em.pos b{color:#5fe0a6}
+.wpath .fc.end{border-width:2px;font-size:.88em}

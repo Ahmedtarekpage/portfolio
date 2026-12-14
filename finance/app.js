@@ -1,7 +1,7 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
 import { sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
-  expectedIncome, sideAverage, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
+  expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
 import { JOKES, GREET, RISK, VIDEO } from './content.js';
 import { sfx, VOLS, haptic } from './sfx.js';
@@ -9,7 +9,7 @@ import { renderAnalytics } from './analytics.js';
 import { evaluate, plan, factsFor, run as runGoals } from './goals.js';
 import { essWizard } from './ess-wizard.js';
 import { xferWizard } from './xfer-wizard.js';
-import { renderLog, logCSV, LOG_F } from './logpage.js';
+import { renderLog, logCSV, LOG_F, txOrder, txTime, hereTz } from './logpage.js';
 
 // 🎛 the owner's switches (S.use, behind the PIN). With the AI off nothing in this file reaches Claude:
 // every AI call goes through this fetch, which answers "off" itself instead of sending the request.
@@ -147,8 +147,14 @@ function setSaveInfo(ok) {
   // قصيرة في الهيدر، والجملة كاملة لما تقف عليها
   const el = $('#saveInfo'); el.title = t; el.textContent = t.replace(/ على الموقع| to the site| في data\.json| to data\.json/, '').replace(/ \(شغّل server\.py\)| \(run server\.py\)/, '')
 }
+/** what is really left on every debt (the ledger replayed), for the estate statement the server builds */
+function estateSnap() { const R = replay(S, rate); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); }
+// owner, 2026-12-03: the statement must always carry today's "left" — if the saved snapshot is missing or old, save it now
+setTimeout(() => { try { if (FILE.ok && JSON.stringify(estateSnap()) !== JSON.stringify(S.estateDebts || null)) save(); } catch {} }, 4000);
 function pushFile() {
   if (!FILE.ok) return setSaveInfo(false);
+  // 🕊 the estate statement (api/_lib/estate.js) can't replay the ledger, so each save carries what is left on every debt
+  try { S.estateDebts = estateSnap(); } catch {}
   fetch(API.data, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': FILE.rev }, body: JSON.stringify(S) })
     .then(async r => {
       if (r.status === 401 && HOSTED) return expired();
@@ -160,7 +166,7 @@ function pushFile() {
 /** خُد أحدث نسخة من الملف بدل اللي في النافذة دي */
 function adopt(j, rev, lost) {
   if (!j || !Array.isArray(j.tx)) return;
-  S = { ...seed(), ...j }; FILE.rev = rev || '';
+  S = { ...seed(), ...j }; FILE.rev = rev || ''; seenTx();
   keep();
   render(); setSaveInfo(true);
   toast(lost ? L('⚠️ البيانات اتغيّرت من نافذة تانية، فحمّلت الأحدث. كرّر آخر تعديل عملته هنا.', '⚠️ The data changed in another window, so I loaded the latest. Redo the last change you made here.') : L('🔄 حمّلت أحدث بيانات من الملف', '🔄 Loaded the latest data from the file'));
@@ -177,8 +183,16 @@ async function syncFile() {
 }
 // أسعار العملات بتتحفظ في المتصفح بس، عشان تحديثها كل دقيقة ما يكتبش فوق الملف
 const saveLocal = () => { keep(); };
+// 🕒 كل معاملة جديدة بتاخد ساعتها والمنطقة الزمنية اللي اتسجلت فيها (2026-12-03). القديمة من غير ساعة.
+let TXSEEN = null;
+const seenTx = () => { TXSEEN = new Set(S.tx.map(t => t.id)); };
+const stampTx = () => {
+  if (!TXSEEN) return seenTx();
+  const at = new Date().toISOString(), tz = hereTz();
+  for (const t of S.tx) if (!TXSEEN.has(t.id)) { TXSEEN.add(t.id); if (!t.at && t.date === today()) { t.at = at; t.tz = tz; } }
+};
 const save = () => {
-  keep();
+  stampTx(); keep();
   clearTimeout(FILE.t); FILE.t = setTimeout(pushFile, 250);
 };
 const rate = c => S.rates[c] ?? 1;
@@ -187,7 +201,7 @@ const UI = { open: new Set(['v-growth']), goldLive: false, prevTotal: 0 };
 /* ───────────── الحسابات المشتقة ───────────── */
 // دخل شهر I قصاد أساسيات E بالقواعد الحقيقية (splitIncome): وقت الدين الفلوس الحرّة 2.5% والأمان لحد شهر والباقي للدين
 function routed(a, R, I = a.essentials + a.growth + a.stability + a.reward, E = a.essentials + a.deficit) {
-  const sp = splitIncome({ net: I, need: E, E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare });
+  const sp = splitIncome({ net: I, need: E, E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt });
   const debt = Math.min(sp.growth, R.debt);
   return { ...a, essentials: sp.essentials, growth: sp.growth, stability: sp.stability, reward: sp.reward, debt, invest: sp.growth - debt, capped: sp.capped, debtOn: R.debt > 0.5 };
 }
@@ -723,15 +737,25 @@ const eta = n => {
     'in ' + [y && EN_N(y, 'year'), m && EN_N(m, 'month')].filter(Boolean).join(' and '));
 };
 // 📱 على الموبايل الكروت مقفولة (العنوان بس)، ودوسة على العنوان تفتحها، والتطبيق بيفتكر اللي فتحته (سنيك 2026-11-21). الكمبيوتر مش بيتأثر (CSS جوّه max-width: 560px)
-const OPEN = (() => { try { return new Set(JSON.parse(localStorage.getItem('floosy.open') || '["c-cta"]')); } catch { return new Set(['c-cta']); } })();
+// 2026-12-03: كل كارت بيتقفل ويتفتح على أي شاشة، و"افتح الكل / اقفل الكل"، والحالة بتتحفظ (floosy.closed = المقفول)
+const CLOSED = (() => { try { return new Set(JSON.parse(localStorage.getItem('floosy.closed') || '[]')); } catch { return new Set(); } })();
+const OPEN = { has: id => !CLOSED.has(id), add: id => CLOSED.delete(id), delete: id => CLOSED.add(id) };
+const saveFold = () => { try { localStorage.setItem('floosy.closed', JSON.stringify([...CLOSED])); } catch {} };
 const card = (id, title, body, cls = '') => `<article class="card glass ${cls} ${OPEN.has(id) ? '' : 'fold'}" id="${id}"><h2 data-fold="${id}">${title}<i class="fold-chev" aria-hidden="true">⌄</i></h2>${body}</article>`;
+const foldBar = () => `<div class="fold-all"><button type="button" class="pill" data-foldall="1">📂 ${L('افتح الكل', 'Open all')}</button><button type="button" class="pill" data-foldall="0">📁 ${L('اقفل الكل', 'Close all')}</button></div>`;
 document.addEventListener('click', e => {
-  const h = e.target.closest('[data-fold]'); if (!h || !matchMedia('(max-width: 560px)').matches || e.target.closest('button,a,input,select,[contenteditable="true"]')) return;
+  const b = e.target.closest('[data-foldall]'); if (!b) return;
+  const open = b.dataset.foldall === '1';
+  document.querySelectorAll('.card > h2[data-fold]').forEach(h => { const id = h.dataset.fold, el = document.getElementById(id); if (!el) return; el.classList.toggle('fold', !open); open ? CLOSED.delete(id) : CLOSED.add(id); });
+  saveFold(); sfx.tap?.(); haptic();
+});
+document.addEventListener('click', e => {
+  const h = e.target.closest('[data-fold]'); if (!h || e.target.closest('button,a,input,select,[contenteditable="true"]')) return;
   const id = h.dataset.fold, el = document.getElementById(id); if (!el) return;
   // فتح/قفل ناعم: الارتفاع بيتحرك من القديم للجديد في ربع ثانية (ومن غير حركة لو "تقليل الحركة" شغال)
   const h0 = el.offsetHeight, open = el.classList.contains('fold');
   if (open) { el.classList.remove('fold'); OPEN.add(id); } else OPEN.delete(id);
-  try { localStorage.setItem('floosy.open', JSON.stringify([...OPEN])); } catch {}
+  saveFold();
   sfx.tap?.(); haptic();
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (open) {
@@ -863,6 +887,8 @@ function cardEssentials(c) {
   const ymE = periodOf(today(), paydayOf(S)), sitE = sitOn(S, today());
   const essCurs = [...new Set(S.essentials.map(e => cOf(e)))], essF = essCurs.includes(UI.essF) ? UI.essF : '';
   const MODE_T = e => e.where ? (e.whereMode === 'both' ? `👫 ${L('حسب إنت ومراتك فين', 'by you + wife')}` : `📍 ${L('حسب إنت فين', 'by where you are')}`) : `📌 ${L('ثابت', 'fixed')}`;
+  let DPx = null; try { DPx = dailyPlan(c); } catch {}
+  const dRow = id => DPx?.rows?.find(r => r.id === id);
   const rows = S.essentials.filter(e => !essF || cOf(e) === essF).map(e => {
     const cu = cOf(e), k = 1 / rate(cu); // الصرف والميزانية بعملة البند نفسه
     const sp = (V.items[e.id] || 0) * k, bud = V.share(e) * k, month = itemFor(S, e, ymE), nowAmt = amtAt(e, sitE);
@@ -872,7 +898,8 @@ function cardEssentials(c) {
         <span class="grow"><b class="en">${esc(e.name)}</b>
           <span class="etags"><span class="etag">${CUR[cu].f} ${PLACE_N[cu] || CUR[cu].n}</span><span class="etag">${MODE_T(e)}</span>${e.paidUntil ? (e.paidUntil >= today() ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${new Date(e.paidUntil + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'short' })}</span>` : '') : e.paidTo && e.paidTo >= ymE ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${monthName(new Date(+e.paidTo.slice(0, 4), +e.paidTo.slice(5, 7) - 1, 1))}</span>` : ''}</span>
           ${bar(sp / (bud || 1), sp > bud + 0.5 ? '#f87171' : B.essentials.c)}
-          <small>${L(`اتصرف ${fmt(sp)} من ${fmt(bud, V.mode === 'day' ? 2 : 0)}`, `Spent ${fmt(sp)} of ${fmt(bud, V.mode === 'day' ? 2 : 0)}`)}${sp > bud + 0.5 ? ` · <b style="color:#f87171">${L(`زيادة ${fmt(sp - bud)}`, `${fmt(sp - bud)} over`)}</b>` : ''}</small></span>
+          <small>${L(`اتصرف ${fmt(sp)} من ${fmt(bud, V.mode === 'day' ? 2 : 0)}`, `Spent ${fmt(sp)} of ${fmt(bud, V.mode === 'day' ? 2 : 0)}`)}${bud > 0.005 ? ` · <b class="epct" dir="ltr">${fmt(sp / bud * 100)}%</b>` : ''}${sp > bud + 0.5 ? ` · <b style="color:#f87171">${L(`زيادة ${fmt(sp - bud)}`, `${fmt(sp - bud)} over`)}</b>` : bud > 0.005 ? ` · <b class="eleft">${L('فاضل', 'Left')} <span dir="ltr">${fmt(bud - sp, V.mode === 'day' ? 2 : 0)}</span></b>` : ''}</small>
+          ${(() => { const d = e.daily && dRow(e.id); return d && d.remain > 0.005 ? `<small class="eday">📆 ${L(`تقدر تصرف <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> في اليوم · لـ ${plural(DPx.daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')} فاضلين`, `You can spend <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> a day · for ${EN_N(DPx.daysLeft, 'day')} left`)}</small>` : ''; })()}</span>
         <span class="eamt"><b dir="ltr">${fmt(month)}</b><small><span dir="ltr">${CUR[cu].s}</span> · ${L('الشهر ده', 'this month')}</small>${e.where && !(e.paidTo && e.paidTo >= ymE) && Math.abs(nowAmt - month) > 0.5 ? `<small>${L('دلوقتي', 'now')} ${fmt(nowAmt)}/${L('شهر', 'mo')}</small>` : ''}</span>
         <span class="echev" aria-hidden="true">${L('‹', '›')}</span>
       </button><button type="button" class="pill dly ${e.daily ? 'on' : ''}" data-daily="${e.id}" title="${L('ينفع يتقسم على الأيام (لو ما صرفتش يوم، الباقي يزيد على الأيام الجاية)', 'Can be spread over the days (skip a day and the rest grows for the coming days)')}">📆 ${L('يومي', 'Daily')}</button>${del(`essentials:${e.id}`)}</li>`;
@@ -911,6 +938,8 @@ function cardDebts(R) {
         ${person && d.name ? `<button class="pill" data-dhide="${d.id}" title="${L('اخفي / اظهر الاسم', 'Hide / show the name')}">${d.hide !== false ? '🙈' : '👁'}</button>` : ''}
         <button class="pill" data-dcur="${d.id}" title="${L('عملة الدين: دوس تغيّرها', "The debt's currency: tap to change it")}">${CUR[cu].f} ${CUR[cu].s}</button>
         ${cu !== 'AED' ? `<small class="dfx" dir="ltr">1 ${CUR[cu].s} = ${fmt(rate(cu), 3)} Đ</small>` : ''}
+        <button class="pill" data-dcontact="${d.id}" title="${L('رقم وإيميل اللي ليه الدين — بيروحوا في كشف الأمانة', "Who it is owed to: phone and email, for the estate statement")}">📇${d.phone ? '✓' : d.kind === 'person' ? '❗' : d.email ? '✓' : ''}</button>
+        ${UI.dcontact === d.id ? `<span class="dplan"><label>📞 ${dPhone(d)}</label><label>✉️ <input type="email" dir="ltr" data-demail="${d.id}" value="${esc(d.email || '')}" placeholder="support@…"></label></span>` : ''}
         ${person ? `<button class="pill" data-dmore="${d.id}" title="${L('نفس الشخص بعملة تانية', 'The same person in another currency')}">＋ ${L('عملة تانية', 'Another currency')}</button>` : ''}
         <small>${done ? L('✅ خلص', '✅ Paid off') : `${fresh ? L('المبلغ', 'Amount') : L('الباقي', 'Left')} ${ed(`debts:${d.id}:left`, r.left, { n: true })} ${CUR[cu].n}`}${r.paid + (+d.plan?.pre || 0) > 0.5 ? ` · ${L('اتسدّد', 'paid')} ${fmt(r.paid + (+d.plan?.pre || 0))}` : ''}${d.kind === 'tabby' ? ` · ${L('من غير ربا', 'no riba')}${d.total ? ` · ${L('الإجمالي', 'total')} ${fmt(d.total)}` : ''}` : ''}</small>
         ${done || fresh ? '' : `<div class="dextra">
@@ -1025,24 +1054,27 @@ function stabilityPace(c) {
 }
 // أهداف الأمان أوتوماتيك (طلب صاحب الحساب، 2026-11-20): شهر أساسيات البلدين، و5 شهور × أغلى وضع. بتتحدث مع أي تغيير في البنود
 const SIT_N = () => ({ 'AED+AED': L('إنت ومراتك في الإمارات', 'you and your wife in the UAE'), 'AED+EGP': L('إنت في الإمارات ومراتك في مصر', 'you in the UAE, your wife in Egypt'), 'EGP+EGP': L('إنت ومراتك في مصر', 'you and your wife in Egypt') });
+// 🛟 (owner, 2026-12-04) أول هدف للأمان: 100 ألف جنيه، وبعده هدف الـ5 شهور. الـ100 ألف جزء منه (محطة على السكة)
+const SAFE_EGP = () => +S.safeEgp > 0 ? +S.safeEgp : 100000;
 const spareList = R => [
+  ...(rate('EGP') > 0 && SAFE_EGP() * rate('EGP') < R.lastSpare - 0.5 ? [{ id: 'egp', name: L(`🇪🇬 أول ${fmt(SAFE_EGP())} جنيه`, `🇪🇬 First ${fmt(SAFE_EGP())} EGP`), amt: SAFE_EGP() * rate('EGP'), how: L(`${fmt(SAFE_EGP())} جنيه بسعر النهارده (1 جنيه = ${fmt(rate('EGP'), 4)} Đ) — محطة على سكة هدف الـ${SAFE_MONTHS} شهور`, `${fmt(SAFE_EGP())} EGP at today's rate (1 EGP = ${fmt(rate('EGP'), 4)} Đ) — a milestone on the way to the ${SAFE_MONTHS}-month goal`) }] : []),
   { id: 'm5', name: L(`${SAFE_MONTHS} شهور في أسوأ حالة`, `${SAFE_MONTHS} months, worst case`), amt: R.lastSpare, how: L(`${SAFE_MONTHS} × ${fmt(R.worst.amount)} (أغلى وضع: ${SIT_N()[R.worst.sit]}، بكل البنود كاملة)`, `${SAFE_MONTHS} × ${fmt(R.worst.amount)} (most expensive: ${SIT_N()[R.worst.sit]}, every item in full)`) },
 ];
 /** تاريخ متوقع لكل محطة أمان: بنمشّي الشهور الجاية بنفس القواعد (المرتب المتوقع + متوسط الدخل الجانبي، والدين بيتسد الأول) */
 function spareDates(c) {
   const { R } = c, pd = paydayOf(S), pi = payInfo(c), n0 = new Date(), out = new Map();
   const cycles = Math.max(1, Object.keys(R.months).length);
-  const sideAvg = sideAverage(S, R, c.ym, rate); // صفر لحد 4 دورات بيانات
+  const sideAvg = sideAverage(S, R, c.ym, rate), SH = sideHalf(S, R, c.ym, rate);
   let debt = R.debt, stab = R.stabilityAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next);
   const goals = [...new Set(spareList(R).map(t => t.amt))].filter(a => stab < a - 0.5).sort((a, b) => a - b);
   for (let i = 0; i < 480 && goals.length; i++) {
-    const I = salaryFor(P).amount * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)); // المرتب بس (الدخل الجانبي مش مضمون)
-    const a = splitIncome({ net: I, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare });
+    const I = (salaryFor(P).amount + SH.half) * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)); // المرتب + نص متوسط الجانبي
+    const a = splitIncome({ net: I, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare, debt });
     debt -= Math.min(a.growth, debt); stab += a.stability;
     while (goals.length && stab >= goals[0] - 0.5) out.set(goals.shift(), new Date(P));
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
   }
-  return { at: amt => out.get(amt) || null, sideAvg, salary: pi.none ? 0 : +S.salary || 0 };
+  return { at: amt => out.get(amt) || null, sideAvg, SH, salary: pi.none ? 0 : +S.salary || 0 };
 }
 function cardSpare(c) {
   const { R } = c, have = R.stabilityAED, pace = stabilityPace(c), parts = inside('stability', R), sd = spareDates(c);
@@ -1062,11 +1094,11 @@ function cardSpare(c) {
     <ul class="how">${parts.map(x => `<li><span><i class="dot" style="background:${x.c}"></i>${x.n} <small>${x.native}</small></span><b dir="ltr">${fmt(x.aed)} ${L('د', 'AED')} · ${fmt(have ? x.aed / have * 100 : 0, 1)}%</b></li>`).join('')}</ul>` : '';
   return card('c-spare', L('🛟 أهداف الأمان <small>(أوتوماتيك)</small>', '🛟 Safety targets <small>(automatic)</small>'), `
     <div class="kv"><span>${L('معاك في الأمان', 'You have in Safety')}</span><b dir="ltr">${fmt(have)}</b> <small>${L('درهم', 'AED')}</small> <button class="pill" data-why="stability">${L('ⓘ جاي منين', 'ⓘ Where from')}</button></div>
-    <p class="note">${L(`📅 التواريخ محسوبة على الشهور الجاية بنفس القواعد: ${sd.salary ? `المرتب بس <b dir="ltr">${fmt(sd.salary)}</b>` : 'من غير مرتب'} (الدخل الجانبي مش مضمون فمش محسوب، وأي دخل جانبي يقرّب التاريخ)، والدين بيتسد الأول. ${pace.hist ? `في سجلّك الأمان زاد حوالي <b dir="ltr">${fmt(pace.v)}</b> في الشهر.` : ''} بتتحدث مع كل معاملة.`, `📅 Dates are worked out over the coming months using the same rules: ${sd.salary ? `salary only <b dir="ltr">${fmt(sd.salary)}</b>` : 'no salary'} (side income isn't guaranteed so it's not counted; any side income brings the date closer), and the debt gets paid off first. ${pace.hist ? `In your history, Safety grew by about <b dir="ltr">${fmt(pace.v)}</b> a month.` : ''} Updates with every transaction.`)}</p>
+    <p class="note">${L(`📅 التواريخ محسوبة على الشهور الجاية بنفس القواعد: ${sd.salary ? `المرتب <b dir="ltr">${fmt(sd.salary)}</b>` : 'من غير مرتب'}${sd.SH.half > 0.5 ? ` + نص متوسط الدخل الجانبي <b dir="ltr">${fmt(sd.SH.half)}</b> (من ${fmt(sd.SH.avg)} في آخر ${plural(sd.SH.n, 'دورة', 'دورتين', 'دورات', 'دورة')})` : ' (لسه مفيش دخل جانبي في الدورات اللي فاتت)'}، والدين بيتسد الأول. ${pace.hist ? `في سجلّك الأمان زاد حوالي <b dir="ltr">${fmt(pace.v)}</b> في الشهر.` : ''} بتتحدث مع كل معاملة.`, `📅 Dates are worked out over the coming months using the same rules: ${sd.salary ? `salary <b dir="ltr">${fmt(sd.salary)}</b>` : 'no salary'}${sd.SH.half > 0.5 ? ` + half your average side income <b dir="ltr">${fmt(sd.SH.half)}</b> (of ${fmt(sd.SH.avg)} over the last ${EN_N(sd.SH.n, 'cycle')})` : ' (no side income in past cycles yet)'}, and the debt gets paid off first. ${pace.hist ? `In your history, Safety grew by about <b dir="ltr">${fmt(pace.v)}</b> a month.` : ''} Updates with every transaction.`)}</p>
     ${mix}
     <h3>${L('الأهداف', 'Targets')}</h3>
     <ul class="list">${rows}</ul>
-    <p class="note">${L(`💳 وعليك دين: الأمان ما بياخدش حاجة، ونصيبه كله بيروح للدين (الأساسيات ماسكة الدورة دي + 10 أيام).<br>✅ من غير دين: بياخد نصيبه لحد الـ${SAFE_MONTHS} شهور، وبعدها نصيبه بيروح للاستثمار 📈.<br>🔄 الأهداف بتتحسب لوحدها، وبتتغير أول ما تغيّر أي بند في الأساسيات.`, `💳 While in debt: Safety takes nothing, and its whole share goes to the debt (Essentials already hold this cycle + 10 days).<br>✅ Without debt: it takes its share up to ${SAFE_MONTHS} months, then its share goes to investing 📈.<br>🔄 The targets are calculated automatically and change as soon as you change any essentials item.`)}</p>`);
+    <p class="note">${L(`💳 وعليك دين: الأمان ما بياخدش حاجة، ونصيبه كله بيروح للدين (الأساسيات ماسكة الدورة دي + 10 أيام).<br>✅ من غير دين: <b>الأمان الأول</b>، من اللي فاضل بعد الأساسيات: فلوس حرّة 5% · استثمار 10% · والباقي (85%) للأمان لحد الـ${SAFE_MONTHS} شهور. بعدها نسب الفيديو (50% استثمار · 30% أمان · 20% فلوس حرّة)، ونصيب الأمان بيروح للاستثمار 📈.<br>🔄 الأهداف بتتحسب لوحدها، وبتتغير أول ما تغيّر أي بند في الأساسيات.`, `💳 While in debt: Safety takes nothing, and its whole share goes to the debt (Essentials already hold this cycle + 10 days).<br>✅ Without debt: <b>Safety first</b>. Of what's left after Essentials: free money 5% · investing 10% · the rest (85%) to Safety until it reaches ${SAFE_MONTHS} months. After that the video's split (50% investing · 30% Safety · 20% free money) applies, and Safety's share goes to investing 📈.<br>🔄 The targets are calculated automatically and change as soon as you change any essentials item.`)}</p>`);
 }
 
 /** القبضات الجاية ونصيب الفلوس الحرّة من كل واحد (المرتب المتوقع + متوسط الدخل الجانبي، بنفس القواعد) */
@@ -1077,7 +1109,7 @@ function rewardPath(c, n = 120) {
   let P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next), debt = R.debt, stab = R.stabilityAED;
   for (let i = 0; i < n; i++) {
     const gross = pi.none ? 0 : salaryFor(P).amount, sad = debt > SAD_DEBT ? 0 : gross * c.sadFull, net = gross - sad;
-    const sp = splitIncome({ net, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare });
+    const sp = splitIncome({ net, need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare, debt });
     const debtPay = Math.min(sp.growth, debt); debt -= debtPay; stab += sp.stability;
     out.push({ t: new Date(P), gross, sad, ess: sp.essentials, add: sp.reward, debtPay, debtAfter: debt, debtOn: debt + debtPay > 0.5 });
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
@@ -1127,7 +1159,7 @@ function cardFun(c) {
       <li><span>${qPays.length ? L(`لسه جاي ${plural(qPays.length, 'قبض واحد', 'قبضين', 'قبضات', 'قبض')} قبل آخر الربع (${qPays.map(x => `${dayName(x.t)}: ${fmt(x.add)}`).join(' · ')})`, `${EN_N(qPays.length, 'payday')} still to come before the quarter ends (${qPays.map(x => `${dayName(x.t)}: ${fmt(x.add)}`).join(' · ')})`) : L('مفيش قبض تاني قبل آخر الربع', 'No more paydays before the quarter ends')}</span><b dir="ltr">+ ${fmt(qAdd)}</b></li>
       <li class="sum"><span>${L('يبقى أقصى حاجة تصرفها', 'So the most you can spend is')}</span><b dir="ltr">${fmt(proj)}</b></li></ul>
     <details class="fun-why"><summary>🧮 ${L('القبضات الجاية بتزوّد الحصّالة كام؟', 'How much will the coming paydays add to the jar?')}</summary>
-      <p class="note">${L(`محسوبة على <b>المرتب بس</b> (الدخل الجانبي مش مضمون فمش داخل). طول ما عليك دين، الفلوس الحرّة <b>2.5%</b> من المرتب والباقي بعد الأساسيات للدين. أول ما الدين يخلص، النسبة بترجع لنسب الفيديو.`, `Based on <b>salary only</b> (side income isn't guaranteed, so it's left out). While you have debt, free money is <b>2.5%</b> of the salary and the rest after Essentials goes to the debt. Once the debt is gone, it goes back to the video's ratios.`)}</p>
+      <p class="note">${L(`محسوبة على <b>المرتب بس</b> (الدخل الجانبي مش مضمون فمش داخل). طول ما عليك دين، الفلوس الحرّة <b>2.5%</b> من المرتب والباقي بعد الأساسيات للدين. أول ما الدين يخلص: من اللي فاضل فلوس حرّة 5% واستثمار 10% والباقي للأمان لحد الـ5 شهور، وبعدها نسب الفيديو.`, `Based on <b>salary only</b> (side income isn't guaranteed, so it's left out). While you have debt, free money is <b>2.5%</b> of the salary and the rest after Essentials goes to the debt. Once the debt is gone: of what's left, free money 5%, investing 10% and the rest to Safety until it reaches 5 months, then the video's ratios.`)}</p>
       <table class="sw-t"><tr class="hd"><td>${L('القبض', 'Payday')}</td><td>${L('المرتب', 'Salary')}</td><td>🎉</td><td>💳 ${L('الدين بعده', 'Debt after')}</td></tr>
       ${path.slice(0, 8).map(x => `<tr><td>${dayName(x.t)}</td><td dir="ltr">${fmt(x.gross)}</td><td dir="ltr">+${fmt(x.add)}${x.debtOn ? ' <small class="mu">(2.5%)</small>' : ''}</td><td dir="ltr">${fmt(x.debtAfter)}</td></tr>`).join('')}</table>
       ${(() => { const dz = path.find(x => x.debtOn && x.debtAfter <= 0.5); return dz ? `<p class="note">💳 ${L(`الدين متوقع يخلص <b>${full(dz.t)}</b>، وبعدها الحصّالة بتاخد أكتر بكتير.`, `The debt is expected to be gone by <b>${full(dz.t)}</b>, and after that the jar gets a lot more.`)}</p>` : ''; })()}
@@ -1245,29 +1277,29 @@ function cardRules() {
 
 function cardTx(c) {
   const { R } = c;
-  const rows = S.tx.slice().reverse().slice(0, 30).map(tx => {
+  const rows = S.tx.slice().sort(txOrder(S.tx)).slice(0, 30).map(tx => {
     const r = R.rows[tx.id] || {}, inc = tx.type === 'income';
     if (tx.type === 'transfer') return `<li class="row tx"><span class="badge">🔁</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('تحويل', 'Transfer'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} · ${CUR[cOf(tx)].f} → ${CUR[tx.to]?.f ?? tx.to}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('تحويل', 'Transfer'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} · ${CUR[cOf(tx)].f} → ${CUR[tx.to]?.f ?? tx.to}${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s} → ${fmt(tx.toAmount, 2)} ${CUR[tx.to]?.s ?? ''}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'debtadj') return `<li class="row tx ${tx.dir === -1 ? '' : 'out'}"><span class="badge">💳</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || ({ interest: L('📈 ربا', '📈 Riba (interest)'), fee: L('⚠️ غرامة', '⚠️ Fee'), correction: L('✏️ تصحيح', '✏️ Correction') }[tx.why] || L('✏️ تعديل', '✏️ Adjustment')))}<small>${tx.date} · ${esc(debts().find(d => d.id === tx.debt)?.name || L('الدين', 'Debt'))} · ${tx.dir === -1 ? L('قلّل الدين', 'lowered the debt') : L('زوّد الدين', 'raised the debt')}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || ({ interest: L('📈 ربا', '📈 Riba (interest)'), fee: L('⚠️ غرامة', '⚠️ Fee'), correction: L('✏️ تصحيح', '✏️ Correction') }[tx.why] || L('✏️ تعديل', '✏️ Adjustment')))}<small>${tx.date} · ${esc(debts().find(d => d.id === tx.debt)?.name || L('الدين', 'Debt'))} · ${tx.dir === -1 ? L('قلّل الدين', 'lowered the debt') : L('زوّد الدين', 'raised the debt')}${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${tx.dir === -1 ? '−' : '+'}${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'essout') return `<li class="row tx"><span class="badge">🔀</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('🔀 وزّعت زيادة الأساسيات', '🔀 Split the Essentials extra'))}<small>${tx.date} · 🍞 ${B.essentials.n} → 💳 📈 🛟 🎉</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('🔀 وزّعت زيادة الأساسيات', '🔀 Split the Essentials extra'))}<small>${tx.date} · 🍞 ${B.essentials.n} → 💳 📈 🛟 🎉${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'debtpay') return `<li class="row tx out"><span class="badge">💳</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('سداد دين', 'Debt payment'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} → 💳</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('سداد دين', 'Debt payment'))}<small>${tx.date} · ${B[tx.bucket]?.i ?? ''} ${B[tx.bucket]?.n ?? ''} → 💳${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">−${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     if (tx.type === 'invest' || tx.type === 'divest') return `<li class="row tx"><span class="badge">💼</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('استثمار', 'Investment'))}<small>${tx.date} · ${tx.type === 'invest' ? L('📈 من النمو لأصل (استثمار مش مصروف)', '📈 Growth → asset (investing, not spending)') : L('💵 من أصل للنمو', '💵 Asset → Growth')}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || L('استثمار', 'Investment'))}<small>${tx.date} · ${tx.type === 'invest' ? L('📈 من النمو لأصل (استثمار مش مصروف)', '📈 Growth → asset (investing, not spending)') : L('💵 من أصل للنمو', '💵 Asset → Growth')}${txTime(tx, L)}</small></div>
       <span class="amt"><b dir="ltr">${tx.type === 'invest' ? '→' : '←'} ${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     const k = 1 / (r.r || 1);
     const sub = inc && r.d
       ? [[r.sadaqa, '🤲'], [r.d.essentials, '🍞'], [r.debtPay, '💳'], [r.invest, '📈'], [r.d.stability, '🛟'], [r.d.reward, '🎉']].filter(([v]) => v > 0.5).map(([v, i]) => `${i} ${fmt(v * k)}`).join(' · ')
       : `${BX[tx.bucket]?.i ?? ''} ${BX[tx.bucket]?.n ?? ''}`;
     return `<li class="row tx ${inc ? 'in' : 'out'}"><span class="badge">${inc ? '⬇️' : '⬆️'}</span>
-      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || (inc ? L('دخل', 'Income') : L('مصروف', 'Expense')))}<small>${tx.date} · ${sub}</small></div>
+      <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || (inc ? L('دخل', 'Income') : L('مصروف', 'Expense')))}<small>${tx.date} · ${sub}${txTime(tx, L)}</small></div>
       <span class="amt">${inc ? '+' : '−'}${ed(`tx:${tx.id}:amount`, tx.amount, { n: true, d: 2 })} <small>${tx.cur}</small></span>${del(`tx:${tx.id}`)}</li>`;
   }).join('');
   return card('c-tx', L('🧾 المعاملات', '🧾 Transactions'), `
@@ -1321,7 +1353,7 @@ function payInfo(c) {
   const sal = sf.amount, debtOn = c.R.debt > 0.5, net = sal * (1 - c.sadPct);
   const carry = Math.max(0, c.mo.essAlloc - Math.max(c.mo.essSpent, c.Ec)); // نفس ترحيل المحرّك للدورة الجاية
   const need = due ? (debtOn ? c.Ec + c.En : c.Ec) - c.mo.essAlloc : (debtOn ? c.R.E + c.En : c.R.E) - carry;
-  const sp = splitIncome({ net, need, inc: due ? c.mo.income : 0, E: due ? c.Ec : c.R.E, debtOn, stab: c.R.stabilityAED, starter: c.R.starter, cap: c.R.lastSpare });
+  const sp = splitIncome({ net, need, inc: due ? c.mo.income : 0, E: due ? c.Ec : c.R.E, debtOn, stab: c.R.stabilityAED, starter: c.R.starter, cap: c.R.lastSpare, debt: c.R.debt });
   const debt = Math.min(sp.growth, c.R.debt);
   const prev = { sadaqa: sal * c.sadPct, essentials: sp.essentials, debt, invest: sp.growth - debt, stability: sp.stability, reward: sp.reward };
   return { got, due, next, days, prev, sf, amount: sal };
@@ -1507,21 +1539,53 @@ function analyticsData(c) {
 
   // التوقع: شهر بشهر بنفس القواعد
   const pi = payInfo(c), lastSpare = R.lastSpare;
-  const sideAvg = sideAverage(S, R, c.ym, rate);
+  const sideAvg = sideAverage(S, R, c.ym, rate), SH = sideHalf(S, R, c.ym, rate);
   let debt = R.debt, stab = R.stabilityAED, inv = R.growthAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next), debtDone = debt <= 0.5, firstFull = false;
   const rew = Math.max(0, R.rewardAED), proj = [], events = [];
+  // 💼 (owner, 2026-12-04) المحفظة كلها بعد كل قبض: الأساسيات والدين والأمان والاستثمار، والصافي سالب ولا موجب
+  // "الحقيقي" (owner, 2026-12-04: "real wallet"): الأساسيات والفلوس الحرّة بتتصرف، فاللي بيفضلك = أمان + استثمار − ديون
+  const real0 = R.stabilityAED + R.growthAED - R.debt;
+  const wallet = { now: { t: today0, v: real0, all: net, debt: R.debt, stab: R.stabilityAED, inv: R.growthAED, rew, ess: essNow }, rows: [] };
+  let plus = real0 > 0.5, afterPlus = 0;
   const pending = spareList(R).map(t => ({ n: t.name, amt: t.amt })).filter(t => stab < t.amt - 0.5).sort((a, b) => a.amt - b.amt);
+  // 💳 (owner, 2026-12-04) كل دين لوحده بصورته وإمتى يخلص، بنفس ترتيب السداد اللي في المحرّك (الأول في الليستة الأول)
+  const dq = debts().filter(d => R.debts[d.id]?.on && (R.debts[d.id].left || 0) > 0.5).map(d => ({ d, left: R.debts[d.id].left, start: R.debts[d.id].left, paidM: 0 }));
+  const who = new Map(); for (const q of dq) { const k = dWho(q.d); who.set(k, (who.get(k) || 0) + 1); }
+  const payQ = (amt, t, i) => {
+    const paid = [];
+    for (const q of dq) {
+      if (amt <= 0) break; if (q.left <= 0.5) continue;
+      const y = Math.min(amt, q.left); q.left -= y; amt -= y;
+      paid.push({ img: dAvatar(q.d, 22), n: esc(q.d.name) + (q.d.item ? ` (${esc(q.d.item)})` : ''), y, left: Math.max(0, q.left) });
+      if (q.left <= 0.5) {
+        const k = dWho(q.d), n = who.get(k) - 1; who.set(k, n); if (n > 0) continue; // نفس الشخص في أكتر من عملة: لما آخر واحد فيهم يخلص
+        const all = dq.filter(z => dWho(z.d) === k), tot = all.reduce((a, z) => a + z.start, 0), cu = cOf(q.d);
+        events.push({ t, i: dAvatar(q.d, 34), h: L(`${esc(q.d.name)}${q.d.item ? ` (${esc(q.d.item)})` : ''} يخلص ✅`, `${esc(q.d.name)}${q.d.item ? ` (${esc(q.d.item)})` : ''} paid off ✅`),
+          s: L(`باقي دلوقتي ${fmt(tot)} Đ${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · بيخلص بعد ${plural(i + 1, 'قبض', 'قبضين', 'قبضات', 'قبض')} من مرتبك`, `${fmt(tot)} Đ left now${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · done after ${EN_N(i + 1, 'payday')}`), kind: 'win' });
+      }
+    }
+    return paid;
+  };
   for (let i = 0; i < 360; i++) {
     const sf = salaryFor(P), t = Math.max(P.getTime(), today0);
-    const a = splitIncome({ net: sf.amount * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)), // المرتب بس: الدخل الجانبي مش مضمون (زي كارت الفلوس الحرّة)
-      need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: lastSpare });
+    const a = splitIncome({ net: (sf.amount + SH.half) * (1 - (debt > SAD_DEBT ? 0 : c.sadFull)), // + نص متوسط الجانبي
+      // المرتب بس: الدخل الجانبي مش مضمون (زي كارت الفلوس الحرّة)
+      need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: lastSpare, debt });
     let g = a.growth, st = a.stability;
     const pay = Math.min(g, debt); debt -= pay; inv += g - pay; stab += st;
     if (i === 0 && !pi.none) events.push({ t, i: '💰', h: L(`القبض الجاي: ${fmt(sf.amount)} Đ`, `Next payday: ${fmt(sf.amount)} Đ`), s: sf.full ? L(`مرتب شغل شهر ${workMonth(P)} كامل`, `Full salary for your work in ${workMonth(P)}`) : partNote(sf) });
     else if (i > 0 && !firstFull && sf.full && !pi.sf.full) { firstFull = true; events.push({ t, i: '💵', h: L(`أول مرتب كامل: ${fmt(sf.amount)} Đ`, `First full salary: ${fmt(sf.amount)} Đ`), s: L(`عن شغل شهر ${workMonth(P)}`, `For your work in ${workMonth(P)}`) }); }
-    if (!debtDone && debt <= 0.5) { debtDone = true; events.push({ t, i: '💳', h: L(`${esc(dName())} يخلص`, `${esc(dName())} paid off`), s: L('ومن بعدها نصيب النمو يبقى استثمار 📈', 'After that, the Growth share goes to investing 📈'), kind: 'win' }); }
+    const paidTo = payQ(pay, t, i);
+    if (!debtDone && debt <= 0.5) { debtDone = true; events.push({ t, i: '💳', h: dq.length > 1 ? L('🎉 كل الديون خلصت', '🎉 All debts paid off') : L(`${esc(dName())} يخلص`, `${esc(dName())} paid off`), s: L('ومن بعدها الأمان الأول 🛟: 85% من اللي فاضل للأمان، 10% استثمار، 5% فلوس حرّة', 'After that, Safety first 🛟: 85% of what is left to Safety, 10% investing, 5% free money'), kind: 'win' }); }
     while (pending.length && stab >= pending[0].amt - 0.5) { const m = pending.shift(); events.push({ t, i: '🛟', h: L(`محطة الأمان: ${esc(m.n)}`, `Safety milestone: ${esc(m.n)}`), s: L(`الأمان يوصل ${fmt(m.amt)} Đ`, `Safety reaches ${fmt(m.amt)} Đ`), kind: 'win' }); }
-    if (i < 36) proj.push({ t, v: stab + inv + rew + essNow - debt }); // الأساسيات اللي معاك ثابتة (كل دورة بتتملى وتتصرف)
+    const nv = stab + inv + rew + essNow - debt, rv = stab + inv - debt;
+    if (i < 36) proj.push({ t, v: nv }); // الأساسيات اللي معاك ثابتة (كل دورة بتتملى وتتصرف)
+    if (wallet.rows.length < 36 && (afterPlus < 6 || wallet.rows.length < 12)) {
+      const gross = sf.amount + SH.half;
+      wallet.rows.push({ t, gross, sad: gross - (sf.amount + SH.half) * (1 - (debt + pay > SAD_DEBT ? 0 : c.sadFull)), ess: a.essentials, debtPay: pay, stabAdd: st, invAdd: g - pay, fun: a.reward, debt, stab, inv, v: rv, all: nv, cross: !plus && rv > 0.5, paidTo });
+      if (plus) afterPlus++;
+    }
+    if (!plus && rv > 0.5) { plus = true; events.push({ t, i: '💼', h: L('محفظتك الحقيقية تبقى موجبة 🎉', 'Your real wallet turns positive 🎉'), s: L(`أمان + استثمار − كل الديون = <b dir="ltr">+${fmt(rv)}</b> Đ (بعد الأساسيات والفلوس الحرّة)`, `Safety + investing − all debts = <b dir="ltr">+${fmt(rv)}</b> Đ (after essentials and free money)`), kind: 'win' }); }
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
   }
   for (const m of pending) events.push({ t: Infinity, far: true, i: '🛟', h: L(`محطة الأمان: ${esc(m.n)}`, `Safety milestone: ${esc(m.n)}`), s: L(`أبعد من 30 سنة بالمعدل الحالي. محتاج دخل أعلى عشان توصل ${fmt(m.amt)} Đ.`, `More than 30 years away at the current rate. You need a higher income to reach ${fmt(m.amt)} Đ.`), kind: 'far' });
@@ -1536,8 +1600,8 @@ function analyticsData(c) {
       { k: 'sadaqa', n: L('🤲 الصدقة (قبل الصافي)', '🤲 Sadaqa (before net)'), v: cur.sad, out: true },
     ],
     allocNote: (mo.carry > 0.5 || mo.toSafety > 0.5) ? L(`مش محسوب هنا: ${mo.carry > 0.5 ? `${fmt(mo.carry)} اترحّلوا للأساسيات من الدورة اللي فاتت` : ''}${mo.carry > 0.5 && mo.toSafety > 0.5 ? '، و' : ''}${mo.toSafety > 0.5 ? `${fmt(mo.toSafety)} زيادة اتنقلت من الأساسيات للأمان` : ''}. دول مش من دخل الدورة دي.`, `Not counted here: ${mo.carry > 0.5 ? `${fmt(mo.carry)} carried into Essentials from last cycle` : ''}${mo.carry > 0.5 && mo.toSafety > 0.5 ? ', and ' : ''}${mo.toSafety > 0.5 ? `${fmt(mo.toSafety)} surplus moved from Essentials to Safety` : ''}. They're not from this cycle's income.`) : '',
-    net: { actual, proj },
-    assume: L(`التوقع ماشي على: ${pi.none ? 'من غير مرتب' : `مرتب ${fmt(S.salary)} Đ`} بس (الدخل الجانبي مش مضمون فمش محسوب${sideAvg ? `، ومتوسطه ${fmt(sideAvg)} Đ في الدورة` : ''}؛ أي دخل جانبي يقرّب التواريخ)، وصدقة ${c.sadPaused ? `واقفة وقت الدين، وبترجع ${fmt(c.sadFull * 100, 2)}% بعد ما يخلص` : `${fmt(c.sadFull * 100, 2)}%`}، وأساسيات ${fmt(R.E)} Đ، وإن الفلوس الحرّة بتتصرف كلها. أي معاملة جديدة بتغيّره.`, `The forecast assumes: ${pi.none ? 'no salary' : `a salary of ${fmt(S.salary)} Đ`} only (side income isn't guaranteed so it's not counted${sideAvg ? `; it averages ${fmt(sideAvg)} Đ per cycle` : ''}, and any side income brings the dates closer), sadaqa ${c.sadPaused ? `paused during the debt and back to ${fmt(c.sadFull * 100, 2)}% once it's paid off` : `of ${fmt(c.sadFull * 100, 2)}%`}, essentials of ${fmt(R.E)} Đ, and that Fun free money gets fully spent. Any new transaction changes it.`),
+    net: { actual, proj }, wallet,
+    assume: L(`التوقع ماشي على: ${pi.none ? 'من غير مرتب' : `مرتب ${fmt(S.salary)} Đ`} ${SH.half > 0.5 ? ` + <b>نص</b> متوسط الدخل الجانبي (${fmt(SH.half)} Đ من ${fmt(SH.avg)} Đ في آخر ${plural(SH.n, 'دورة', 'دورتين', 'دورات', 'دورة')}) عشان التوقع يبقى منطقي` : ' بس (لسه مفيش دخل جانبي في الدورات اللي فاتت)'}، وصدقة ${c.sadPaused ? `واقفة وقت الدين، وبترجع ${fmt(c.sadFull * 100, 2)}% بعد ما يخلص` : `${fmt(c.sadFull * 100, 2)}%`}، وأساسيات ${fmt(R.E)} Đ، وإن الفلوس الحرّة بتتصرف كلها. أي معاملة جديدة بتغيّره.`, `The forecast assumes: ${pi.none ? 'no salary' : `a salary of ${fmt(S.salary)} Đ`} ${SH.half > 0.5 ? ` + <b>half</b> your average side income (${fmt(SH.half)} Đ of ${fmt(SH.avg)} Đ over the last ${EN_N(SH.n, 'cycle')}) to keep it realistic` : ' only (no side income in past cycles yet)'}, sadaqa ${c.sadPaused ? `paused during the debt and back to ${fmt(c.sadFull * 100, 2)}% once it's paid off` : `of ${fmt(c.sadFull * 100, 2)}%`}, essentials of ${fmt(R.E)} Đ, and that Fun free money gets fully spent. Any new transaction changes it.`),
   };
 }
 const AH = {
@@ -1545,7 +1609,13 @@ const AH = {
   short: d => d.toLocaleDateString(LOC(), { month: 'short', year: '2-digit' }),
   day: d => d.toLocaleDateString(LOC(), { day: 'numeric', month: 'short', year: 'numeric' }),
 };
-function renderStats(c) { $('#stats').innerHTML = renderAnalytics(analyticsData(c), AH); }
+// ⚡ (owner, 2026-12-04: "analytics has to be realtime") بتترسم تاني مع أي معاملة أو حفظ من جهاز تاني (كل 8 ثواني وإنت عليها) أو سعر جديد (كل دقيقة)
+function renderStats(c) {
+  const sy = scrollY;
+  $('#stats').innerHTML = `<p class="live-at">🟢 ${L('لايف', 'Live')} · ${L('اتحدّثت', 'updated')} <b dir="ltr">${new Date().toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</b> · ${L('بتتحدث لوحدها مع كل معاملة وكل سعر جديد', 'updates by itself with every transaction and every new rate')}</p>` + renderAnalytics(analyticsData(c), AH);
+  if (Math.abs(scrollY - sy) > 2) scrollTo(0, sy);
+}
+setInterval(() => { if ((UI.page === 'stats' || UI.page === 'log') && !document.hidden) syncFile(); }, 8000);
 
 /* ───────────── صفحة السجل: كل المعاملات بأسعارها، بفلتر الوقت والنوع والعملة (logpage.js) ───────────── */
 UI.logF = LOG_F();
@@ -1554,7 +1624,7 @@ const LH = () => ({
   cycleStart: () => { const pd = paydayOf(S); return `${periodOf(today(), pd)}-${String(pd).padStart(2, '0')}`; },
   itemName: id => S.essentials.find(e => e.id === id)?.name || '',
   debtName: id => debts().find(d => d.id === id)?.name || dName(),
-  dayLabel: d => AH.day(new Date(d + 'T00:00:00')),
+  dayLabel: d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
 });
 // ✏️ تعديل/مسح معاملة من السجل. المسح بالرقم السري زي أي مسح معاملة، والتعديل محتاج الأرقام مفتوحة
 async function editTx(id) {
@@ -1785,6 +1855,7 @@ document.addEventListener('click', e => {
 { const fab = document.createElement('button'); fab.type = 'button'; fab.className = 'fab-add'; fab.dataset.quick = 'spend'; fab.textContent = '＋'; fab.setAttribute('aria-label', 'سجّل مصروف'); document.body.append(fab); }
 
 function render() {
+  if (!TXSEEN) seenTx();
   { const t = document.querySelector('.pulse-tt'); if (t) t.textContent = L('قرشي', 'My money'); const u = document.querySelector('.pulse-st'); if (u) u.textContent = L('الأسعار لايف', 'Live prices'); }
   try { let ch = false; (S.debts || []).forEach(d => { const en = d.kind === 'person' && EN_NAME[String(d.name || '').trim()]; if (en) { d.name = en; ch = true; } }); if (ch) setTimeout(save, 0); } catch {}
   try { setTimeout(renderDebtBar, 0); } catch {}
@@ -1794,11 +1865,11 @@ function render() {
   const focusP = document.activeElement?.dataset?.p;
   const cv = cardView();
   let hv = c, restHtml = ''; // hv = حسابات الدولة اللي بتتعرض (أو الكل) للهيرو
-  if (cv === 'ALL') cardsEl.innerHTML = cardCTA(c) + cardPay(c) + cardMonth(c) + cardEssentials(c) + cardLife(c) + cardSpare(c) + cardFun(c) + cardGoals(c) + cardSadaqa(c) + cardInvest(c) + cardWallets(c) + cardXfers() + cardRules() + cardTx(c);
+  if (cv === 'ALL') cardsEl.innerHTML = foldBar() + cardCTA(c) + cardPay(c) + cardMonth(c) + cardEssentials(c) + cardLife(c) + cardSpare(c) + cardFun(c) + cardGoals(c) + cardSadaqa(c) + cardInvest(c) + cardWallets(c) + cardXfers() + cardRules() + cardTx(c);
   else {
     // عرض دولة: الكروت من نسخة الدولة دي بعملتها، والمحافظ (كل العملات والأسعار) من البيانات كلها
     const real = S; let html;
-    try { S = viewState(cv); const v = ctx(); hv = v; restHtml = heroRest(v); html = countryBanner(cv) + cardCTA(v) + cardPay(v) + cardMonth(v) + cardEssentials(v) + cardLife(v) + cardSpare(v) + cardFun(v) + cardGoals(v) + cardSadaqa(v) + cardInvest(v) + '<!--W-->' + cardRules() + cardTx(v); }
+    try { S = viewState(cv); const v = ctx(); hv = v; restHtml = heroRest(v); html = foldBar() + countryBanner(cv) + cardCTA(v) + cardPay(v) + cardMonth(v) + cardEssentials(v) + cardLife(v) + cardSpare(v) + cardFun(v) + cardGoals(v) + cardSadaqa(v) + cardInvest(v) + '<!--W-->' + cardRules() + cardTx(v); }
     finally { S = real; UI.R = c.R; }
     const [a, b] = html.split('<!--W-->'), t = document.createElement('template');
     t.innerHTML = a + b; relabel(t.content, cv);
@@ -2352,7 +2423,7 @@ function essExtra() {
     if (t.type === 'transfer' && (t.toBucket || t.bucket) === 'essentials' && t.to !== 'XAU') src.push([`🔁 ${L('تحويل للأساسيات', 'Transfer into Essentials')} ${B[t.bucket]?.i || ''} ${B[t.bucket]?.n || ''}`, t.date, r.inAED - (r.spread?.aed || 0)]);
   }
   const preview = v => {
-    const sp = splitIncome({ net: v, need: 0, inc: c.mo.income, E: c.mo.E || E.Ec, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare });
+    const sp = splitIncome({ net: v, need: 0, inc: c.mo.income, E: c.mo.E || E.Ec, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt });
     const dp = Math.min(sp.growth, R.debt);
     return [[`💳 ${L('سداد الدين', 'Debt payment')}`, dp], [`📈 ${L('استثمار', 'Investing')}`, sp.growth - dp], [`🛟 ${B.stability.n}`, sp.stability], [`🎉 ${B.reward.n}`, sp.reward]].filter(([, x]) => x > 0.005);
   };
@@ -2378,7 +2449,7 @@ function essExtra() {
       ${funNeg < -0.5 ? `<p class="note bad">⚠️ ${L(`الفلوس الحرّة مستلفة ${fmt(-funNeg)} من الأساسيات واتصرفت فعلًا، والسلفة بتتاخد من الزيادة دي الأول. فاللي ينفع يتوزّع بجد <b dir="ltr">${fmt(safe)}</b> بس. لو وزّعت أكتر، جيب الشهر هيبقى ناقص.`, `Free money borrowed ${fmt(-funNeg)} from Essentials and it was really spent; the loan comes out of this extra first. So only <b dir="ltr">${fmt(safe)}</b> can truly be split. Split more and this month's pocket goes short.`)}</p>` : ''}
       <div class="wiz-chips">${funNeg < -0.5 && safe > 0.5 ? `<button type="button" class="wiz-chip" data-exset="${safe}">✅ ${L('اللي ينفع بجد', 'What is really free')} · ${fmt(safe)}</button>` : ''}<button type="button" class="wiz-chip" data-exset="${max}">${L('الكل', 'All of it')} · ${fmt(max)}</button><button type="button" class="wiz-chip" data-exset="${max / 2}">${L('النص', 'Half')} · ${fmt(max / 2)}</button></div>
       ${v > 0.5 && v <= max + 0.5 ? `<table class="sw-t">${preview(v).map(([n, x]) => `<tr><td>${n}</td><td dir="ltr">${fmt(x, 2)}</td></tr>`).join('')}</table>
-        <p class="note">${R.debt > 0.5 ? L('زي أي دخل وقت الدين: الأساسيات متغطية، ونصيب النمو كله للدين، والفلوس الحرّة نصيبها الصغير.', 'Like any income while in debt: Essentials is covered, the Growth share all goes to the debt, and free money gets its small share.') : L('زي أي دخل: الأساسيات متغطية، والباقي بنسب الفيديو.', 'Like any income: Essentials is covered, the rest by the video ratios.')}</p>
+        <p class="note">${R.debt > 0.5 ? L('زي أي دخل وقت الدين: الأساسيات متغطية، ونصيب النمو كله للدين، والفلوس الحرّة نصيبها الصغير.', 'Like any income while in debt: Essentials is covered, the Growth share all goes to the debt, and free money gets its small share.') : L((R.stabilityAED < R.lastSpare - 0.5 ? 'زي أي دخل: الأساسيات متغطية، ومن الباقي فلوس حرّة 5% واستثمار 10% والباقي للأمان لحد الـ5 شهور.' : 'زي أي دخل: الأساسيات متغطية، والباقي بنسب الفيديو.'), (R.stabilityAED < R.lastSpare - 0.5 ? 'Like any income: Essentials is covered; of the rest, free money 5%, investing 10%, and the rest to Safety until it reaches 5 months.' : 'Like any income: Essentials is covered, the rest by the video ratios.'))}</p>
         ${v > safe + 0.5 && funNeg < -0.5 ? `<p class="note bad">⚠️ ${L(`ده أكتر من اللي ينفع بجد بـ ${fmt(v - safe)}`, `That is ${fmt(v - safe)} more than what is really free`)}</p>` : ''}
         <button type="button" class="btn primary" data-exgo style="width:100%">🔀 ${L(`وزّع ${fmt(v, 2)}`, `Split ${fmt(v, 2)}`)}</button>` : `<p class="note bad">${L(`اكتب رقم من 1 لـ ${fmt(max, 2)}`, `Type a number from 1 to ${fmt(max, 2)}`)}</p>`}
     </div>`;
@@ -2422,7 +2493,7 @@ function solfaSplit(m0, n0, floorM, floorN, d) {
 
 function solfaPaydays(c, amt) {
   const R = c.R, I = +S.salary || 0; if (!(I > 0)) return '';
-  const share = splitIncome({ net: I, need: R.E, E: R.E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare }).reward;
+  const share = splitIncome({ net: I, need: R.E, E: R.E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt }).reward;
   if (!(share > 0.5)) return '';
   const n = Math.ceil(amt / share);
   return L(` (~${fmt(share)} كل قبض، ${n === 1 ? 'قبضة واحدة' : n === 2 ? 'قبضتين' : `${n} قبضات`})`, ` (~${fmt(share)} each payday, ${n} payday${n > 1 ? 's' : ''})`);
@@ -2658,6 +2729,83 @@ async function restoreView() {
   });
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-restoreview]')) { e.stopPropagation(); restoreView(); } });
+
+// 📇 رقم وإيميل اللي ليه الدين (كشف الأمانة، 2026-12-03) — الرقم بكود الدولة من قايمة (js/tools/phone-cc.js)
+const D_CC = { AED: '+971', EGP: '+20', SAR: '+966', KWD: '+965', QAR: '+974', BHD: '+973', OMR: '+968', JOD: '+962', USD: '+1', GBP: '+44', EUR: '+49' };
+function dPhone(d) {
+  const P = window.PhoneCC; if (!P) return `<input dir="ltr" inputmode="tel" data-dphone="${d.id}" value="${esc(d.phone || '')}" placeholder="+20 100…">`;
+  const ph = P.split(d.phone, D_CC[cOf(d)] || '+20');
+  return `${P.select(`data-dcc="${d.id}"`, ph.cc)} <input dir="ltr" inputmode="tel" data-dphone="${d.id}" value="${esc(ph.num)}" placeholder="10 1234 5678">`;
+}
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-dcontact]'); if (!b) return; UI.dcontact = UI.dcontact === b.dataset.dcontact ? null : b.dataset.dcontact; render(); });
+document.addEventListener('change', e => {
+  const t = e.target, k = t.matches?.('[data-dphone],[data-dcc]') ? 'phone' : t.matches?.('[data-demail]') ? 'email' : null; if (!k) return;
+  const id = t.dataset.dphone || t.dataset.dcc || t.dataset.demail, x = debts().find(y => y.id === id); if (!x) return;
+  let v;
+  if (k === 'phone' && window.PhoneCC) {
+    const cc = document.querySelector(`[data-dcc="${id}"]`)?.value, num = document.querySelector(`[data-dphone="${id}"]`)?.value;
+    v = window.PhoneCC.join(cc, num);
+  } else v = t.value.trim().slice(0, 200);
+  if (v) x[k] = v; else delete x[k];
+  if (x.kind === 'person') for (const y of sameLender(x)) { if (v) y[k] = v; else delete y[k]; }
+  save(); sfx.select();
+});
+/* 📞 owner, 2026-12-03: anyone he borrowed money from (🤝 سلفة من حد) MUST have a number with its country code,
+   so the estate letter can reach them. Opening Floosy asks, one popup per person, for every one still missing;
+   a new one is asked as soon as it has a name and an amount. "بعدين" only puts it off until the next opening. */
+const needsPhone = d => d && d.kind === 'person' && d.name && !d.phone && (UI.R ? dLeft(UI.R, d) : +d.balance || 0) > 0.5;
+const PH = { asked: new Set(), open: false };
+// one person can have a row per currency (owner, 2026-12-03: "asked me twice for the same person — has to be the same data"):
+// they are the same person by name, so the number and email live on all of their rows
+const pKey = d => String(d?.name || '').trim().toLowerCase();
+const sameLender = d => debts().filter(x => x.kind === 'person' && pKey(x) && pKey(x) === pKey(d));
+function shareContact(d) { for (const x of sameLender(d)) { if (d.phone) x.phone = d.phone; else delete x.phone; if (d.email) x.email = d.email; else delete x.email; } }
+/** a row with no number takes it from another row of the same person */
+function fillFromSiblings() {
+  let changed = false;
+  for (const d of debts()) if (d.kind === 'person' && !d.phone) { const s = sameLender(d).find(x => x.phone); if (s) { d.phone = s.phone; if (!d.email && s.email) d.email = s.email; changed = true; } }
+  if (changed) save();
+}
+function askPhones(only) {
+  if (PH.open || !window.PhoneCC) return;
+  if (!$('#pin').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) { setTimeout(() => askPhones(only), 1500); return; }
+  fillFromSiblings();
+  const seen = new Set(), list = debts().filter(d => needsPhone(d) && (!only || !PH.asked.has(d.id)) && !seen.has(pKey(d)) && seen.add(pKey(d)));
+  if (!list.length) return;
+  PH.open = true;
+  let i = 0;
+  const box = document.createElement('div'); box.className = 'pin'; document.body.appendChild(box);
+  const close = () => { box.remove(); PH.open = false; };
+  const step = () => {
+    if (i >= list.length) { close(); render(); toast?.(L('✅ كل الأرقام اتسجّلت', '✅ All numbers saved')); return; }
+    const d = list[i]; for (const x of sameLender(d)) PH.asked.add(x.id);
+    const rows = sameLender(d), owed = rows.map(x => `<b dir="ltr">${fmt(dLeft(UI.R || ctx().R, x), 2)} ${CUR[cOf(x)].s}</b>`).join(' + ');
+    const ph = window.PhoneCC.split('', D_CC[cOf(d)] || '+20');
+    box.innerHTML = `<form class="glass ctl" autocomplete="off" style="text-align:right;direction:rtl">
+      <small>📞 ${L(`خطوة ${i + 1} من ${list.length}`, `Step ${i + 1} of ${list.length}`)}</small>
+      <b>${L(`رقم <span class="dmask">${esc(d.name)}</span> اللي خدت منه سلفة`, `The number of <span class="dmask">${esc(d.name)}</span>, who lent you money`)}</b>
+      <small>${L('عليك له', 'You owe')} ${owed} · ${L('الرقم ده بيروح في كشف الأمانة عشان أهلك يقدروا يوصلوله ويسدّوه.', 'It goes in the estate statement so your family can reach and repay them.')}</small>
+      <div style="display:flex;gap:6px;direction:ltr">${window.PhoneCC.select('data-ph-cc style="max-width:48%;font:inherit;padding:8px;border-radius:12px"', ph.cc)}<input data-ph-num inputmode="tel" required placeholder="10 1234 5678" style="flex:1;font:inherit;padding:8px;border-radius:12px;letter-spacing:normal;font-size:1.1rem"></div>
+      <input data-ph-mail type="email" dir="ltr" placeholder="${L('الإيميل (لو تعرفه)', 'Email (if you know it)')}" style="font:inherit;padding:8px;border-radius:12px;letter-spacing:normal;font-size:1rem">
+      <small data-ph-err style="color:#ff8a7d"></small>
+      <div class="pin-btns"><button class="btn primary">${i + 1 < list.length ? L('احفظ ← اللي بعده', 'Save → next') : L('✅ احفظ', '✅ Save')}</button><button class="btn ghost" type="button" data-ph-later>${L('بعدين', 'Later')}</button></div>
+    </form>`;
+    const f = box.querySelector('form'), num = f.querySelector('[data-ph-num]');
+    setTimeout(() => num.focus(), 50);
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const v = window.PhoneCC.join(f.querySelector('[data-ph-cc]').value, num.value), m = f.querySelector('[data-ph-mail]').value.trim();
+      if (v.replace(/\D/g, '').length < 7) { f.querySelector('[data-ph-err]').textContent = L('اكتب الرقم كامل', 'Type the full number'); sfx.err?.(); return; }
+      d.phone = v; if (m) d.email = m.slice(0, 200); else if (!d.email) delete d.email;
+      shareContact(d); save(); sfx.select(); i++; step();
+    });
+    f.querySelector('[data-ph-later]').addEventListener('click', () => { close(); render(); });
+  };
+  step();
+}
+// at every opening (after the PIN), and whenever a new lender gets a name and an amount
+setTimeout(() => askPhones(false), 2500);
+document.addEventListener('focusout', () => setTimeout(() => { if (debts().some(d => needsPhone(d) && !PH.asked.has(d.id))) askPhones(true); }, 1200));
 
 // ميعاد سداد الدين (تاريخ واحد)
 document.addEventListener('change', e => {
@@ -3256,9 +3404,10 @@ async function askMoney(q, quick = [], secret = false) {
     sfx.err(); prompt = L('مش فاهم الرقم 😅 اكتبه تاني، مثال: 1500 أو 300 جنيه', "I didn't get that number 😅 Type it again, e.g. 1500 or 300 EGP");
   }
 }
-async function askCur(q0) {
+async function askCur(q0, first) {
+  const order = first && MONEY.includes(first) ? [first, ...MONEY.filter(c => c !== first)] : MONEY; // العملة الأقرب الأول
   for (let q = q0 || L('بأنهي عملة؟ 💱', 'In which currency? 💱'); ;) {
-    const v = await ask(q, [...MONEY.map(c => ({ l: `${CUR[c].f} ${CUR[c].n}`, v: c })), BACK]);
+    const v = await ask(q, [...order.map(c => ({ l: `${CUR[c].f} ${CUR[c].n}`, v: c })), BACK]);
     if (v === null) return null;
     const c = curOf(v); if (c) return c;
     q = L('مش عارف العملة دي 🤔 اختار من دول', "I don't know that currency 🤔 Pick one of these");
@@ -3454,8 +3603,14 @@ async function flowSpend(preset) {
     sub = v; if (sub && !cats().reward.includes(sub)) cats().reward.push(sub);
   } else if (bucket === 'stability') sub = 'طوارئ';
   const note = sub || cat;
-  const m = preset || await askMoney(L(`صرفت كام على ${esc(note)}؟`, `How much did you spend on ${bucket === 'stability' ? 'the emergency' : bucket === 'sadaqa' ? 'sadaqa' : esc(note)}?`), [20, 50, 100]); if (!m) return;
-  const cur = m.cur || 'AED';
+  // 💱 بعد التصنيف: العملة، وبعدين المبلغ (طلب صاحب الحساب، 2026-12-06). لو العملة اتكتبت مع المبلغ مش بنسأل.
+  let cur0 = preset?.cur || null;
+  if (!cur0) {
+    const e0 = item && S.essentials.find(x => x.id === item);
+    cur0 = await askCur(L(`صرفت بأنهي عملة؟ 💱`, 'Which currency did you pay in? 💱'), e0 ? cOf(e0) : (sitOn(S, today())?.me || 'AED')); if (!cur0) return;
+  }
+  const m = preset || await askMoney(L(`صرفت كام ${CUR[cur0].n} على ${esc(note)}؟`, `How much ${CUR[cur0].n} did you spend on ${bucket === 'stability' ? 'the emergency' : bucket === 'sadaqa' ? 'sadaqa' : esc(note)}?`), [20, 50, 100]); if (!m) return;
+  const cur = m.cur || cur0;
   const aed = m.amount * rate(cur);
   if (bucket === 'reward') {
     const jar = ctx().R.rewardAED;
@@ -3990,7 +4145,7 @@ function nextCards(R, inDebt) {
   const bar = (pct, col) => `<span class="dc-prog"><i style="width:${Math.round(Math.min(1, pct) * 100)}%;background:${col}"></i></span>`;
   let safeDone = true;
   try {
-    const t = spareList(R)[0], have = R.stabilityAED || 0;
+    const t = spareList(R).at(-1), have = R.stabilityAED || 0;
     if (t && t.amt > 0.5) {
       safeDone = have >= t.amt - 0.5;
       const sd = spareDates(c), dt = safeDone ? null : sd.at(t.amt), now = !inDebt && !safeDone;
@@ -4805,6 +4960,7 @@ async function loadRates() {
     if (g.price > 0) { S.goldUsd = g.price; UI.goldLive = !S.manual.XAU; ok = true; if (!S.manual.XAU) S.rates.XAU = g.price * S.rates.USD / OZ; }
   } catch { UI.goldLive = false; }
   if (ok) { S.ratesAt = Date.now(); saveLocal(); }
+  if (ok && (UI.page === 'stats' || UI.page === 'log') && !document.hidden) try { const c = ctx(); UI.page === 'stats' ? renderStats(c) : renderLogs(c); } catch {} // ⚡ التحليلات لايف: بتتحدث مع السعر
   // 📈 أسعار السوق كبلاطات واضحة: الرقم، الوحدة، ووقت آخر تحديث ولايف ولا لأ (طلب صاحب الحساب، 2026-11-25)
   const at = S.ratesAt ? new Date(S.ratesAt).toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit' }) : '';
   const mf = (n, d) => (+n || 0).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }); // أسعار السوق مش سر: بتبان حتى والأرقام مقفولة
@@ -4879,6 +5035,58 @@ document.addEventListener('click', e => {
 pinIn.addEventListener('input', () => sfx.key());
 
 document.body.classList.add('locked');
+/* 🔄 Reset (owner, 2026-12-13, urgent): the numbers come from the server (S.resetPlan, see ONE_TIME in api/_lib/finance.js).
+   Every wallet goes to 0, Essentials becomes exactly plan.aed AED (for food etc.), the items still to pay this cycle count
+   as paid, and Dad's debt goes up by plan.dad again. All of it is normal log entries in one "sort:" group,
+   so "↩️ Undo the sorting" puts everything back. Runs once. */
+function applyReset(plan) {
+  const grp = 'sort:' + uid(), dt = today(), tag = L('🔄 بداية جديدة', '🔄 Fresh start'), n0 = S.tx.length;
+  // 1) every wallet (growth, safety, free money, sadaqa) in every currency back to 0
+  const R = ctx().R;
+  for (const [cu, w] of Object.entries(R.bal || {})) for (const b of ['growth', 'stability', 'reward', 'sadaqa']) {
+    const v = +w[b] || 0, r = rate(cu);
+    if (v > 0.005) S.tx.push({ id: uid(), date: dt, type: 'expense', bucket: b, amount: +v.toFixed(2), cur: cu, rate: r, cat: B[b]?.n || b, note: `${tag}: ${L('المحفظة بقت 0', 'wallet set to 0')}` });
+    else if (v < -0.005) S.tx.push({ id: uid(), date: dt, type: 'transfer', bucket: 'essentials', amount: +(-v).toFixed(2), cur: cu, rate: r, to: cu, toBucket: b, toAmount: +(-v).toFixed(2), toRate: r, note: `${tag}: ${L('قفل السالب', 'closing the minus')}` });
+  }
+  // 2) Dad's money: owed again (before the money step: debt changes how Essentials are counted)
+  if (+plan.dad > 0) {
+    S.debts = debtList(S).slice();
+    let d = S.debts.find(x => /^(dad|baba|father|بابا|ابويا|أبويا)$/i.test(String(x.name || '').trim()));
+    if (!d) { d = { id: uid(), name: 'Dad', kind: 'person', balance: 0, since: dt, cur: 'AED' }; S.debts.push(d); }
+    S.tx.push({ id: uid(), date: dt, grp, type: 'debtadj', debt: d.id, amount: +(+plan.dad / rate(cOf(d))).toFixed(2), cur: cOf(d), rate: rate(cOf(d)), dir: 1, why: 'correction', note: `${tag}: ${L(`فلوس بابا ${+plan.dad} رجعتلي تاني (عليّا تاني)`, `Dad's ${+plan.dad} came back to me (owed again)`)}` });
+  }
+  // 3) everything else is already paid: only the daily items (food etc.) still need money this cycle
+  const real = S, ymNow = ctx().ym;
+  for (const e of S.essentials) if (!e.daily && !e.outside) e.outside = { ym: ymNow, grp };
+  // 4) Essentials money: 0 in every currency but AED, then AED until "Left for essentials" (all together) is exactly plan.aed
+  const log = (cu, df, want) => {
+    const r = rate(cu);
+    if (df > 0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'expense', bucket: 'essentials', amount: +df.toFixed(2), cur: cu, rate: r, cat: B.essentials.n, note: `${tag}: ${L('الفرق مع اللي معايا فعلًا', 'gap with what I really have')}` });
+    else if (df < -0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'essadj', dir: 1, amount: +(-df).toFixed(2), cur: cu, rate: r, note: `${tag}: ${L(`معايا ${want} في الأساسيات`, `${want} in Essentials`)}` });
+  };
+  for (const cu of MONEY.filter(x => x !== 'AED')) {
+    let have = 0;
+    try { S = viewState(cu); have = dailyPlan(ctx(), true).realHave; } catch { have = 0; } finally { S = real; }
+    log(cu, have, 0);
+  }
+  const want = +plan.aed || 0;
+  for (let k = 0; k < 4; k++) { // the cycle math is not linear (carry, caps), so check again after each step
+    const have = dailyPlan(ctx(), true).realHave;
+    if (Math.abs(have - want) < 0.01) break;
+    log('AED', have - want, want);
+  }
+  for (const t of S.tx.slice(n0)) t.grp = grp;
+  // 5) this month's pocket = all of it
+  let c; try { S = viewState('AED'); c = ctx(); } finally { S = real; UI.R = ctx().R; }
+  S.monthPlan = { ym: c.ym, cu: 'AED', m: want, n: 0, spent0: +(c.mo.essSpent || 0).toFixed(2), grp };
+  plan.done = dt;
+}
+// after the first live rates (the math converts with them), once
+function runReset() {
+  if (!S.resetPlan || S.resetPlan.done || (HOSTED && FILE.missing)) return;
+  try { applyReset(S.resetPlan); save(); render(); setTimeout(() => toast(L(`🔄 بداية جديدة: ${+S.resetPlan.aed} درهم في الأساسيات للأكل وغيره`, `🔄 Fresh start: ${+S.resetPlan.aed} AED in Essentials for food etc.`)), 800); }
+  catch (e) { console.warn('reset', e); }
+}
 /* 🎉 سلفة الفلوس الحرّة تبدأ من صفر (طلب صاحب الحساب، 2026-12-02: "شيل السلفة دلوقتي، تبدأ 0") — مرة واحدة.
    الفلوس دي اتصرفت فعلًا (أكل برّه) من فلوس الأساسيات، فالقفل تحويل من الأساسيات للفلوس الحرّة زي "رتّب فلوسي":
    الفلوس الحقيقية ما بتتغيرش، والسجل بيوريه، ومسحه بيرجّع السلفة. */
@@ -4937,7 +5145,7 @@ if (HOSTED && FILE.missing) firstRun();
 document.addEventListener('visibilitychange', syncFile); window.addEventListener('focus', syncFile); setInterval(syncFile, 20000);
 menu();
 setTimeout(() => dailyCheck().catch(() => {}), 1500);
-loadRates(); setInterval(loadRates, 60 * 1000);
+loadRates().finally(runReset); setInterval(loadRates, 60 * 1000);
 setTimeout(autoPay, 2500); setInterval(autoPay, 30 * 60 * 1000);
 setTimeout(() => document.body.classList.remove('first'), 1600);
 import('./scene.js').then(m => {

@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=tide11">
+<link rel="stylesheet" href="styles.css?v=tide18">
   <script src="/js/tools/icons.js?v=2" defer></script>
 </head>
 <body class="first">
@@ -39,6 +39,7 @@
         <button id="imp" class="pill" type="button" aria-label="استيراد البيانات" title="استيراد البيانات">📥</button>
         <button id="exp" class="pill" type="button" aria-label="تصدير البيانات" title="تصدير البيانات">📤</button>
         <input id="impFile" type="file" accept="application/json,.json" hidden>
+        <button class="pill" type="button" data-estate-open aria-label="الأمانة" title="🕊 الأمانة: الأمناء وكشف الديون">🕊<b data-estate-count hidden></b></button>
         <button id="ctl" class="pill" type="button" aria-label="التحكم" title="التحكم">🎛</button>
         <button id="mute" class="pill" type="button" aria-label="الصوت" title="الصوت">🔊</button>
       </div>
@@ -100,5 +101,7 @@
 <div id="toast" class="toast" role="status"></div>
 <!-- security snapshots on repeated wrong PINs (site only) -->
 <script type="module" src="app.js"></script>
+<script src="/js/tools/phone-cc.js?v=1"></script>
+<script src="/js/tools/estate.js?v=7" defer></script>
 </body>
 </html>

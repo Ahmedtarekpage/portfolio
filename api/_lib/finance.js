@@ -160,7 +160,7 @@ async function quote(symbol) {
   return [Number(meta.regularMarketPrice), Number(meta.regularMarketTime)];
 }
 
-async function liveFx() {
+export async function liveFx() {
   if (_fx.data && Date.now() - _fx.at < 60_000) return _fx.data;
   const out = {};
   let newest = 0;
@@ -215,6 +215,28 @@ const ONE_TIME = {
     if (rent) rent.paidTo = "2026-12";
     d.noSit = [...new Set([...(Array.isArray(d.noSit) ? d.noSit : []), "EGP+AED"])];
     for (const e of d.essentials || []) if (e.whereMode === "both" && e.where) delete e.where["EGP+AED"];
+  },
+  // 2026-12-13, owner (urgent reset): "all the money I have now is 240 AED, everything is already paid,
+  // put it in essentials for food etc." and "Dad's 285 that I paid back, I got it again" (owed again).
+  // The page applies it once with normal log entries (see applyReset in finance/app.js); "↩️ Undo the sorting" reverses it.
+  "reset-240-2026-12-13": (d) => {
+    d.resetPlan = { date: "2026-12-13", aed: 240, dad: 285 };
+  },
+  // 2026-12-13, owner: the Tabby "home" debt (80 AED, added 11 Dec) has to be paid on 1 January 2027.
+  "tabby-home-due-2026-12-13": (d) => {
+    for (const x of Array.isArray(d.debts) ? d.debts : []) {
+      if (!/tabby/i.test(String(x.name || "")) || !/home/i.test(String(x.item || x.name || ""))) continue;
+      x.due = "2027-01-01";
+      if (x.plan && x.plan.first) x.plan.first = "2027-01-01";
+    }
+  },
+  // 2026-12-13, owner: the loan from his wife (both currencies) is paid back on 1 February 2027.
+  "wife-due-2026-12-13": (d) => {
+    for (const x of Array.isArray(d.debts) ? d.debts : []) {
+      if (!/^(wife|مراتي|زوجتي)$/i.test(String(x.name || "").trim())) continue;
+      x.due = "2027-02-01";
+      if (x.plan && x.plan.first) x.plan.first = "2027-02-01";
+    }
   },
 };
 function applyOnce(data) {

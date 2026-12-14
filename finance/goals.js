@@ -46,7 +46,7 @@ export function run(base, fixed, { extra = 0, months = HORIZON } = {}) {
     const net = gross * (1 - (debt > 0.5 ? 0 : base.sadFull ?? base.sadPct)); // مفيش صدقة طول ما فيه دين
     const E = base.E + fixed.reduce((a, f) => a + commitAt(f.g, f.s, i, f.pay), 0);
     // نفس قواعد الدخل الحقيقي (splitIncome): وقت الدين الفلوس الحرّة 5% والأمان لحد شهر والباقي للدين
-    const a = allocate(net, E), sp = splitIncome({ net, need: E, E, debtOn: debt > 0.5, stab, starter: base.starter ?? E, cap: base.lastSpare });
+    const a = allocate(net, E), sp = splitIncome({ net, need: E, E, debtOn: debt > 0.5, stab, starter: base.starter ?? E, cap: base.lastSpare, debt });
     let g = sp.growth, st = sp.stability;
     const dp = Math.min(g, debt); debt -= dp;
     growth += g - dp; stab += st;

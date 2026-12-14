@@ -615,6 +615,7 @@
       renderClient(data);
       renderMeetings(!refresh);
       show("view-client");
+      if (!refresh) askMissed(id);
       renderChart(data.timeline);
       if (anchor) anchor();
     }).catch(function (e) { toast(e.message, true); nav({ name: "clients" }, true, true); });
@@ -845,7 +846,7 @@
   /* 📅 every client meeting in Google Calendar (owner, 2026-12-02). They go into the "My day" calendar the
      Time page made; after any change here the whole list is put in step (only what changed is sent). */
   var gsync = (function () {
-    var btn = $("#btnGsync"), st = null, timer = null, running = false;
+    var btn = $("#btnGsync"), st = null, timer = null, running = false, retries = 0;
     function label(txt, cls) { btn.hidden = false; btn.textContent = txt; btn.className = "btn btn--ghost btn--sm gsync" + (cls ? " gsync--" + cls : ""); }
     function check() {
       return fetch("/api/ideas?gcal=status", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (d) {
@@ -863,6 +864,9 @@
         .then(function (d) {
           label("📅 " + T("Google ✓ " + d.total, "Google ✓ " + d.total), "on");
           btn.title = T(d.total + " meetings in Google Calendar · " + d.made + " added, " + d.changed + " changed, " + d.removed + " removed", d.total + " اجتماع في Google Calendar · " + d.made + " اتضاف، " + d.changed + " اتعدّل، " + d.removed + " اتشال");
+          if (d.meetFailed && retries < 3) { retries++; setTimeout(function () { run(false); }, 20000); }
+          else if (!d.meetFailed) retries = 0;
+          if (d.meetFailed && !d.meet && (loud || retries === 1)) toast("🎥 " + T(d.meetWhy || "Google has not made the Meet link yet", "جوجل لسه ما عملش لينك Google Meet، هحاول تاني بعد شوية"), !!/could not/.test(d.meetWhy || ""));
           if (d.meet) {
             toast("🎥 " + T(d.meet + " Google Meet link" + (d.meet === 1 ? "" : "s") + " made ✓", "اتعمل " + d.meet + " لينك Google Meet ✓"));
             if (state.route === "client" && state.clientId) openClient(state.clientId); else loadClients();
@@ -1057,6 +1061,21 @@
     renderMeetings();
   }
 
+  /* owner, 2026-12-09: change every session to Zoom (paste its link) or to Google Meet (each gets its own, made by Google) */
+  function linkAllKind() {
+    var f = $("#linkAllForm"), meet = !f.elements.link.value.trim();
+    $("#btnLinkAllMeet").setAttribute("aria-pressed", String(meet));
+    $("#btnLinkAllZoom").setAttribute("aria-pressed", String(!meet && /zoom\./i.test(f.elements.link.value)));
+    $("#linkAllMeetNote").hidden = !meet;
+    var n = upcomingMeetings().length;
+    $("#btnLinkAllSubmit").textContent = meet
+      ? T("Use Google Meet on " + n + " meeting" + (n === 1 ? "" : "s") + " ✓", "استخدم Google Meet في " + I18N.N(n, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + " ✓")
+      : T("Change the link on " + n + " meeting" + (n === 1 ? "" : "s") + " ✓", "غيّر اللينك في " + I18N.N(n, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + " ✓");
+  }
+  $("#btnLinkAllMeet").addEventListener("click", function () { var f = $("#linkAllForm"); f.elements.link.value = ""; showLinkAllApp(); linkAllKind(); });
+  $("#btnLinkAllZoom").addEventListener("click", function () { var f = $("#linkAllForm"); if (!/zoom\./i.test(f.elements.link.value)) f.elements.link.value = ""; f.elements.link.placeholder = "https://zoom.us/j/…"; f.elements.link.focus(); linkAllKind(); $("#btnLinkAllZoom").setAttribute("aria-pressed", "true"); $("#linkAllMeetNote").hidden = true; });
+  $("#linkAllForm").elements.link.addEventListener("input", linkAllKind);
+  $("#btnLinkAll").addEventListener("click", function () { setTimeout(linkAllKind, 0); });
   $("#btnLinkAll").addEventListener("click", openLinkAll);
   $("#btnLinkAllCancel").addEventListener("click", closeLinkAll);
   $("#linkAllForm").elements.link.addEventListener("input", showLinkAllApp);
@@ -1075,15 +1094,16 @@
         var byId = {};
         r.meetings.forEach(function (m) { byId[m.id] = m; });
         state.agenda = state.agenda.map(function (m) { return byId[m.id] ? Object.assign({}, m, { link: byId[m.id].link, platform: byId[m.id].platform }) : m; });
-        var next = saveDefault && link
+        var next = saveDefault
           ? api("/api/sessions?resource=settings", { method: "PUT", body: { default_link: link } }).then(function (s) { useSettings(s.settings); })
           : Promise.resolve();
         return next.then(function () {
           toast(link
             ? T("Link changed on " + r.changed + " meeting" + (r.changed === 1 ? "" : "s") + (saveDefault ? ", and saved as your usual one ✓" : " ✓"),
               "اللينك اتغيّر في " + I18N.N(r.changed, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + (saveDefault ? "، واتحفظ كلينكك المعتاد ✓" : " ✓"))
-            : T("Link removed from " + r.changed + " meeting" + (r.changed === 1 ? "" : "s"),
-              "اللينك اتشال من " + I18N.N(r.changed, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"])));
+            : T("🎥 Google Meet on " + r.changed + " meeting" + (r.changed === 1 ? "" : "s") + ": the links are being made now",
+              "🎥 Google Meet في " + I18N.N(r.changed, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + ": اللينكات بتتعمل دلوقتي"));
+          if (!link) gsync.soon();
           Go.play("success");
           closeLinkAll();
         });
@@ -1364,6 +1384,45 @@
     $("#meetingForm").elements[k].addEventListener("input", planSeries);
     $("#meetingForm").elements[k].addEventListener("change", planSeries);
   });
+
+  /* ❓ Every time a client opens (owner, 2026-12-09): each past session of theirs with nothing logged asks
+     what happened. It happened → it is logged (the record form opens, filled in) · they missed → nothing
+     changes · I missed → their running packages last that many days longer (api/_lib/estate.js). */
+  function askMissed(cid) {
+    api("/api/sessions?resource=estate&part=missed&client_id=" + cid).then(function (r) {
+      var list = (r && r.missed) || [], name = firstName(state.detail && state.detail.client && state.detail.client.name) || T("the client", "العميل");
+      var next = function (i) {
+        if (i >= list.length || state.clientId !== cid || $("#view-client").hidden) return;
+        var m = list[i], d = new Date(m.starts_at), z = myZone();
+        var when = Meet.fmt(d, z, { weekday: "long", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(d, z);
+        ask("❓ " + T("Did this session happen?", "الجلسة دي حصلت؟") + (list.length > 1 ? " (" + (i + 1) + "/" + list.length + ")" : ""),
+          when + (m.topic ? " · " + m.topic : "") + " — " + T("Nothing is logged for it. If it was missed, who missed it?", "مفيش حاجة متسجّلة ليها. لو اتلغت، مين اللي غاب؟"),
+          [{ value: "held", label: "✅ " + T("It happened: log it", "حصلت: سجّلها"), cls: "btn--primary" },
+           { value: "client", label: "🙋 " + T(name + " missed it", name + " غاب") },
+           { value: "me", label: "🧑‍🏫 " + T("I missed it (+7 days on their package)", "أنا غبت (+7 أيام على باقته)") },
+           { value: "later", label: T("Later", "بعدين") }]
+        ).then(function (v) {
+          if (!v || v === "later") return;
+          return api("/api/sessions?resource=estate&part=missed", { method: "POST", body: { meeting_id: m.meeting_id, who: v, days: 7 } }).then(function (x) {
+            if (v === "held") {
+              var form = $("#addSessionForm");
+              stopEditSession();
+              form.elements.session_date.value = Meet.localFields(d, z).date;
+              form.elements.hours.value = Math.max(0.25, Math.round((m.duration_min || 60) / 15) / 4);
+              form.elements.topic.value = m.topic || "";
+              Go.wizard.review(form);
+              form.scrollIntoView({ behavior: "smooth", block: "center" });
+              return; // the rest wait for the next time the client opens, so the log is not lost under another popup
+            }
+            toast(v === "me" ? T("✅ Their package got " + (x.extended || 7) + " more days", "✅ باقته اتمدّت " + (x.extended || 7) + " أيام") : T("✅ Marked: " + name + " missed it", "✅ اتسجّل: " + name + " غاب"));
+            if (v === "me") openClient(cid);
+            next(i + 1);
+          });
+        }).catch(function (e) { toast(e.message, true); });
+      };
+      next(0);
+    }).catch(function () {});
+  }
 
   /* A question with more than two answers, which confirm() cannot ask.
      Resolves to the chosen button's value, or null if it was dismissed. */
@@ -3000,17 +3059,19 @@
     /* a temporary password for a client: make it, then copy / WhatsApp / email it (owner, 2026-12-02) */
     function resetPass(client, btn) {
       if (!client) return;
-      if (!confirm(T("Make a temporary password for " + client.name + "? Their current password stops working.", "تعمل باسورد مؤقت لـ " + client.name + "؟ الباسورد القديم هيبطل يشتغل."))) return;
+      /* owner, 2026-12-09: a reset clears the password: their link asks for a new one the next time it opens */
+      if (!confirm(T("Reset " + client.name + "'s password? Their current one stops working, and the next time they open their link it asks them to make a new one.", "تعمل ريسيت لباسورد " + client.name + "؟ الباسورد القديم هيبطل، وأول ما يفتح اللينك بتاعه هيطلب منه باسورد جديد."))) return;
       if (btn) btn.disabled = true;
-      api(P + "&do=reset_pass", { method: "POST", body: { client_id: client.id } }).then(function (d) {
+      api(P + "&do=reset_pass", { method: "POST", body: { client_id: client.id, open: true } }).then(function (d) {
         if (btn) btn.disabled = false;
         var first = String(client.name || "").split(" ")[0];
-        var msg = "Hi " + first + "! Your temporary password: " + d.temp + "\nOpen your page" + (d.link ? " " + d.link : "") + ", log in with it, then choose your own password.";
+        var msg = "Hi " + first + "! Your password was reset. Open your page" + (d.link ? " " + d.link : "") + " and choose a new password.";
+        d.temp = d.link || "";
         var phone = String(d.phone || "").replace(/[^\d]/g, "");
         var box = document.createElement("div"); box.className = "pw-dlg";
-        box.innerHTML = '<div class="pw-dlg__card"><div class="pw-dlg__ic">🔑</div><h3>' + esc(T("Temporary password for ", "باسورد مؤقت لـ ") + client.name) + "</h3>" +
+        box.innerHTML = '<div class="pw-dlg__card"><div class="pw-dlg__ic">🔑</div><h3>' + esc(T("Password reset for ", "ريسيت الباسورد لـ ") + client.name) + "</h3>" +
           '<button type="button" class="pw-dlg__code" data-pw-copy title="' + esc(T("Copy", "انسخ")) + '">' + esc(d.temp) + "<small>" + esc(T("tap to copy", "دوس عشان تنسخ")) + "</small></button>" +
-          '<p class="muted">' + esc(T("They log in with it once, then must pick their own.", "هيدخل بيه مرة واحدة، وبعدين لازم يختار باسورد خاص بيه.")) + "</p>" +
+          '<p class="muted">' + esc(T("Their link now asks for a new password when they open it. Send them the link.", "اللينك بتاعه دلوقتي هيطلب باسورد جديد أول ما يفتحه. ابعتله اللينك.")) + "</p>" +
           '<div class="pw-dlg__acts">' + (phone ? '<a class="btn btn--primary btn--sm pw-wa" target="_blank" rel="noopener" href="https://wa.me/' + phone + "?text=" + encodeURIComponent(msg) + '">🟢 WhatsApp</a>' : "") +
           (d.email ? '<button type="button" class="btn btn--ghost btn--sm" data-pw-mail>📧 ' + esc(T("Email it", "ابعته إيميل")) + "</button>" : "") +
           '<button type="button" class="btn btn--ghost btn--sm" data-pw-msg>📋 ' + esc(T("Copy message", "انسخ الرسالة")) + '</button></div><button type="button" class="pw-dlg__x" data-pw-x>' + esc(T("Done", "تمام")) + "</button></div>";
@@ -3019,9 +3080,9 @@
         box.addEventListener("click", function (ev) {
           var b = ev.target.closest("button"); if (ev.target === box || (b && b.hasAttribute("data-pw-x"))) { box.classList.remove("is-on"); setTimeout(function () { box.remove(); }, 200); return; }
           if (!b) return;
-          if (b.hasAttribute("data-pw-copy")) return copy(d.temp, T("Password copied", "الباسورد اتنسخ"));
+          if (b.hasAttribute("data-pw-copy")) return copy(d.temp, T("Link copied", "اللينك اتنسخ"));
           if (b.hasAttribute("data-pw-msg")) return copy(msg, T("Message copied", "الرسالة اتنسخت"));
-          if (b.hasAttribute("data-pw-mail")) { b.disabled = true; api(P + "&do=mail_pass", { method: "POST", body: { client_id: client.id, temp: d.temp } }).then(function () { toast("📧 " + T("Emailed to ", "اتبعت لـ ") + d.email); b.textContent = "✓ " + T("Emailed", "اتبعت"); }).catch(function (e) { toast(e.message, true); b.disabled = false; }); }
+          if (b.hasAttribute("data-pw-mail")) { b.disabled = true; api(P + "&do=mail_pass", { method: "POST", body: { client_id: client.id, temp: d.temp, open: true } }).then(function () { toast("📧 " + T("Emailed to ", "اتبعت لـ ") + d.email); b.textContent = "✓ " + T("Emailed", "اتبعت"); }).catch(function (e) { toast(e.message, true); b.disabled = false; }); }
         });
         if (cur && cur.id === client.id) fetchOverview();
         reqHome();
