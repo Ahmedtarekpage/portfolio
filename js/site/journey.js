@@ -984,7 +984,7 @@ if (VIEW !== "full") {
       `<a href="#reef" class="btn btn--primary">How I can help REEF <span class="btn__arrow" aria-hidden="true">↓</span></a>` +
       `<a href="#work" class="btn btn--cv">My work experience <span class="btn__arrow" aria-hidden="true">↓</span></a>`;
     const st = document.querySelector(".hero__stats"); if (st) st.remove();
-    document.querySelectorAll('.nav__menu, .nav__burger-sheet [data-view-link="full"], .nav__burger-sheet [data-view-link="educator"], .tabbar [data-view-tab="educator"], .tabbar [data-view-tab="full"]').forEach((el) => el.remove());
+    document.querySelectorAll('.footer__views, .nav__menu, .nav__burger-sheet [data-view-link="full"], .nav__burger-sheet [data-view-link="educator"], .tabbar [data-view-tab="educator"], .tabbar [data-view-tab="full"]').forEach((el) => el.remove());
   }
   if (VIEW === "product") {
     const acts = document.querySelector(".hero__actions");

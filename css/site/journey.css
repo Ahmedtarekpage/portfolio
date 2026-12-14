@@ -1801,3 +1801,10 @@ main > section[id] { scroll-margin-top: 84px; }
 .btn--li { position: relative; }
 .btn--li:hover::after { opacity: 1; transform: translate(-50%, 0); }
 body[data-view="product"] .hero__scroll { display: none; }
+/* Phones: cards that slide in from the side and the photo glow must never widen the page */
+body[data-view="product"] main, body[data-view="product"] .hero { overflow-x: clip; }
+@media (max-width: 600px) {
+  .cv-fab { padding: 9px 14px; font-size: .82rem; gap: 6px; right: 12px; box-shadow: 0 10px 24px -12px rgba(23,24,31,.6); }
+  .cv-fab svg { width: 14px; height: 14px; }
+  .footer__credit { text-align: left; }
+}
