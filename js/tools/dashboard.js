@@ -366,10 +366,51 @@
       $("#tab-content").hidden = t.dataset.tab !== "content";
       $("#tab-media").hidden = t.dataset.tab !== "media";
       $("#tab-news").hidden = t.dataset.tab !== "news";
+      $("#tab-visits").hidden = t.dataset.tab !== "visits";
+      if (t.dataset.tab === "visits") loadVisits();
       if (t.dataset.tab === "media") renderMedia();
       if (t.dataset.tab === "news") loadNewsletter();
     });
   });
+
+  /* ---------- visitors (the private log behind /product) ---------- */
+
+  var visits = [];
+  function esc(x) { return String(x == null ? "" : x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function dubai(d) {
+    return new Date(d).toLocaleString("en-GB", { timeZone: "Asia/Dubai", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+  function dur(s) { s = +s || 0; return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + (s % 60) + "s"; }
+  var SEC = { reef: "REEF plan", how: "How I work", work: "Projects", educator: "Education", skills: "Skills", contact: "Contact", hero: "Intro" };
+  function renderVisits() {
+    var onlyReef = $("#visitsFilter").value === "reef", mine = $("#visitsMine").checked;
+    var rows = visits.filter(function (v) { return (!onlyReef || /for=reef/i.test(v.path)) && (mine || !v.owner); });
+    // "Visit #": how many times this same place + device has opened it, oldest first
+    var count = {}, nth = {};
+    rows.slice().reverse().forEach(function (v) { var k = v.city + "|" + v.country + "|" + v.device; count[k] = (count[k] || 0) + 1; nth[v.id] = count[k]; });
+    var people = Object.keys(count).length;
+    $("#visitsSum").innerHTML = rows.length
+      ? "<b>" + rows.length + "</b> opens · <b>" + people + "</b> different place/device · last: <b>" + esc(dubai(rows[0].opened_at)) + "</b>"
+        + (rows.some(function (v) { return v.cv; }) ? " · <b>CV downloaded</b> ✅" : "")
+      : T("No visits yet. They show up here the moment someone opens the link.", "لسه مفيش زيارات. أول ما حد يفتح اللينك هتظهر هنا.");
+    $("#visitsTable tbody").innerHTML = rows.map(function (v) {
+      var where = [v.city, v.country].filter(Boolean).join(", ") || "—";
+      var reached = (v.sections || "").split(",").filter(Boolean).map(function (k) { return SEC[k] || k; }).join(", ");
+      var k = v.city + "|" + v.country + "|" + v.device;
+      return "<tr" + (v.owner ? ' class="muted"' : "") + "><td>" + esc(dubai(v.opened_at)) + (v.owner ? " <em>(you)</em>" : "") + "</td><td>" + esc(where) + "</td><td>" + esc(v.device) + "</td>"
+        + "<td>" + nth[v.id] + (count[k] > 1 ? " of " + count[k] : "") + "</td><td>" + dur(v.secs) + "</td><td>" + (v.depth || 0) + "%</td>"
+        + "<td>" + esc(reached || "—") + "</td><td>" + (v.cv ? "✅" : "") + "</td><td>" + (v.linkedin ? "✅" : "") + "</td><td>" + esc(v.referrer || "direct / email") + "</td></tr>";
+    }).join("");
+  }
+  function loadVisits() {
+    $("#visitsSum").textContent = T("Loading…", "بيحمّل…");
+    api("/api/cms?resource=visits").then(function (d) { visits = d.visits || []; renderVisits(); })
+      .catch(function (e) { $("#visitsSum").textContent = e.message; });
+  }
+  $("#visitsFilter").addEventListener("change", renderVisits);
+  $("#visitsMine").addEventListener("change", renderVisits);
+  $("#btnReloadVisits").addEventListener("click", loadVisits);
+  if (location.hash === "#visits") setTimeout(function () { var b = document.querySelector('.dash-tab[data-tab="visits"]'); if (b) b.click(); }, 0);
 
   /* ---------- media ---------- */
 

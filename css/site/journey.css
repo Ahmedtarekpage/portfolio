@@ -1777,3 +1777,27 @@ body[data-view="product"] .hero__sub { overflow-wrap: anywhere; }
   .trk .prod, #eduTimeline .prod { padding: 20px 16px 18px; }
   .prod__shot.has-cap img { width: 190px; height: 120px; }
 }
+
+/* links from the REEF pitch down to the proof */
+.reef__jump, .case__link { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: .95rem; color: var(--blue); text-decoration: none; border-bottom: 1.5px solid rgba(114,99,201,.35); padding-bottom: 2px; transition: border-color .25s, gap .25s; }
+.reef__jump:hover, .case__link:hover { border-color: var(--blue); gap: 12px; }
+.reef__jump span, .case__link span { display: inline-block; animation: jump-nudge 2.2s ease-in-out infinite; }
+@keyframes jump-nudge { 0%, 70%, 100% { transform: none; } 82% { transform: translateY(4px); } }
+.reef__jump { margin: -18px 0 28px; }
+.case__link { margin-top: 18px; }
+@media (prefers-reduced-motion: reduce) { .reef__jump span, .case__link span { animation: none; } }
+
+.btn__arrow { display: inline-block; margin-left: 4px; transition: transform .3s cubic-bezier(.3,1.5,.5,1); }
+.btn:hover .btn__arrow { transform: translateY(3px); }
+
+main > section[id] { scroll-margin-top: 84px; }
+
+/* LinkedIn button in the product hero */
+.btn--li { display: inline-flex; align-items: center; gap: 8px; background: #fff; color: #0a66c2; border: 1.5px solid rgba(10,102,194,.35); }
+.btn--li:hover { background: #0a66c2; color: #fff; border-color: #0a66c2; }
+.btn--li { width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; }
+.btn--li svg { width: 20px; height: 20px; }
+.btn--li::after { content: "LinkedIn"; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translate(-50%, 4px); background: var(--ink); color: #fff; font-size: .75rem; padding: 4px 9px; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; white-space: nowrap; }
+.btn--li { position: relative; }
+.btn--li:hover::after { opacity: 1; transform: translate(-50%, 0); }
+body[data-view="product"] .hero__scroll { display: none; }

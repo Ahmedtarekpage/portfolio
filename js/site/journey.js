@@ -815,13 +815,20 @@ function renderCards() {
   renderInto("timeline", onCv(JOBS));
   const skillsGrid = document.getElementById("skillsGrid");
   if (skillsGrid) {
-    const PM_SKILLS = /Product|AI|Engineering|Methodologies/;
-    const NOT_PM = ["Google Classroom", "Moodle / Blackboard", "PCB Design (Eagle)", "SOLIDWORKS / CAD", "Selenium", "Web Scraping", "Slack", "Computer Vision / OpenCV"];
-    skillsGrid.innerHTML = SKILLS.filter((s) => VIEW !== "product" || PM_SKILLS.test(s.title)).map(
+    // /product carries the CV's skill groups word for word, plus what the page proves.
+    const SKILLS_PM = [
+      { title: "Product", chips: ["Product management", "Product Owner", "Product strategy", "Product road mapping", "Product discovery", "User research", "User stories", "Backlog management", "Sprint planning", "Prioritisation", "PRDs", "Business cases", "Go-to-market strategy", "Pricing", "KPIs / OKRs", "Stakeholder management", "Cross-functional team leadership", "Agile", "Scrum", "Kanban"] },
+      { title: "Growth & Data", chips: ["SEO", "GEO (AI-search optimisation)", "A/B testing & experimentation", "Product analytics", "Data analysis", "SQL", "Data-driven decision making", "Usability testing"] },
+      { title: "Technical & AI", chips: ["Python", "REST APIs", "Microservices", "SDLC", "CI/CD & DevOps pipelines", "Generative AI", "Large language models (LLM)", "AI agents", "Prompt engineering", "Claude-assisted development"] },
+      { title: "3D, VR & Native Mobile", chips: ["Matterport", "3D models", "VR experiences", "3D web", "Native mobile apps", "iOS", "Android", "Web platforms & dashboards"] },
+      { title: "Tools", chips: ["Jira", "Confluence", "Figma", "Notion", "Amplitude", "Mixpanel", "Google Search Console", "Postman", "Power BI", "n8n", "Git"] },
+      { title: "Domains", chips: ["Government (B2G) programmes", "B2C & B2B SaaS", "Marketplaces & booking platforms", "Payments", "AI products", "Video DRM", "EdTech"] },
+    ];
+    skillsGrid.innerHTML = (VIEW === "product" ? SKILLS_PM : SKILLS).map(
       (s, i) => `
       <div class="skillcat reveal" style="--d:${i * 0.08}s">
         <h3>${t(s.title)}</h3>
-        <div class="skillcat__chips">${s.chips.filter((c) => VIEW !== "product" || !NOT_PM.includes(c)).map((c) => `<span class="chip">${c}</span>`).join("")}</div>
+        <div class="skillcat__chips">${s.chips.map((c) => `<span class="chip">${c}</span>`).join("")}</div>
       </div>`
     ).join("");
   }
@@ -971,9 +978,20 @@ if (VIEW !== "full") {
     // The REEF section already carries the numbers and the way of working,
     // so drop the repeats and the side doors to the teaching pages.
     document.body.classList.add("for-reef");
+    // Hero buttons = the three things a CEO wants next.
+    const acts = document.querySelector(".hero__actions");
+    if (acts) acts.innerHTML =
+      `<a href="#reef" class="btn btn--primary">How I can help REEF <span class="btn__arrow" aria-hidden="true">↓</span></a>` +
+      `<a href="#work" class="btn btn--cv">My work experience <span class="btn__arrow" aria-hidden="true">↓</span></a>`;
     const st = document.querySelector(".hero__stats"); if (st) st.remove();
     document.querySelectorAll('.nav__menu, .nav__burger-sheet [data-view-link="full"], .nav__burger-sheet [data-view-link="educator"], .tabbar [data-view-tab="educator"], .tabbar [data-view-tab="full"]').forEach((el) => el.remove());
   }
+  if (VIEW === "product") {
+    const acts = document.querySelector(".hero__actions");
+    if (acts) acts.insertAdjacentHTML("beforeend",
+      `<a href="https://www.linkedin.com/in/ahmedtarekai" target="_blank" rel="noopener" class="btn btn--li" aria-label="LinkedIn profile (opens in a new tab)"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg></a>`);
+  }
+  if (VIEW === "product") visitLog();
   const ORDER = {
     full: ["about", "educator", "builder", "work", "skills", "contact"],
     product: FOR_REEF ? ["reef", "work", "educator", "skills", "contact"] : ["how", "work", "educator", "skills", "contact"],
@@ -992,7 +1010,7 @@ if (VIEW !== "full") {
   });
   // point the hero primary button at the first content section of this view
   const primary = document.querySelector(".hero__actions .btn--primary");
-  if (primary) primary.setAttribute("href", VIEW === "product" ? "#work" : "#educator");
+  if (primary) primary.setAttribute("href", VIEW === "product" ? (FOR_REEF ? "#reef" : "#work") : "#educator");
   // the persona switcher is redundant on a single-identity page (and links to removed sections)
   if (VIEW !== "full") { const persona = document.querySelector(".persona"); if (persona) persona.remove(); }
   // the portrait belongs to /product only; there the stats speak to a hiring manager
@@ -1042,6 +1060,7 @@ function buildProductExtras(main) {
         <div class="reef__kpis">
           ${[1, 2, 3, 4].map((n) => `<div class="reef__kpi reveal" style="--d:${n * 0.08}s"><b data-i18n="reef.k${n}n"></b><span data-i18n="reef.k${n}"></span></div>`).join("")}
         </div>
+        <a class="reef__jump" href="#work">See the projects behind these numbers <span aria-hidden="true">↓</span></a>
         <ul class="reef__fit">
           ${[1, 2, 3].map((n) => `<li class="reveal" style="--d:${0.3 + n * 0.08}s"><span class="reef__tick">✓</span><span data-i18n="reef.f${n}"></span></li>`).join("")}
         </ul>
@@ -1063,6 +1082,7 @@ function buildProductExtras(main) {
             <div class="case__row" style="--r:5"><dt>KPIs</dt><dd>% of installments paid on time · days to collect · support tickets per buyer · monthly active buyers.</dd></div>
           </dl>
           <div class="case__gate"><span>Decision gate</span>Roll out to every project only if on-time installments improve by 10% or more in the pilot.</div>
+          <a class="case__link" href="#work">This is how I worked on every project below <span aria-hidden="true">↓</span></a>
         </div>
       </div>
     </section>`));
@@ -1096,6 +1116,48 @@ function buildProductExtras(main) {
   document.body.appendChild(fab);
   const heroEl = document.getElementById("hero");
   if (heroEl) new IntersectionObserver(([e]) => fab.classList.toggle("on", !e.isIntersecting), { threshold: 0.15 }).observe(heroEl);
+}
+
+/* Private visitor log for /product (owner's dashboard → Visitors). One row per page open:
+   time, city, device (filled in by the server), how far they scrolled, how long they read,
+   which sections they reached, and whether they took the CV or opened LinkedIn.
+   No cookie and nothing stored on the visitor's device. */
+function visitLog() {
+  if (!/^https?:$/.test(location.protocol) || /^(localhost|127\.)/.test(location.hostname)) return;
+  const v = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, "");
+  const path = location.pathname + location.search;
+  const t0 = Date.now(); let shown = 0, shownAt = document.hidden ? 0 : t0, depth = 0, pings = 0;
+  const seen = [];
+  const secs = () => Math.round((shown + (shownAt ? Date.now() - shownAt : 0)) / 1000);
+  const send = (e) => {
+    try {
+      fetch("/api/cms?resource=visits", {
+        method: "POST", keepalive: true, credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ v, e, path, d: depth, s: secs(), sec: seen.join(","), ref: e === "open" ? (document.referrer ? new URL(document.referrer).hostname : "") : undefined }),
+      }).catch(() => {});
+    } catch (_) {}
+  };
+  send("open");
+  addEventListener("scroll", () => {
+    const h = document.documentElement.scrollHeight - innerHeight;
+    if (h > 0) depth = Math.max(depth, Math.round((scrollY / h) * 100));
+  }, { passive: true });
+  const io = new IntersectionObserver((es) => es.forEach((en) => {
+    if (en.isIntersecting && !seen.includes(en.target.id)) { seen.push(en.target.id); }
+  }), { threshold: 0.25 });
+  document.querySelectorAll("main > section[id]").forEach((el) => io.observe(el));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (shownAt) shown += Date.now() - shownAt; shownAt = 0; send("ping"); }
+    else shownAt = Date.now();
+  });
+  const iv = setInterval(() => { if (!document.hidden) send("ping"); if (++pings >= 40) clearInterval(iv); }, 30000);
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest && ev.target.closest("a");
+    if (!a) return;
+    if (a.matches('[data-cta="resume"], [href$=".pdf"]')) send("cv");
+    else if (/linkedin\.com/.test(a.href)) send("linkedin");
+  }, true);
 }
 
 /* The product track: the line fills as you scroll, each stop lights up as you reach it. */
@@ -1225,6 +1287,16 @@ function applyViewMeta() {
 })();
 
 // initial paint
+// In-page links (#reef, #work, …) glide to their section under the fixed nav,
+// the same on the live site and in a local preview with a <base> tag.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  const id = a && a.getAttribute("href").slice(1);
+  const el = id && document.getElementById(id);
+  if (!el) return;
+  e.preventDefault();
+  el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+});
 renderCards();
 applyStatic();
 trackMotion();

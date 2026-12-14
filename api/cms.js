@@ -12,6 +12,11 @@
 //   POST   /api/cms?resource=newsletter&action=preview -> { html }         (authed)
 //   POST   /api/cms?resource=newsletter&action=send    -> one chunk        (authed)
 //   DELETE /api/cms?resource=newsletter&id=N                               (authed)
+// Visits (?resource=visits) — the private visitor log for /product (owner, 2026-12-14):
+//   POST   /api/cms?resource=visits  -> { v, e, path, ref, d, s, sec }  PUBLIC, from the page itself
+//   GET    /api/cms?resource=visits  -> { visits: [...] }                (authed)
+// No IP and no cookie is kept: one row per page open, with the time, the
+// city Vercel resolves, the device, and what was read or clicked.
 // Media (?resource=media):
 //   GET    /api/cms?resource=media&id=N   -> the file, immutable-cached            PUBLIC
 //   GET    /api/cms?resource=media        -> { media: [...] } metadata             (authed)
@@ -23,7 +28,8 @@
 // the line. Splitting them back out will fail the deploy.
 import crypto from "node:crypto";
 import { db } from "./_lib/db.js";
-import { withErrors, json, requireAuth } from "./_lib/util.js";
+import { withErrors, json, requireAuth, isAuthed } from "./_lib/util.js";
+import { push } from "./_lib/push.js";
 import { mailConfig, renderEmail, renderText, sendBatch } from "./_lib/mail.js";
 
 const KINDS = new Set(["text", "rich", "html", "src", "href"]);
@@ -299,8 +305,89 @@ async function handleNewsletter(req, res, sql) {
   return json(res, 405, { error: "Method not allowed" });
 }
 
+/* ---------- visits ---------- */
+
+let visitsReady = null;
+function visitsTable(sql) {
+  if (!visitsReady) visitsReady = sql`CREATE TABLE IF NOT EXISTS page_visits (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    opened_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    city TEXT, region TEXT, country TEXT,
+    device TEXT, referrer TEXT,
+    depth INTEGER NOT NULL DEFAULT 0,
+    secs INTEGER NOT NULL DEFAULT 0,
+    sections TEXT NOT NULL DEFAULT '',
+    cv BOOLEAN NOT NULL DEFAULT false,
+    linkedin BOOLEAN NOT NULL DEFAULT false,
+    owner BOOLEAN NOT NULL DEFAULT false
+  )`.then(() => sql`CREATE INDEX IF NOT EXISTS page_visits_opened_idx ON page_visits (opened_at DESC)`)
+    .catch((e) => { visitsReady = null; throw e; });
+  return visitsReady;
+}
+
+function deviceOf(ua) {
+  ua = String(ua || "");
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? (/Mobile/.test(ua) ? "Android phone" : "Android tablet")
+    : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "Other";
+  const app = /LinkedInApp/i.test(ua) ? "LinkedIn app" : /Outlook/i.test(ua) ? "Outlook" : /FBAN|FBAV/.test(ua) ? "Facebook app"
+    : /Instagram/.test(ua) ? "Instagram app" : /WhatsApp/i.test(ua) ? "WhatsApp" : /GSA\//.test(ua) ? "Google app"
+    : /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox|FxiOS/.test(ua) ? "Firefox"
+    : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  return app ? `${os} · ${app}` : os;
+}
+
+const hdr = (req, k) => { try { return decodeURIComponent(String(req.headers[k] || "")).slice(0, 80); } catch { return String(req.headers[k] || "").slice(0, 80); } };
+
+async function handleVisits(req, res, sql) {
+  await visitsTable(sql);
+  if (req.method === "POST") {
+    let b = req.body || {};
+    if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } }
+    const id = String(b.v || "");
+    const path = String(b.path || "").slice(0, 200);
+    if (!/^[a-z0-9]{8,40}$/i.test(id) || !path.startsWith("/product")) return json(res, 204, {});
+    const depth = Math.max(0, Math.min(100, Math.round(Number(b.d) || 0)));
+    const secs = Math.max(0, Math.min(6 * 3600, Math.round(Number(b.s) || 0)));
+    const sec = String(b.sec || "").replace(/[^a-z0-9,-]/gi, "").slice(0, 200);
+    if (b.e === "open") {
+      const owner = isAuthed(req);
+      const city = hdr(req, "x-vercel-ip-city"), region = hdr(req, "x-vercel-ip-country-region"), country = hdr(req, "x-vercel-ip-country");
+      const device = deviceOf(req.headers["user-agent"]);
+      const ref = String(b.ref || "").slice(0, 120);
+      const rows = await sql`INSERT INTO page_visits (id, path, city, region, country, device, referrer, owner)
+        VALUES (${id}, ${path}, ${city}, ${region}, ${country}, ${device}, ${ref}, ${owner})
+        ON CONFLICT (id) DO NOTHING RETURNING id`;
+      if (rows.length && !owner && /for=reef/i.test(path)) {
+        const where = [city, country].filter(Boolean).join(", ") || "Unknown place";
+        try { await push(sql, null, { title: "REEF page opened 👀", body: `${where} · ${device}`, url: "/dashboard#visits", tag: "visit-" + id }); } catch (e) { console.error("push", e && e.message); }
+      }
+      return json(res, 200, { ok: true });
+    }
+    await sql`UPDATE page_visits SET last_at = now(),
+      depth = GREATEST(depth, ${depth}), secs = GREATEST(secs, ${secs}),
+      sections = CASE WHEN ${sec} = '' THEN sections ELSE ${sec} END,
+      cv = cv OR ${b.e === "cv"}, linkedin = linkedin OR ${b.e === "linkedin"}
+      WHERE id = ${id} AND opened_at > now() - interval '1 day'`;
+    return json(res, 200, { ok: true });
+  }
+  if (!requireAuth(req, res)) return;
+  if (req.method === "GET") {
+    const visits = await sql`SELECT id, path, opened_at, last_at, city, region, country, device, referrer, depth, secs, sections, cv, linkedin, owner
+      FROM page_visits ORDER BY opened_at DESC LIMIT 500`;
+    return json(res, 200, { visits });
+  }
+  if (req.method === "DELETE" && req.query.id) {
+    await sql`DELETE FROM page_visits WHERE id = ${String(req.query.id)}`;
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 405, { error: "Method not allowed" });
+}
+
 export default withErrors(async (req, res) => {
   const sql = await db();
+  if (req.query.resource === "visits") return handleVisits(req, res, sql);
   if (req.query.resource === "media") return handleMedia(req, res, sql);
   if (req.query.resource === "newsletter") return handleNewsletter(req, res, sql);
 

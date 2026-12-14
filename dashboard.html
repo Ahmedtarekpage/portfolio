@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/tools/app.css?v=15" />
-  <link rel="stylesheet" href="css/tools/dashboard.css?v=7" />
+  <link rel="stylesheet" href="css/tools/dashboard.css?v=8" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=50" />
@@ -97,6 +97,7 @@
         <button class="dash-tab is-on" data-tab="content" data-ar="المحتوى">Content</button>
         <button class="dash-tab" data-tab="media" data-ar="مكتبة الوسائط">Media library</button>
         <button class="dash-tab" data-tab="news" data-ar="النشرة">Newsletter</button>
+        <button class="dash-tab" data-tab="visits" data-ar="الزوّار">Visitors</button>
       </nav>
 
       <!-- ---------- CONTENT ---------- -->
@@ -130,6 +131,26 @@
         <div id="mediaGrid" class="media-grid"></div>
       </div>
 
+
+      <!-- ---------- VISITORS ---------- -->
+      <div id="tab-visits" class="dash-panel" hidden>
+        <div class="dash-toolbar">
+          <select id="visitsFilter" class="dash-filter">
+            <option value="reef">REEF link only (/product?for=reef)</option>
+            <option value="product">All /product visits</option>
+          </select>
+          <label class="muted"><input type="checkbox" id="visitsMine" /> <span data-ar="اعرض زياراتي أنا">Show my own visits</span></label>
+          <button id="btnReloadVisits" class="btn btn--ghost btn--sm" data-ar="تحديث">Refresh</button>
+        </div>
+        <p class="muted dash-hint" data-ar="كل سطر = مرة اتفتحت فيها الصفحة. الوقت بتوقيت دبي. نفس المدينة ونفس الجهاز غالبًا نفس الشخص.">Each row is one time the page was opened. Times are Dubai time. Same city + same device is most likely the same person.</p>
+        <div class="visits-sum" id="visitsSum"></div>
+        <div class="table-scroll">
+          <table class="table" id="visitsTable">
+            <thead><tr><th>When (Dubai)</th><th>Where</th><th>Device</th><th>Visit #</th><th>Read for</th><th>Scrolled</th><th>Reached</th><th>CV</th><th>LinkedIn</th><th>From</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
 
       <!-- ---------- NEWSLETTER ---------- -->
       <div id="tab-news" class="dash-panel" hidden>
@@ -231,6 +252,6 @@
 
   <script src="js/tools/theme.js?v=5"></script>
   <script src="js/tools/go.js?v=6"></script>
-  <script src="js/tools/dashboard.js?v=9"></script>
+  <script src="js/tools/dashboard.js?v=10"></script>
 </body>
 </html>
