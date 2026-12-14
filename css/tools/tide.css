@@ -1208,3 +1208,7 @@ html:not([data-theme="light"]) .plan-meets__row { background: rgba(255, 255, 255
 .wz-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .wz-legend__cap { border-top: 2px dashed #FF6B5B; height: 0 !important; border-radius: 0 !important; width: 16px !important; }
 @media (max-width: 640px) { .wz-col__track { width: 40px; height: 180px; } .wz-cols { grid-template-columns: repeat(3, 1fr); } }
+/* ⭐ quick Top 3 picker on a block */
+.t3-pick { position: relative; display: inline-grid; place-items: center; min-width: 34px; height: 30px; padding: 0 6px; border-radius: 9px; border: 1px dashed rgba(127,127,127,.45); cursor: pointer; font-size: .85rem; }
+.t3-pick.is-on { border: 1px solid var(--t3); background: color-mix(in srgb, var(--t3) 16%, transparent); }
+.t3-pick select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }

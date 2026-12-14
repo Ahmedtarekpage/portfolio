@@ -465,7 +465,8 @@
   // Calendar or into the Today tab for an earlier day
   // owner, 2026-11-27: the plan starts on Monday 30 Nov. Before it a day has no plan; as the one exception the
   // "Tomorrow" button opens that first day, so it can be planned ahead as if it were tomorrow.
-  var PLAN_START = "2026-12-14";   // the full plan starts Monday 14 Dec (owner, 2026-12-07; was Mon 7 Dec, and Fri 4 Dec before that)
+  var PLAN_START = "2026-12-21";   // (owner, 2026-12-15: "delete all data and make me start from next Monday") Mon 21 Dec
+  // (before: Mon 14 Dec, owner 2026-12-07; Mon 7 Dec and Fri 4 Dec before that)
   // days before the start that still run something: Sat 5 Dec is planning only (owner, 2026-12-04: "plan only, the exception")
   var PRE = {};
   function before(k) { return k < PLAN_START && !(PRE[k] && W && W.dates && W.dates[k] && W.dates[k].plan); }
@@ -666,13 +667,22 @@
   function setWork(a) { var o = curOv(); if (o) o.work = a; else W.days[tpl(sel)] = a; }
   function find(id) { return mdRows().concat(work()).filter(function (x) { return x.id === id; })[0]; }
   function drop1(id) { setMd(mdRows().filter(function (x) { return x.id !== id; })); setWork(work().filter(function (x) { return x.id !== id; })); }
-  function isDone(id) { var o = curOv(); return !!(o && o.done && o.done[id]); }
+  /* My week on today's square ticks the real day too (owner, 2026-12-15: "every task, done today") */
+  function weekToday() { return mode !== "today" && W && iso(dateOf(sel)) === iso(new Date()); }
+  function canTick() { return mode === "today" ? viewOff <= 0 : weekToday(); }
+  function isDone(id) { var o = curOv() || (weekToday() && W.dates ? W.dates[iso(new Date())] : null); return !!(o && o.done && o.done[id]); }
 
   /* ---------- storage ---------- */
   function adopt(d) {
     doc = d && typeof d === "object" && !Array.isArray(d) ? d : {};
     // a first visit saves the new week straight away, so its rows keep the same ids
     if (doc.week && doc.week.days) W = doc.week; else { W = seed(); moved = true; }
+    /* (owner, 2026-12-15) a clean start from Mon 21 Dec: everything the week card saved (week, modes, ticks, job log,
+       meetings, reminders, board) goes, once. The old week is kept whole in doc.weekBackup20261215 first. */
+    if (!W.fresh1221) {
+      if (doc.week && doc.week.days && !doc.weekBackup20261215) doc.weekBackup20261215 = JSON.parse(JSON.stringify(doc.week));
+      W = seed(); W.fresh1221 = true; moved = true;
+    }
     // an older week is replaced by the new one; the job log is kept, and so is the old week (prev)
     if (W.v !== WEEK_V) {
       var fresh = seed();
@@ -680,6 +690,7 @@
       if (Array.isArray(W.meetings)) fresh.meetings = W.meetings;
       if (W.weekend) fresh.weekend = W.weekend;
       if (W.modes) fresh.modes = W.modes;
+      if (W.fresh1221) fresh.fresh1221 = true;
       // past days keep what happened; today and later follow the new week (prayer ticks kept)
       if (W.dates) { var tk = iso(new Date()); fresh.dates = {}; Object.keys(W.dates).forEach(function (k) {
         if (k < tk) fresh.dates[k] = W.dates[k];
@@ -753,7 +764,8 @@
           // the desk (or another device) saved first: keep its document, put this week on top, try once more
           return r.json().then(function (d) {
             if (next) rev = next;
-            var mine = W; doc = d && typeof d === "object" ? d : {}; doc.week = mine;
+            var mine = W, bk = doc.weekBackup20261215; doc = d && typeof d === "object" ? d : {}; doc.week = mine;
+            if (bk && !doc.weekBackup20261215) doc.weekBackup20261215 = bk;
             if (retry) return put(false);
             throw new Error("conflict");
           });
@@ -801,13 +813,13 @@
     else if (pm && live && x.pomo && pm.cycle) extra += '<em class="day-now' + (pm.focus ? "" : " day-now--break") + '">' + (pm.focus ? "🍅 " + esc(T("Focus", "تركيز")) : "☕ " + esc(T("Break", "بريك"))) + " · " + pm.cycle + "/" + pm.cycles + " · " + esc(T(pm.left + " min left", "فاضل " + pm.left + " دقيقة")) + "</em>";
     var t3 = topOf(x), t3d = TOP3.filter(function (t) { return t.k === t3; })[0];
     if (t3d) extra = ' <i class="day-tag day-tag--top3" style="--t3:' + t3d.c + '">⭐ ' + t3d.ico + " " + esc(T(t3d.en, t3d.ar)) + "</i>" + extra;
-    var dn = mode === "today" && isDone(x.id);
+    var dn = canTick() && isDone(x.id);
     return '<li class="week-row has-cat' + (live ? " is-now" : "") + (past ? " is-past" : "") + (dn ? " is-done" : "") + '" data-id="' + x.id + '" style="--cat:' + CAT[cat].c + '">' +
       '<button type="button" class="week-row__grip" data-drag aria-label="' + esc(T("Drag to move", "اسحب عشان تنقل")) + '" title="' + esc(T("Drag to move", "اسحب عشان تنقل")) + '">⠿</button>' +
       (x.from ? stub(x.from, x.to, cat, "", ownIco(x)) : '<b dir="ltr" class="cat-stub" style="--cat:' + CAT[cat].c + '" data-ico="' + CAT[cat].ico + '"><span class="cat-stub__ico">' + CAT[cat].ico + "</span><strong>--:--</strong></b>") +
       '<span><b class="day-title">' + esc(x.text || T(x.en, x.ar)) + "</b>" + extra + body + "</span>" +
       (live ? '<i class="badge">' + esc(T("now", "دلوقتي")) + "</i>" : "") +
-      '<span class="week-row__acts">' + (mode === "today" && viewOff <= 0 ? '<button type="button" class="iconbtn day-tick' + (dn ? " is-on" : "") + '" data-done="' + x.id + '" aria-pressed="' + dn + '" title="' + esc(T("Done", "خلصت")) + '">' + (dn ? "✓" : "○") + "</button>" : "") + '<button type="button" class="iconbtn" data-edit aria-label="' + esc(T("Edit", "عدّل")) + '" title="' + esc(T("Edit", "عدّل")) + '">✎</button>' +
+      '<span class="week-row__acts">' + t3Pick(x) + (canTick() ? '<button type="button" class="iconbtn day-tick' + (dn ? " is-on" : "") + '" data-done="' + x.id + '" aria-pressed="' + dn + '" title="' + esc(T("Done", "خلصت")) + '">' + (dn ? "✓" : "○") + "</button>" : "") + '<button type="button" class="iconbtn" data-edit aria-label="' + esc(T("Edit", "عدّل")) + '" title="' + esc(T("Edit", "عدّل")) + '">✎</button>' +
       '<button type="button" class="iconbtn" data-del aria-label="' + esc(T("Delete", "امسح")) + '" title="' + esc(T("Delete", "امسح")) + '">✕</button></span></li>';
   }
 
@@ -825,7 +837,7 @@
         (p.kind === "pray" ? ' <i class="day-tag">' + esc(T("no work", "مفيش شغل")) + "</i>" : "") + "</span>" +
       (live ? '<i class="badge">' + esc(T("now", "دلوقتي")) + "</i>" : "") +
       (p.kind === "meet" && p.link ? '<a class="btn btn--ghost btn--sm" href="' + esc(p.link) + '" target="_blank" rel="noopener">🔗 ' + esc(T("Join", "ادخل")) + "</a>" : "") +
-      (mode === "today" && viewOff <= 0 && p.kind === "pray" ? '<span class="week-row__acts"><button type="button" class="iconbtn day-tick' + (isDone("pray:" + p.k) ? " is-on" : "") + '" data-done="pray:' + p.k + '" title="' + esc(T("Prayed", "صليت")) + '">' + (isDone("pray:" + p.k) ? "✓" : "○") + "</button></span>" : "") +
+      (canTick() && p.kind === "pray" ? '<span class="week-row__acts"><button type="button" class="iconbtn day-tick' + (isDone("pray:" + p.k) ? " is-on" : "") + '" data-done="pray:' + p.k + '" title="' + esc(T("Prayed", "صليت")) + '">' + (isDone("pray:" + p.k) ? "✓" : "○") + "</button></span>" : "") +
       (p.kind === "meet" && p.mine ? '<span class="week-row__acts"><button type="button" class="iconbtn" data-meet-del="' + esc(p.id) + '" aria-label="' + esc(T("Delete the meeting", "امسح الميعاد")) + '" title="' + esc(T("Delete the meeting", "امسح الميعاد")) + '">✕</button></span>' : "") +
       "</li>";
   }
@@ -1092,6 +1104,14 @@
     var c = x && x.kind === "pray" ? "deen" : catOf(x);
     for (var i = 0; i < TOP3.length; i++) if (TOP3[i].cats.indexOf(c) > -1) return TOP3[i].k;
     return null;
+  }
+  /* ⭐ on every block: keep its own category and also count it in a Top 3 (food → fitness, say) */
+  function t3Pick(x) {
+    var cur = x.top == null ? "auto" : x.top, t = topOf(x), td = TOP3.filter(function (q) { return q.k === t; })[0];
+    return '<label class="t3-pick' + (td ? " is-on" : "") + '"' + (td ? ' style="--t3:' + td.c + '"' : "") + ' title="' + esc(T("Count it in a Top 3 (it keeps its own category)", "احسبه في أهم 3 (ويفضل بنوعه)")) + '"><span>' + (td ? "⭐" + td.ico : "☆") + "</span>" +
+      '<select data-t3pick="' + x.id + '" aria-label="' + esc(T("Top 3", "أهم 3")) + '"><option value="auto"' + (cur === "auto" ? " selected" : "") + ">⭐ " + esc(T("By category", "حسب النوع")) + "</option>" +
+      TOP3.map(function (q) { return '<option value="' + q.k + '"' + (cur === q.k ? " selected" : "") + ">" + q.ico + " " + esc(T("Also in " + q.en, "كمان في " + q.ar)) + "</option>"; }).join("") +
+      '<option value=""' + (cur === "" ? " selected" : "") + ">✕ " + esc(T("Not in Top 3", "مش من أهم 3")) + "</option></select></label>";
   }
   function qStart() { var n = new Date(), q = iso(new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1, 12)); return q < PLAN_START ? PLAN_START : q; }
   function quarterTally() {
@@ -1868,7 +1888,7 @@
       ids.forEach(function (id) { if (allOn) delete ov3.done[id]; else if (!ov3.done[id]) ov3.done[id] = at; });
       save(); return render();
     }
-    if ((b = t.closest("[data-done]"))) { var ov = ensureOv(); if (!ov.done) ov.done = {}; var did = b.getAttribute("data-done"); if (ov.done[did]) delete ov.done[did]; else { var nw = new Date(); ov.done[did] = nw.getHours() * 60 + nw.getMinutes() || 1; } save(); return render(); }
+    if ((b = t.closest("[data-done]"))) { var ov = mode === "today" ? ensureOv() : ovFor(iso(new Date())); if (!ov.done) ov.done = {}; var did = b.getAttribute("data-done"); if (ov.done[did]) delete ov.done[did]; else { var nw = new Date(); ov.done[did] = nw.getHours() * 60 + nw.getMinutes() || 1; } save(); return render(); }
     if (t.closest("[data-gc-now]")) { gcSync(); gcEvents(); return; }
     if ((b = t.closest("[data-clash]"))) {
       ensureOv(); var cx = find(b.getAttribute("data-cid")); if (!cx) return;
@@ -1968,6 +1988,19 @@
     }
   });
   host.addEventListener("change", alChange);
+  host.addEventListener("change", function (e) {
+    var el = e.target; if (!el.matches || !el.matches("[data-t3pick]")) return;
+    var id = el.getAttribute("data-t3pick"), v = el.value, x = find(id); if (!x) return;
+    var set = function (r) { if (v === "auto") delete r.top; else r.top = v; };
+    if (mode === "today") { ensureOv(); x = find(id) || x; set(x); }
+    else {
+      // My week: the same block on every day of the week gets it, so it stays the same every day
+      var name = x.text || x.en, all = W.myday.slice(); Object.keys(W.days).forEach(function (k) { all = all.concat(W.days[k] || []); });
+      all.forEach(function (r) { if (r === x || ((r.text || r.en) === name && catOf(r) === catOf(x))) set(r); });
+      var tk = iso(new Date()); if (W.dates && W.dates[tk]) ["myday", "work"].forEach(function (p) { (W.dates[tk][p] || []).forEach(function (r) { if ((r.text || r.en) === name && catOf(r) === catOf(x)) set(r); }); });
+    }
+    save(); render();
+  });
   function alChange(e) {
     var el = e.target;
     if (el.matches("[data-al-on]")) { AL.on = el.checked; alSave(); if (AL.on) { try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (x) {} } return render(); }
