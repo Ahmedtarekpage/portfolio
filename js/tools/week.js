@@ -1007,10 +1007,20 @@
     rowsOf(dow).forEach(function (x) {
       if (!x.from || !x.to) return;
       var a = mins(x.from), b = mins(x.to);
-      if (mIds[x.id] && b > mEnd) rules.push({ x: x, a: a, b: b, at: mEnd, why: T("Morning routine runs past " + ap(mEnd) + ", when work starts", "روتين الصبح داخل في وقت الشغل (بعد " + ap(mEnd) + ")") });
+      if (mIds[x.id] && b > mEnd) rules.push({ x: x, a: a, b: b, at: mEnd, morn: 1, why: T("Morning routine runs past " + ap(mEnd) + ", when work starts", "روتين الصبح داخل في وقت الشغل (بعد " + ap(mEnd) + ")") });
       else if (WORKC.test(catOf(x)) && b > wEnd) rules.push({ x: x, a: a, b: b, at: wEnd, why: T("Work after Isha", "شغل بعد العشا") });
     });
     M.forEach(function (p) { if (p.to > wEnd && WORKC.test(catOf(p))) rules.push({ p: p, a: p.from, b: p.to, why: T("A meeting after Isha", "ميعاد بعد العشا") }); });
+    /* owner, 2026-12-15: "in masjid times no work or anything, even client work". A block may hold a prayer whole
+       (it pauses for it, and its hours already leave it out), but nothing may start or end inside one, and no meeting
+       may touch one. Islamic, sleep and masjid blocks are the prayer's own. */
+    var PR = prayers(dow), OWN = /^(deen|sleep|bufSleep)$/;
+    rowsOf(dow).forEach(function (x) {
+      if (!x.from || !x.to || OWN.test(catOf(x)) || /masjid|mosque|مسجد|جامع/i.test((x.text || "") + (x.en || "") + (x.ar || ""))) return;
+      var a = mins(x.from), b = mins(x.to);
+      PR.forEach(function (p) { if (a < p.to && b > p.from && !(a < p.from && b > p.to)) out.push({ x: x, p: p, a: a, b: b, pa: p.from, pray: 1 }); });
+    });
+    M.forEach(function (m) { PR.forEach(function (p) { if (m.from < p.to && m.to > p.from) rules.push({ p: m, a: m.from, b: m.to, why: T("A meeting in prayer time (" + p.en + " " + ap(p.from) + ")", "ميعاد في وقت الصلاة (" + p.ar + " " + ap(p.from) + ")") }); }); });
     var two = [];
     M.forEach(function (p, i) { M.slice(i + 1).forEach(function (r) { if (p.from < r.to && r.from < p.to) two.push([p, r]); }); });
     return { rows: out, two: two, rules: rules };
@@ -1019,10 +1029,12 @@
     var c = clashes(sel); if (!c.rows.length && !c.two.length && !c.rules.length) return "";
     var nAll = c.rows.length + c.two.length + c.rules.length;
     var ttl = function (p) { return T(p.en, p.ar).replace(/^📅 |^🎯 /, ""); };
-    return '<div class="clash"><b>⚠️ ' + esc(T(nAll + " clash" + (nAll > 1 ? "es" : "") + " on this day", "فيه " + nAll + " تعارض في اليوم ده")) + "</b><ul>" +
+    var fixable = c.rows.length + c.rules.filter(function (r) { return r.x; }).length;
+    return '<div class="clash"><div class="clash__head"><b>⚠️ ' + esc(T(nAll + " clash" + (nAll > 1 ? "es" : "") + " on this day", "فيه " + nAll + " تعارض في اليوم ده")) + "</b>" +
+      (fixable ? '<button type="button" class="btn btn--sm clash__auto" data-clash-auto>🪄 ' + esc(T("Auto-fix", "حلّها لوحدك")) + "</button>" : "") + "</div><ul>" +
       c.rows.map(function (r) {
         var keepBefore = r.pa - r.a, keepAfter = r.b - r.p.to, canTrim = Math.max(keepBefore, keepAfter) >= 15;
-        return "<li><span>" + esc((r.x.text || T(r.x.en, r.x.ar))) + " <small>(" + ap(r.a) + "–" + ap(r.b) + ")</small> ✕ " + esc(ttl(r.p)) + " <small>(" + ap(r.p.from) + "–" + ap(r.p.to) + esc(T(", prep from ", "، التحضير من ")) + ap(r.pa) + ")</small></span>" +
+        return "<li><span>" + esc((r.x.text || T(r.x.en, r.x.ar))) + " <small>(" + ap(r.a) + "–" + ap(r.b) + ")</small> ✕ " + (r.pray ? "🕌 " : "") + esc(ttl(r.p)) + " <small>(" + ap(r.p.from) + "–" + ap(r.p.to) + (r.pray ? "" : esc(T(", prep from ", "، التحضير من ")) + ap(r.pa)) + ")</small></span>" +
           '<span class="clash__acts"><button type="button" class="btn btn--ghost btn--sm" data-clash="move" data-cid="' + esc(r.x.id) + '" data-pa="' + r.pa + '" data-pb="' + r.p.to + '">⏩ ' + esc(T("Move after it", "أجّلها لبعده") + " (" + ap(r.p.to) + ")") + "</button>" +
           (canTrim ? '<button type="button" class="btn btn--ghost btn--sm" data-clash="trim" data-cid="' + esc(r.x.id) + '" data-pa="' + r.pa + '" data-pb="' + r.p.to + '">✂️ ' + esc(keepBefore >= keepAfter ? T("Shorten: end at " + ap(r.pa), "قصّرها: تخلص " + ap(r.pa)) : T("Shorten: start at " + ap(r.p.to), "قصّرها: تبدأ " + ap(r.p.to))) + "</button>" : "") +
           '<button type="button" class="btn btn--ghost btn--sm" data-clash="drop" data-cid="' + esc(r.x.id) + '">✕ ' + esc(T("Skip it this day", "شيلها اليوم ده")) + "</button></span></li>";
@@ -1035,6 +1047,90 @@
       }).join("") +
       c.two.map(function (pr) { return "<li><span>📅 " + esc(ttl(pr[0])) + " <small>(" + ap(pr[0].from) + ")</small> ✕ " + esc(ttl(pr[1])) + " <small>(" + ap(pr[1].from) + ")</small></span><span class=\"muted\">" + esc(T("Two appointments at once: move one in its calendar.", "ميعادين في نفس الوقت: غيّر واحد منهم من الكالندر بتاعه.")) + "</span></li>"; }).join("") +
       "</ul>" + (mode === "today" ? "" : '<p class="muted pvr__note">' + esc(T("Here a change moves the block in the week itself. To change only one day, open it in Today.", "هنا التغيير بيحرّك البلوك في الأسبوع نفسه. عشان تغيّر يوم واحد بس، افتحه من النهارده.")) + "</p>") + "</div>";
+  }
+
+  /* Auto-fix (owner, 2026-12-15: "for things like this add auto handle: show me what will happen and I approve").
+     It works the fixes out on a copy, one block at a time (each fix can change the next clash), shows them
+     before → after, and changes nothing until "Apply". Each block: move it whole to the nearest free time in its
+     window (work: 7 AM to Isha), else keep the biggest piece that clashes with nothing, else skip it that day. */
+  var AF = null, afEl = null, AF_WORK = /^(office|job|client|udacity|product|system|content|agents|biz|plan)$/;
+  function afPlan() {
+    var snap = JSON.stringify(W), ops = [], seen = {}, wEnd = workEnd(sel);
+    try {
+      ensureOv();
+      for (var n = 0; n < 40; n++) {
+        var c = clashes(sel), it = null;
+        c.rows.concat(c.rules).some(function (r) { if (r.x && !seen[r.x.id]) { it = r; return true; } return false; });
+        if (!it) break;
+        seen[it.x.id] = 1; var x = find(it.x.id); if (!x || !x.from || !x.to) continue;
+        var a = mins(x.from), b = mins(x.to), len = b - a, isW = AF_WORK.test(catOf(x));
+        var lo = it.morn ? 300 : isW ? 420 : Math.max(300, a - 60), hi = it.morn ? it.at : isW ? wEnd : Math.min(1380, b + 60);   // a drive or a meal stays near its time
+        var mt = meetings(sel).map(function (p) { return [p.from, p.to]; });
+        var busy = mt.concat(prayers(sel).map(function (p) { return [p.from, p.to]; }),
+          rowsOf(sel).filter(function (y) { return y.id !== x.id && y.from && y.to; }).map(function (y) { return [mins(y.from), mins(y.to)]; }));
+        var free = function (s, e) { return busy.every(function (q) { return e <= q[0] || s >= q[1]; }); };
+        var best = -1;
+        for (var st = Math.ceil(lo / 5) * 5; st + len <= hi; st += 5) if (free(st, st + len) && (best < 0 || Math.abs(st - a) < Math.abs(best - a))) best = st;
+        var op = { id: x.id, name: x.text || T(x.en, x.ar), a: a, b: b, why: it.p ? T("clashes with ", "بيتعارض مع ") + (it.pray ? "🕌 " : "") + T(it.p.en, it.p.ar).replace(/^📅 |^🎯 /, "") + " (" + ap(it.pa) + "–" + ap(it.p.to) + ")" : it.why };
+        if (best >= 0) { op.kind = "move"; op.from = best; op.to = best + len; }
+        else {
+          // the biggest piece of [a, b] inside the window that no meeting (or its prep) covers
+          var segs = [[Math.max(a, lo), Math.min(b, hi)]];
+          var pq = prayers(sel).map(function (p) { return [p.from, p.to, 1]; });
+          mt.concat(pq).forEach(function (q) { segs = [].concat.apply([], segs.map(function (g) { if (q[1] <= g[0] || q[0] >= g[1] || (q[2] && g[0] < q[0] && q[1] < g[1])) return [g]; return [[g[0], q[0]], [q[1], g[1]]].filter(function (h) { return h[1] > h[0]; }); })); });
+          var big = segs.filter(function (g) { return g[1] > g[0]; }).sort(function (u, v) { return (v[1] - v[0]) - (u[1] - u[0]); })[0];
+          if (big && big[1] - big[0] >= Math.max(5, Math.min(15, len / 2))) { op.kind = "trim"; op.from = big[0]; op.to = big[1]; }
+          else {
+            // the biggest free gap in the window, if it holds a useful piece of the block
+            var gap = null;
+            for (var g0 = Math.ceil(lo / 5) * 5; g0 < hi; g0 += 5) { if (!free(g0, g0 + 5)) continue; var g1 = g0 + 5; while (g1 < hi && g1 - g0 < len && free(g0, g1 + 5)) g1 += 5; if (!gap || g1 - g0 > gap[1] - gap[0]) gap = [g0, g1]; }
+            if (gap && gap[1] - gap[0] >= Math.max(30, Math.min(60, len / 2))) { op.kind = "trim"; op.from = gap[0]; op.to = gap[1]; }
+            else op.kind = "drop";
+          }
+        }
+        if (op.kind === "drop") drop1(x.id); else { x.from = hhmm(op.from); x.to = hhmm(op.to); }
+        ops.push(op);
+      }
+      var c2 = clashes(sel), ttl = function (p) { return T(p.en, p.ar).replace(/^📅 |^🎯 /, ""); };
+      var left = c2.rules.filter(function (r) { return r.p; }).map(function (r) { return r.why + ": " + ttl(r.p) + " (" + ap(r.a) + "–" + ap(r.b) + ")"; })
+        .concat(c2.two.map(function (pr) { return T("Two appointments at once: ", "ميعادين في نفس الوقت: ") + ttl(pr[0]) + " ✕ " + ttl(pr[1]); }));
+    } finally { W = JSON.parse(snap); }
+    return { ops: ops, left: left, on: ops.map(function () { return true; }) };
+  }
+  function afOpen() {
+    AF = afPlan();
+    if (!afEl) {
+      afEl = document.createElement("div"); afEl.className = "wz-wrap"; document.body.appendChild(afEl);
+      afEl.addEventListener("click", function (e) {
+        if (e.target === afEl || e.target.closest("[data-af-no]")) { afEl.hidden = true; AF = null; return; }
+        if (e.target.closest("[data-af-yes]")) return afApply();
+      });
+      afEl.addEventListener("change", function (e) { var i = e.target.getAttribute("data-af-op"); if (i == null || !AF) return; AF.on[+i] = e.target.checked; afDraw(); });
+    }
+    afEl.hidden = false; afDraw();
+  }
+  function afDraw() {
+    var n = AF.on.filter(Boolean).length, rng = function (f, t) { return ap(f) + "–" + ap(t); };
+    var kind = { move: T("Move", "تتنقل"), trim: T("Shorten", "تتقصّر"), drop: T("Skip this day", "تتشال اليوم ده") };
+    afEl.innerHTML = '<div class="wz af" role="dialog" aria-modal="true"><div class="wz__top"><b>🪄 ' + esc(T("Auto-fix · ", "حلّ التعارض · ") + dateOf(sel).toLocaleDateString(T("en-GB", "ar-EG"), { weekday: "short", day: "numeric", month: "short" })) + "</b></div>" +
+      '<div class="wz__body"><p class="muted">' + esc(T("This is what will change. Nothing changes until you press Apply. Untick anything you don't want.", "ده اللي هيتغيّر. مفيش حاجة هتتغيّر غير لما تدوس تطبيق. شيل العلامة من أي حاجة مش عايزها.")) + "</p>" +
+      (AF.ops.length ? '<ul class="af-list">' + AF.ops.map(function (o, i) {
+        return '<li class="af-' + o.kind + (AF.on[i] ? "" : " is-off") + '"><label><input type="checkbox" data-af-op="' + i + '"' + (AF.on[i] ? " checked" : "") + "><span><b>" + esc(o.name) + "</b> <small>" + esc(o.why) + "</small><br>" +
+          '<s>' + rng(o.a, o.b) + "</s> → <b>" + (o.kind === "drop" ? "✕ " + esc(kind.drop) : esc(kind[o.kind]) + ": " + rng(o.from, o.to)) + "</b></span></label></li>";
+      }).join("") + "</ul>" : '<p>' + esc(T("Nothing here can be fixed automatically.", "مفيش حاجة هنا تتحل لوحدها.")) + "</p>") +
+      (AF.left.length ? "<h4>" + esc(T("Still left (fix it in its calendar)", "هيفضل (غيّره من الكالندر بتاعه)")) + '</h4><ul class="af-left">' + AF.left.map(function (l) { return "<li>⏰ " + esc(l) + "</li>"; }).join("") + "</ul>" : "") +
+      (mode === "today" ? "" : '<p class="muted pvr__note">' + esc(T("In My week this changes the week itself, every week on this day. To change one date only, do it in Today.", "في أسبوعي ده بيغيّر الأسبوع نفسه، كل أسبوع في اليوم ده. عشان تغيّر يوم واحد بس، اعمله من النهارده.")) + "</p>") +
+      '</div><div class="wz__foot"><button type="button" class="btn btn--ghost" data-af-no>' + esc(T("Cancel", "إلغاء")) + '</button><button type="button" class="btn" data-af-yes' + (n ? "" : " disabled") + ">✅ " + esc(T("Apply " + n + " change" + (n === 1 ? "" : "s"), "طبّق " + n + " تغيير")) + "</button></div></div>";
+  }
+  function afApply() {
+    if (!AF) return; ensureOv(); var done = 0;
+    AF.ops.forEach(function (o, i) {
+      if (!AF.on[i]) return; var x = find(o.id); if (!x) return;
+      if (o.kind === "drop") drop1(o.id); else { x.from = hhmm(o.from); x.to = hhmm(o.to); }
+      done++;
+    });
+    afEl.hidden = true; AF = null; sfx && sfx("pop"); save(); render();
+    note(T(done + " change" + (done === 1 ? "" : "s") + " applied ✓", "اتطبّق " + done + " تغيير ✓"));
   }
 
   function timePanel() {
@@ -1890,6 +1986,7 @@
     }
     if ((b = t.closest("[data-done]"))) { var ov = mode === "today" ? ensureOv() : ovFor(iso(new Date())); if (!ov.done) ov.done = {}; var did = b.getAttribute("data-done"); if (ov.done[did]) delete ov.done[did]; else { var nw = new Date(); ov.done[did] = nw.getHours() * 60 + nw.getMinutes() || 1; } save(); return render(); }
     if (t.closest("[data-gc-now]")) { gcSync(); gcEvents(); return; }
+    if (t.closest("[data-clash-auto]")) { afOpen(); return; }
     if ((b = t.closest("[data-clash]"))) {
       ensureOv(); var cx = find(b.getAttribute("data-cid")); if (!cx) return;
       var how = b.getAttribute("data-clash"), ca = mins(cx.from), cb = mins(cx.to), pa = +b.getAttribute("data-pa"), pb = +b.getAttribute("data-pb");
@@ -1955,8 +2052,17 @@
       var who = window.prompt(T("Client name?", "اسم العميل؟")); if (!who || !who.trim()) return;
       var at = window.prompt(T("Start time? (like 2:30 PM or 14:30)", "الساعة كام؟ (زي 2:30 م أو 14:30)"), "14:00"), tm = parseTime(at); if (tm == null) return;
       var du = Math.round(+window.prompt(T("How many minutes?", "كام دقيقة؟"), "60")) || 60;
+      du = Math.max(15, Math.min(480, du));
+      // never in prayer time (owner, 2026-12-15): offer the first start after the prayer instead
+      var PRm = prayers(sel), hit = function (st) { return PRm.filter(function (p) { return st < p.to && st + du > p.from; })[0]; }, hp = hit(tm);
+      if (hp) {
+        var nx = tm, guard = 0; while (hit(nx) && guard++ < 20) nx = Math.ceil(hit(nx).to / 5) * 5;
+        if (!window.confirm(T(ap(tm) + " for " + du + " min is in " + hp.en + " prayer time (" + ap(hp.from) + "–" + ap(hp.to) + "). Nothing goes in prayer time.\n\nStart it at " + ap(nx) + " instead?",
+          ap(tm) + " لمدة " + du + " دقيقة في وقت صلاة " + hp.ar + " (" + ap(hp.from) + "–" + ap(hp.to) + "). مفيش حاجة في وقت الصلاة.\n\nتخليه يبدأ " + ap(nx) + "؟"))) return;
+        tm = nx;
+      }
       if (!W.meetings) W.meetings = [];
-      W.meetings.push({ id: uid(), date: iso(dateOf(sel)), from: hhmm(tm), dur: Math.max(15, Math.min(480, du)), client: who.trim().slice(0, 60) });
+      W.meetings.push({ id: uid(), date: iso(dateOf(sel)), from: hhmm(tm), dur: du, client: who.trim().slice(0, 60) });
       save(); return render();
     }
     if ((b = t.closest("[data-meet-del]"))) {
