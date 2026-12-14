@@ -75,7 +75,7 @@ const B = {
   reward: { get n() { return L('الفلوس الحرّة', 'Fun free money'); }, i: '🎉', c: '#FF6B5B' },
   sadaqa: { get n() { return L('الصدقة', 'Sadaqa'); }, i: '🤲', c: '#94A5CA' },
 };
-const BX = { ...B, sadaqa: { get n() { return L('الصدقة', 'Sadaqa'); }, i: '🤲' } };
+const BX = { ...B, sadaqa: { get n() { return L('الصدقة', 'Sadaqa'); }, i: '🤲' }, goal: { get n() { return L('الهدف 🏠🚗', 'Goal 🏠🚗'); }, i: '🏠', c: '#a78bfa' } };
 const MODE = { get A() { return L('عجز', 'Deficit'); }, get B() { return L('وضع الباقي', 'Remainder mode'); }, get C() { return L('النسب الأصلية', 'Original ratios'); } };
 const money = (v, cur = 'AED') => CUR[cur]?.s
   ? `<b dir="ltr">${fmt(v)} ${CUR[cur].s}</b>`
@@ -203,7 +203,7 @@ const UI = { open: new Set(['v-growth']), goldLive: false, prevTotal: 0 };
 function routed(a, R, I = a.essentials + a.growth + a.stability + a.reward, E = a.essentials + a.deficit) {
   const sp = splitIncome({ net: I, need: E, E, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt });
   const debt = Math.min(sp.growth, R.debt);
-  return { ...a, essentials: sp.essentials, growth: sp.growth, stability: sp.stability, reward: sp.reward, debt, invest: sp.growth - debt, capped: sp.capped, debtOn: R.debt > 0.5 };
+  return { ...a, essentials: sp.essentials, growth: sp.growth, stability: sp.stability, reward: sp.reward, goal: sp.goal, debt, invest: sp.growth - debt, capped: sp.capped, debtOn: R.debt > 0.5 };
 }
 /* ───────────── كل دولة لوحدها (2026-11-19) ───────────── */
 // السويتش اللي فوق (S.view) بيختار دولة: الكروت كلها بتترسم من نسخة من البيانات فيها الدولة دي بس،
@@ -697,6 +697,7 @@ function todos(c) {
     [['sad', r.sadaqa, L(`طلّع ${money(r.sadaqa * k, tx.cur)} صدقة`, `Give ${money(r.sadaqa * k, tx.cur)} as sadaqa`), '🤲'],
      ['debt', r.debtPay, cOf(tx) !== 'AED' ? L(`حوّل ${money(r.debtPay * k, tx.cur)} لدرهم وادفعهم في ${esc(dName())}`, `Convert ${money(r.debtPay * k, tx.cur)} to AED and pay ${esc(dName())}`) : L(`حوّل ${money(r.debtPay * k, tx.cur)} لـ${esc(dName())}`, `Send ${money(r.debtPay * k, tx.cur)} to ${esc(dName())}`), '💳'],
      ['stab', r.d.stability, L(`حط ${money(r.d.stability * k, tx.cur)} في حساب الأمان`, `Put ${money(r.d.stability * k, tx.cur)} in your safety account`), '🛟'],
+     ['goal', r.d.goal || 0, L(`حط ${money((r.d.goal || 0) * k, tx.cur)} في حساب هدف البيت والعربية 🏠🚗`, `Put ${money((r.d.goal || 0) * k, tx.cur)} in the house + car goal account 🏠🚗`), '🏠'],
      ['inv', r.invest, L(`استثمر ${money(r.invest * k, tx.cur)}`, `Invest ${money(r.invest * k, tx.cur)}`), '📈'],
      ['joy', r.d.reward, L(`حط ${money(r.d.reward * k, tx.cur)} في حصّالة الفلوس الحرّة`, `Put ${money(r.d.reward * k, tx.cur)} in the fun jar`), '🎉'],
     ].forEach(([key, v, h, i]) => { if (v > 0.5 && !tx.done?.[key]) t.push({ i, h, s: src, done: `${tx.id}:${key}` }); });
@@ -779,10 +780,10 @@ function cardCTA(c) {
 function cardMonth(c) {
   const { R, mo, planned, planI: I } = c, E = c.Ec, p = c.plan;
   const v = planned
-    ? { essentials: p.essentials, debt: p.debt, invest: p.invest, stability: p.stability, reward: p.reward }
-    : { essentials: mo.essAlloc, debt: mo.alloc.debt, invest: mo.alloc.growth, stability: mo.alloc.stability, reward: mo.alloc.reward };
+    ? { essentials: p.essentials, debt: p.debt, invest: p.invest, stability: p.stability, reward: p.reward, goal: p.goal || 0 }
+    : { essentials: mo.essAlloc, debt: mo.alloc.debt, invest: mo.alloc.growth, stability: mo.alloc.stability, reward: mo.alloc.reward, goal: mo.alloc.goal || 0 };
   const mode = planned ? p.mode : mo.mode, left = I - E;
-  const seg = [['essentials', v.essentials], ['growth', v.debt + v.invest], ['stability', v.stability], ['reward', v.reward]];
+  const seg = [['essentials', v.essentials], ['growth', v.debt + v.invest], ['stability', v.stability], ...(v.goal > 0.5 ? [['goal', v.goal]] : []), ['reward', v.reward]];
   const eq = mode === 'A'
     ? [L(`الدخل ${fmt(I)} أقل من الأساسيات ${fmt(E)}`, `Income ${fmt(I)} is less than Essentials ${fmt(E)}`), `${L('العجز', 'Deficit')} = ${fmt(E)} − ${fmt(I)} = ${fmt(E - I)}`]
     : mode === 'B'
@@ -806,9 +807,9 @@ function cardMonth(c) {
     <div class="kv"><span>${planned ? (S.job ? L('المرتب المتوقع', 'Expected salary') : L('لسه مفيش دخل الدورة دي. المرتب المتوقع', 'No income yet this cycle. Expected salary')) : L('دخل الشهر لحد دلوقتي', 'Income this month so far')}</span>${planned ? ed('S::salary', S.salary, { n: true }) : `<b dir="ltr">${fmt(I)}</b>`} <small>${L('درهم', 'AED')}</small></div>
     ${c.planSad > 0.005 ? `<p class="note">🤲 ${L('الصدقة', 'Sadaqa')} <b dir="ltr">${fmt(c.planSad)}</b> (${fmt(c.sadPct * 100, 2)}% ${L('من', 'of')} ${fmt(c.planGross)}) ${L('بتطلع الأول. التوزيع اللي تحت على الباقي:', 'comes out first. The split below is on the rest:')} <b dir="ltr">${fmt(I)}</b>.</p>` : ''}
     ${c.cyc.since ? `<p class="note">📆 ${L(`أول دورة ليك: بدأت ${dayName(new Date(c.cyc.since + 'T00:00:00'))}، فالأساسيات محسوبة على ${plural(c.cyc.left, 'يوم', 'يومين', 'أيام', 'يوم')} بس:`, `Your first cycle: it started ${dayName(new Date(c.cyc.since + 'T00:00:00'))}, so Essentials are counted for only ${EN_N(c.cyc.left, 'day')}:`)} <b dir="ltr">${fmt(R.E)} ÷ ${c.cyc.days} × ${c.cyc.left} = ${fmt(E)}</b>. ${L('من الدورة الجاية بتتحسب كاملة.', 'From the next cycle they count in full.')}</p>` : ''}
-    <div class="stack">${seg.map(([k, x]) => `<i style="flex:${Math.max(x, 0.0001)};background:${B[k].c}" title="${B[k].n}"></i>`).join('')}</div>
+    <div class="stack">${seg.map(([k, x]) => `<i style="flex:${Math.max(x, 0.0001)};background:${BX[k].c}" title="${BX[k].n}"></i>`).join('')}</div>
     <div class="buckets">
-      ${seg.map(([k, x]) => `<div class="bk" style="--c:${B[k].c}"><span>${B[k].i} ${B[k].n}</span><b dir="ltr">${fmt(x)} <small>Đ</small></b><small>${I ? fmt(x / I * 100, 1) : 0}%</small><em>${fx[k]}</em></div>`).join('')}
+      ${seg.map(([k, x]) => `<div class="bk" style="--c:${BX[k].c}"><span>${BX[k].i} ${BX[k].n}</span><b dir="ltr">${fmt(x)} <small>Đ</small></b><small>${I ? fmt(x / I * 100, 1) : 0}%</small><em>${fx[k] ?? ''}</em></div>`).join('')}
     </div>
     <p class="why">${why}</p>
     ${mode === 'A' ? `<div class="chips-c"><span class="chipc bad">${L('عجز', 'Deficit')} ${fmt(E - I)}</span></div>` : `<div class="chips-c"><span class="chipc">${L('الدخل', 'Income')} ${fmt(I)}</span><span class="chipc warn">− ${L('أساسيات', 'Essentials')} ${fmt(E)}</span><span class="chipc good">= ${L('الباقي', 'Remainder')} ${fmt(left)}</span></div>`}
@@ -964,7 +965,7 @@ function cardWallets(c) {
   const { R } = c;
   const curs = Object.keys(R.bal).sort((a, b) => MONEY.indexOf(a) - MONEY.indexOf(b));
   const rows = curs.map(cu => {
-    const w = R.bal[cu], tot = w.growth + w.stability + w.reward;
+    const w = R.bal[cu], tot = w.growth + w.stability + w.reward + (w.goal || 0);
     return `<tr><th>${CUR[cu].f} ${CUR[cu].n} <small dir="ltr">${CUR[cu].s}</small></th><td dir="ltr">${fmt(w.growth)}</td><td dir="ltr">${fmt(w.stability)}</td><td dir="ltr">${fmt(w.reward)}</td><td dir="ltr"><b>${fmt(tot)}</b></td><td dir="ltr">${fmt(w.sadaqa || 0)}</td></tr>`;
   }).join('');
   const holds = S.holdings.map(h => `<li class="row" data-row="holdings:${h.id}">${grip}
@@ -973,7 +974,7 @@ function cardWallets(c) {
         <small>${ed(`holdings:${h.id}:amount`, h.amount, { n: true, d: 2 })} ${h.cur === 'XAU' ? `${L('جرام عيار', 'g, karat')} ${ed(`holdings:${h.id}:karat`, h.karat || 24, { n: true })}` : CUR[h.cur].n}</small></div>
       <button class="pill ${h.spare ? 'on' : ''}" data-toggle="${h.id}" title="${L('بيتحسب في أنهي بند', 'Which bucket it counts in')}">${h.spare ? L('🛟 أمان', '🛟 Safety') : L('📈 نمو', '📈 Growth')}</button>
       <b dir="ltr">${fmt(holdingValue(h, rate))}</b>${del(`holdings:${h.id}`)}</li>`).join('');
-  const total = R.growthAED + R.stabilityAED + R.rewardAED, ess = c.mo.essAlloc - c.mo.essSpent;
+  const total = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0), ess = c.mo.essAlloc - c.mo.essSpent;
   return card('c-wal', L('👛 المحافظ والعملات', '👛 Wallets & currencies'), `
     <div class="scroll"><table class="tbl"><thead><tr><th>${L('العملة', 'Currency')}</th><th>📈 ${L('نمو', 'Growth')}</th><th>🛟 ${L('أمان', 'Safety')}</th><th>🎉 ${L('فلوس حرّة', 'Fun free money')}</th><th>${L('الإجمالي', 'Total')}</th><th>🤲 ${L('صدقة', 'Sadaqa')}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <h3>${L('أصول معاك', 'Assets you hold')}</h3>
@@ -1056,9 +1057,13 @@ function stabilityPace(c) {
 const SIT_N = () => ({ 'AED+AED': L('إنت ومراتك في الإمارات', 'you and your wife in the UAE'), 'AED+EGP': L('إنت في الإمارات ومراتك في مصر', 'you in the UAE, your wife in Egypt'), 'EGP+EGP': L('إنت ومراتك في مصر', 'you and your wife in Egypt') });
 // 🛟 (owner, 2026-12-04) أول هدف للأمان: 100 ألف جنيه، وبعده هدف الـ5 شهور. الـ100 ألف جزء منه (محطة على السكة)
 const SAFE_EGP = () => +S.safeEgp > 0 ? +S.safeEgp : 100000;
+// 🛟 (owner, 2026-12-14) هدف الأمان حسب إنت عايش فين: مصر 12 × 25,000 جنيه، الإمارات 5 × 8,000 درهم
+const FLAG = { AED: '🇦🇪', EGP: '🇪🇬' };
+const safeName = q => q ? L(`${FLAG[q.cur] || ''} ${q.months} شهور أمان (${q.cur === 'EGP' ? 'مصر' : q.cur === 'AED' ? 'الإمارات' : q.cur})`, `${FLAG[q.cur] || ''} ${q.months} months of Safety (${q.cur === 'EGP' ? 'Egypt' : q.cur === 'AED' ? 'UAE' : q.cur})`) : L('هدف الأمان', 'Safety target');
+const safeHow = q => q ? `${q.months} × ${fmt(q.monthly)} ${CUR[q.cur]?.s || q.cur} = <b dir="ltr">${fmt(q.amount)} ${CUR[q.cur]?.s || q.cur}</b>${q.cur !== 'AED' ? ` (≈ ${fmt(q.aed)} Đ)` : ''} · ${L('حسب إنت عايش فين', 'depends on where you live')}` : '';
 const spareList = R => [
   ...(rate('EGP') > 0 && SAFE_EGP() * rate('EGP') < R.lastSpare - 0.5 ? [{ id: 'egp', name: L(`🇪🇬 أول ${fmt(SAFE_EGP())} جنيه`, `🇪🇬 First ${fmt(SAFE_EGP())} EGP`), amt: SAFE_EGP() * rate('EGP'), how: L(`${fmt(SAFE_EGP())} جنيه بسعر النهارده (1 جنيه = ${fmt(rate('EGP'), 4)} Đ) — محطة على سكة هدف الـ${SAFE_MONTHS} شهور`, `${fmt(SAFE_EGP())} EGP at today's rate (1 EGP = ${fmt(rate('EGP'), 4)} Đ) — a milestone on the way to the ${SAFE_MONTHS}-month goal`) }] : []),
-  { id: 'm5', name: L(`${SAFE_MONTHS} شهور في أسوأ حالة`, `${SAFE_MONTHS} months, worst case`), amt: R.lastSpare, how: L(`${SAFE_MONTHS} × ${fmt(R.worst.amount)} (أغلى وضع: ${SIT_N()[R.worst.sit]}، بكل البنود كاملة)`, `${SAFE_MONTHS} × ${fmt(R.worst.amount)} (most expensive: ${SIT_N()[R.worst.sit]}, every item in full)`) },
+  { id: 'm5', name: safeName(R.safe), amt: R.lastSpare, how: safeHow(R.safe) },
 ];
 /** تاريخ متوقع لكل محطة أمان: بنمشّي الشهور الجاية بنفس القواعد (المرتب المتوقع + متوسط الدخل الجانبي، والدين بيتسد الأول) */
 function spareDates(c) {
@@ -1075,6 +1080,23 @@ function spareDates(c) {
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
   }
   return { at: amt => out.get(amt) || null, sideAvg, SH, salary: pi.none ? 0 : +S.salary || 0 };
+}
+/* 🏠🚗 (owner, 2026-12-14) حصّالة هدف البيت والعربية في مصر: بتاخد نصيبها بعد ما الأمان يكمل */
+const HOUSE_GOAL = () => +S.houseGoal > 0 ? +S.houseGoal : 1150000;
+function cardHouse(c) {
+  const { R } = c, have = Math.max(0, R.goalAED || 0), goal = HOUSE_GOAL(), pct = Math.min(1, have / goal);
+  const stage = R.debt > 0.5 ? L('💳 مرحلة 1: بتسدّ الدين الأول', '💳 Stage 1: paying the debt first')
+    : R.stabilityAED < R.lastSpare - 0.5 ? L('🛟 مرحلة 2: بتبني الأمان', '🛟 Stage 2: building the Safety fund')
+    : L('🏠🚗 مرحلة 3: الهدف بياخد نصيبه', '🏠🚗 Stage 3: the goal takes its share');
+  const row = (i, n, e, inv, g, f) => `<tr><td>${i} ${n}</td><td dir="ltr">${e}</td><td dir="ltr">${inv}</td><td dir="ltr"><b>${g}</b></td><td dir="ltr">${f}</td></tr>`;
+  return card('c-house', L('🏠🚗 هدف البيت والعربية', '🏠🚗 House + car goal'), `
+    <div class="kv"><span>${L('معاك للهدف', 'Saved for the goal')}</span><b dir="ltr">${fmt(have)}</b> <small>${L(`من ${fmt(goal)} درهم`, `of ${fmt(goal)} AED`)}</small></div>
+    ${bar(pct, BX.goal.c)}<small dir="ltr">${fmt(pct * 100, 2)}%</small>
+    <p class="note">${L('إنت فين دلوقتي:', 'Where you are now:')} <b>${stage}</b></p>
+    <table class="sw-t"><tr class="hd"><td></td><td>🍞</td><td>📈</td><td>🏠🚗</td><td>🎉</td></tr>
+      ${row('🚀', L('بيزنس', 'Business'), '50%', '25%', '15%', '10%')}
+      ${row('💼', L('شغل (مرتب)', 'Job (salary)'), '50%', '10%', '30%', '10%')}</table>
+    <p class="note">${L('🤲 الصدقة 2.5% بتطلع الأول (وبتقف لو الدين أكتر من 100 درهم). النسب من الدخل بعد الصدقة، وبتشتغل بس بعد ما الدين يخلص والأمان يكمل. المرتب بيتقسم بنسب الشغل، وأي دخل تاني بنسب البيزنس. لو الأساسيات أكتر من 50%، بتتدفع كاملة والباقي يتقسم بنفس النسب.', '🤲 Sadaqa 2.5% comes out first (paused while debt is over 100 AED). Shares are of the income after sadaqa and apply only once the debt is gone and Safety is full. A salary splits by the job row, any other income by the business row. If essentials cost more than 50%, they are paid in full first and the rest is shared the same way.')}</p>`);
 }
 function cardSpare(c) {
   const { R } = c, have = R.stabilityAED, pace = stabilityPace(c), parts = inside('stability', R), sd = spareDates(c);
@@ -1098,7 +1120,7 @@ function cardSpare(c) {
     ${mix}
     <h3>${L('الأهداف', 'Targets')}</h3>
     <ul class="list">${rows}</ul>
-    <p class="note">${L(`💳 وعليك دين: الأمان ما بياخدش حاجة، ونصيبه كله بيروح للدين (الأساسيات ماسكة الدورة دي + 10 أيام).<br>✅ من غير دين: <b>الأمان الأول</b>، من اللي فاضل بعد الأساسيات: فلوس حرّة 5% · استثمار 10% · والباقي (85%) للأمان لحد الـ${SAFE_MONTHS} شهور. بعدها نسب الفيديو (50% استثمار · 30% أمان · 20% فلوس حرّة)، ونصيب الأمان بيروح للاستثمار 📈.<br>🔄 الأهداف بتتحسب لوحدها، وبتتغير أول ما تغيّر أي بند في الأساسيات.`, `💳 While in debt: Safety takes nothing, and its whole share goes to the debt (Essentials already hold this cycle + 10 days).<br>✅ Without debt: <b>Safety first</b>. Of what's left after Essentials: free money 5% · investing 10% · the rest (85%) to Safety until it reaches ${SAFE_MONTHS} months. After that the video's split (50% investing · 30% Safety · 20% free money) applies, and Safety's share goes to investing 📈.<br>🔄 The targets are calculated automatically and change as soon as you change any essentials item.`)}</p>`);
+    <p class="note">${L(`💳 وعليك دين: الأمان ما بياخدش حاجة، ونصيبه كله بيروح للدين (الأساسيات ماسكة الدورة دي + 10 أيام).<br>✅ من غير دين: <b>الأمان الأول</b>، من اللي فاضل بعد الأساسيات: 85% أمان · 10% استثمار · 5% فلوس حرّة، لحد الهدف (🇦🇪 5 × 8,000 درهم = 40,000 · 🇪🇬 12 × 25,000 جنيه = 300,000، حسب إنت عايش فين).<br>🏠🚗 بعدها: 🚀 بيزنس 25% استثمار · 15% هدف · 10% حرّة — 💼 شغل 10% استثمار · 30% هدف · 10% حرّة.`, `💳 While in debt: Safety takes nothing, and its whole share goes to the debt (Essentials already hold this cycle + 10 days).<br>✅ Without debt: <b>Safety first</b>. Of what's left after Essentials: 85% Safety · 10% investing · 5% free money, until the target (🇦🇪 5 × 8,000 AED = 40,000 · 🇪🇬 12 × 25,000 EGP = 300,000, depending on where you live).<br>🏠🚗 After that: 🚀 business 25% invest · 15% goal · 10% free — 💼 job 10% invest · 30% goal · 10% free.`)}</p>`);
 }
 
 /** القبضات الجاية ونصيب الفلوس الحرّة من كل واحد (المرتب المتوقع + متوسط الدخل الجانبي، بنفس القواعد) */
@@ -1296,7 +1318,7 @@ function cardTx(c) {
       <span class="amt"><b dir="ltr">${tx.type === 'invest' ? '→' : '←'} ${fmt(tx.amount, 2)} ${CUR[cOf(tx)].s}</b></span>${del(`tx:${tx.id}`)}</li>`;
     const k = 1 / (r.r || 1);
     const sub = inc && r.d
-      ? [[r.sadaqa, '🤲'], [r.d.essentials, '🍞'], [r.debtPay, '💳'], [r.invest, '📈'], [r.d.stability, '🛟'], [r.d.reward, '🎉']].filter(([v]) => v > 0.5).map(([v, i]) => `${i} ${fmt(v * k)}`).join(' · ')
+      ? [[r.sadaqa, '🤲'], [r.d.essentials, '🍞'], [r.debtPay, '💳'], [r.invest, '📈'], [r.d.stability, '🛟'], [r.d.goal || 0, '🏠'], [r.d.reward, '🎉']].filter(([v]) => v > 0.5).map(([v, i]) => `${i} ${fmt(v * k)}`).join(' · ')
       : `${BX[tx.bucket]?.i ?? ''} ${BX[tx.bucket]?.n ?? ''}`;
     return `<li class="row tx ${inc ? 'in' : 'out'}"><span class="badge">${inc ? '⬇️' : '⬆️'}</span>
       <div class="grow">${ed(`tx:${tx.id}:note`, tx.note || (inc ? L('دخل', 'Income') : L('مصروف', 'Expense')))}<small>${tx.date} · ${sub}${txTime(tx, L)}</small></div>
@@ -1353,9 +1375,9 @@ function payInfo(c) {
   const sal = sf.amount, debtOn = c.R.debt > 0.5, net = sal * (1 - c.sadPct);
   const carry = Math.max(0, c.mo.essAlloc - Math.max(c.mo.essSpent, c.Ec)); // نفس ترحيل المحرّك للدورة الجاية
   const need = due ? (debtOn ? c.Ec + c.En : c.Ec) - c.mo.essAlloc : (debtOn ? c.R.E + c.En : c.R.E) - carry;
-  const sp = splitIncome({ net, need, inc: due ? c.mo.income : 0, E: due ? c.Ec : c.R.E, debtOn, stab: c.R.stabilityAED, starter: c.R.starter, cap: c.R.lastSpare, debt: c.R.debt });
+  const sp = splitIncome({ net, need, inc: due ? c.mo.income : 0, E: due ? c.Ec : c.R.E, debtOn, stab: c.R.stabilityAED, starter: c.R.starter, cap: c.R.lastSpare, debt: c.R.debt, how: 'job' });
   const debt = Math.min(sp.growth, c.R.debt);
-  const prev = { sadaqa: sal * c.sadPct, essentials: sp.essentials, debt, invest: sp.growth - debt, stability: sp.stability, reward: sp.reward };
+  const prev = { sadaqa: sal * c.sadPct, essentials: sp.essentials, debt, invest: sp.growth - debt, stability: sp.stability, reward: sp.reward, goal: sp.goal };
   return { got, due, next, days, prev, sf, amount: sal };
 }
 function cardPay(c) {
@@ -1363,7 +1385,7 @@ function cardPay(c) {
   if (pi.none) return card('c-pay', L('📅 القبض الجاي', '📅 Next payday'), `<p class="note">${L('مفيش مرتب متسجل دلوقتي، فكل الحسابات ماشية على الدخل اللي بتسجّله بإيدك (بيزنس، فريلانس، وغيره).', 'No salary is logged right now, so all the math runs on the income you log by hand (business, freelance, and so on).')}</p>
     <button class="btn primary" data-act="pay">${L('🏢 سجّل شغل ومرتب', '🏢 Add a job and salary')}</button>`);
   const when = pi.due ? (pi.days === 0 ? L('النهارده يوم القبض 🎉', 'Today is payday 🎉') : L(`عدّى من ${plural(-pi.days, 'يوم', 'يومين', 'أيام', 'يوم')} ولسه ما اتسجلش`, `${EN_N(-pi.days, 'day')} overdue and not logged yet`)) : L(`بعد ${plural(pi.days, 'يوم', 'يومين', 'أيام', 'يوم')}`, `In ${EN_N(pi.days, 'day')}`);
-  const parts = [[L('🤲 صدقة', '🤲 Sadaqa'), p.sadaqa], [L('🍞 أساسيات', '🍞 Essentials'), p.essentials], [`💳 ${esc(dName())}`, p.debt], [L('📈 استثمار', '📈 Investing'), p.invest], [L('🛟 أمان', '🛟 Safety'), p.stability], [L('🎉 فلوس حرّة', '🎉 Fun free money'), p.reward]].filter(([, v]) => v > 0.5);
+  const parts = [[L('🤲 صدقة', '🤲 Sadaqa'), p.sadaqa], [L('🍞 أساسيات', '🍞 Essentials'), p.essentials], [`💳 ${esc(dName())}`, p.debt], [L('📈 استثمار', '📈 Investing'), p.invest], [L('🛟 أمان', '🛟 Safety'), p.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), p.goal || 0], [L('🎉 فلوس حرّة', '🎉 Fun free money'), p.reward]].filter(([, v]) => v > 0.5);
   // حسبة لحد يوم القبض: مصاريف باقية، معاك كام ليها، وبعد المرتب هتبقى فين
   const { R, mo } = c, gross = v => v / (1 - c.sadPct || 1);
   // المصاريف الباقية بتتحسب بالأيام: نصيب اليوم × الأيام اللي فاضلة في الدورة (ومش أكتر من اللي لسه ما اتدفعش)
@@ -1452,7 +1474,7 @@ function heroTop(c) {
   const sw = `<div class="switch" role="tablist" aria-label="${L('عملة العرض', 'Display currency')}">${viewList(R).map(v => `<button class="${v === view ? 'on' : ''}" data-view="${v}" dir="${v === 'ALL' || v === 'XAU' ? L('rtl', 'ltr') : 'ltr'}">${v === 'ALL' ? L('الكل', 'All') : v === 'XAU' ? L('🥇 دهب', '🥇 Gold') : `${CUR[v].f} ${CUR[v].s}`}</button>`).join('')}
     ${view === 'ALL' ? `<button class="disp" data-disp title="${L('غيّر العملة اللي الكل بيتحسب بيها', 'Change the currency everything is shown in')}">${L('الكل بـ', 'All in')} <b>${CUR[disp].s}</b> ⇄</button>` : ''}</div>`;
   // الصافي بكل العملات جنب بعض
-  const netAED = R.growthAED + R.stabilityAED + R.rewardAED + (c.mo.essAlloc - c.mo.essSpent) - R.debt, ng = netAED < -0.5 ? 'neg' : '';
+  const netAED = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0) + (c.mo.essAlloc - c.mo.essSpent) - R.debt, ng = netAED < -0.5 ? 'neg' : '';
   const strip = `<div class="eqs"><small>${L(`${R.debt > 0.5 ? 'الصافي' : 'الإجمالي'} بكل عملة`, `${R.debt > 0.5 ? 'Net' : 'Total'} in each currency`)}</small>
     ${['AED', 'EGP', 'USD'].map(cu => `<button class="${ng} ${view === 'ALL' && disp === cu ? 'on' : ''}" data-dset="${cu}" dir="ltr" title="${L(`اعرض الكل بال${CUR[cu].n}`, `Show everything in ${CUR[cu].n}`)}"><b>${fmt(netAED / rate(cu))}</b> ${CUR[cu].s}</button>`).join('')}
     <span class="${ng}" dir="${L('rtl', 'ltr')}" title="${L('الصافي لو اتحوّل كله دهب عيار 24', 'Your net if it were all converted to 24k gold')}">🥇 <b dir="ltr">${fmt(netAED / rate('XAU'), 2)}</b> ${L('جم', 'g')}</span></div>`;
@@ -1511,7 +1533,7 @@ function analyticsData(c) {
   };
   const cycles = keys.slice(-6).map(k => { const m = per(k); return { label: cyc(k), income: m.income, spent: m.spent, saved: m.saved }; });
   const cur = per(c.ym), essNow = mo.essAlloc - mo.essSpent;
-  const net = R.growthAED + R.stabilityAED + R.rewardAED + essNow - R.debt;
+  const net = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0) + essNow - R.debt;
   const saved = cur.saved;
   const group = (txs, catOf, subOf) => {
     const map = new Map();
@@ -1528,7 +1550,7 @@ function analyticsData(c) {
   // الصافي الفعلي عند كل يوم فيه معاملة
   const netAt = txs => {
     const r = replay({ ...S, tx: txs }, rate), last = txs[txs.length - 1], m = last ? r.months[periodOf(last.date, pd)] : null;
-    return r.growthAED + r.stabilityAED + r.rewardAED + (m ? m.essAlloc - m.essSpent : 0) - r.debt;
+    return r.growthAED + r.stabilityAED + r.rewardAED + (r.goalAED || 0) + (m ? m.essAlloc - m.essSpent : 0) - r.debt;
   };
   const sorted = S.tx.slice().sort((a, b) => a.date.localeCompare(b.date)), dates = [...new Set(sorted.map(x => x.date))];
   const T = d => new Date(d + 'T00:00:00').getTime(), n0 = new Date(), today0 = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate()).getTime();
@@ -1730,7 +1752,7 @@ const ROOMS = () => [
   { k: 'today', i: '🎯', n: L('النهارده', 'Today'), ids: ['c-country', 'c-cta', 'c-pay', 'c-month'] },
   { k: 'ess', i: '🍞', n: L('الأساسيات', 'Essentials'), ids: ['c-ess'] },
   { k: 'wallets', i: '👛', n: L('محافظي', 'Wallets'), ids: ['c-wal', 'c-xfer', 'c-sad'] },
-  { k: 'goals', i: '🏆', n: L('أهدافي', 'Goals'), ids: ['c-spare', 'c-life', 'c-goals', 'c-inv'] },
+  { k: 'goals', i: '🏆', n: L('أهدافي', 'Goals'), ids: ['c-spare', 'c-house', 'c-life', 'c-goals', 'c-inv'] },
   { k: 'fun', i: '🎉', n: B.reward.n, ids: ['c-fun'] },
   { k: 'more', i: '⚙️', n: L('القواعد', 'Rules'), ids: ['c-rules', 'c-tx'] },
 ];
@@ -1753,7 +1775,7 @@ function renderGame(c) {
   if (!rooms.some(r => r.k === UI.room)) UI.room = 'today';
   cardsEl.dataset.room = UI.room;
   // HUD
-  const ess = Math.max(0, c.mo.essAlloc - c.mo.essSpent), have = R.growthAED + R.stabilityAED + R.rewardAED + ess, net = have - R.debt;
+  const ess = Math.max(0, c.mo.essAlloc - c.mo.essSpent), have = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0) + ess, net = have - R.debt;
   const DP = dailyPlan(c), pi = payInfo(c), paidPct = R.paid + R.debt > 0.5 ? R.paid / (R.paid + R.debt) : 1;
   let lv = { level: 0, rows: [] }; try { lv = lifeState(c); } catch {}
   const cur = lv.rows[lv.level], lvPct = cur ? Math.min(1, c.mo.income / (cur.need || 1)) : 1;
@@ -1865,11 +1887,11 @@ function render() {
   const focusP = document.activeElement?.dataset?.p;
   const cv = cardView();
   let hv = c, restHtml = ''; // hv = حسابات الدولة اللي بتتعرض (أو الكل) للهيرو
-  if (cv === 'ALL') cardsEl.innerHTML = foldBar() + cardCTA(c) + cardPay(c) + cardMonth(c) + cardEssentials(c) + cardLife(c) + cardSpare(c) + cardFun(c) + cardGoals(c) + cardSadaqa(c) + cardInvest(c) + cardWallets(c) + cardXfers() + cardRules() + cardTx(c);
+  if (cv === 'ALL') cardsEl.innerHTML = foldBar() + cardCTA(c) + cardPay(c) + cardMonth(c) + cardEssentials(c) + cardLife(c) + cardSpare(c) + cardHouse(c) + cardFun(c) + cardGoals(c) + cardSadaqa(c) + cardInvest(c) + cardWallets(c) + cardXfers() + cardRules() + cardTx(c);
   else {
     // عرض دولة: الكروت من نسخة الدولة دي بعملتها، والمحافظ (كل العملات والأسعار) من البيانات كلها
     const real = S; let html;
-    try { S = viewState(cv); const v = ctx(); hv = v; restHtml = heroRest(v); html = foldBar() + countryBanner(cv) + cardCTA(v) + cardPay(v) + cardMonth(v) + cardEssentials(v) + cardLife(v) + cardSpare(v) + cardFun(v) + cardGoals(v) + cardSadaqa(v) + cardInvest(v) + '<!--W-->' + cardRules() + cardTx(v); }
+    try { S = viewState(cv); const v = ctx(); hv = v; restHtml = heroRest(v); html = foldBar() + countryBanner(cv) + cardCTA(v) + cardPay(v) + cardMonth(v) + cardEssentials(v) + cardLife(v) + cardSpare(v) + cardHouse(v) + cardFun(v) + cardGoals(v) + cardSadaqa(v) + cardInvest(v) + '<!--W-->' + cardRules() + cardTx(v); }
     finally { S = real; UI.R = c.R; }
     const [a, b] = html.split('<!--W-->'), t = document.createElement('template');
     t.innerHTML = a + b; relabel(t.content, cv);
@@ -1881,7 +1903,7 @@ function render() {
   $('#riskBox').innerHTML = riskHTML();
   if (focusP) cardsEl.querySelector(`[data-p="${focusP}"]`)?.focus();
 
-  const total = R.growthAED + R.stabilityAED + R.rewardAED;
+  const total = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0);
   const hR = hv.R, hs = cv === 'ALL' ? 'Đ' : CUR[cv].s; // دين الدولة دي بعملتها
   const debtPill = hR.debt > 0.5 ? `<button type="button" class="pillx bad" data-debtview title="${L('تفاصيل الدين', 'Debt details')}">${L(`دين ${fmt(hR.debt)} ${hs}`, `Debt ${fmt(hR.debt)} ${hs}`)} ›</button>` : `<span class="pillx good">${L('مفيش ديون ✅', 'No debt ✅')}</span>`;
   $('#cycle').textContent = L('دورة ', 'Cycle ') + periodLabel(c.ym);
@@ -1966,7 +1988,7 @@ function render() {
   $('#total').parentElement.classList.toggle('neg', net < -0.5);
   $('#stage .sym').textContent = view === 'ALL' ? CUR[disp].s : view === 'XAU' ? L('جم', 'g') : CUR[view].s;
   $('#stage .total small').textContent = view === 'ALL' ? (R.debt > 0.5 ? L('الصافي بعد الدين', 'Net after debt') : L('إجمالي اللي معاك', 'Total you have')) : L(`اللي معاك ${view === 'XAU' ? 'دهب' : 'بال' + CUR[view].n} بس`, `Only what you hold in ${view === 'XAU' ? 'gold' : CUR[view].n}`);
-  const allAED = R.growthAED + R.stabilityAED + R.rewardAED + essLeft - R.debt;
+  const allAED = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0) + essLeft - R.debt;
   const approx = `<span class="pillx" dir="ltr">≈ ${disp === 'AED' ? fmt(allAED / rate('EGP')) + ' E£' : fmt(allAED) + ' Đ'}</span>`;
   const DP = dailyPlan(c), dailyPill = `<button type="button" class="dlyp" data-dailyview title="${L('دوس تشوف كل بند', 'Tap to see each item')}">🗓️ ${L('النهارده تقدر تصرف', 'Today you can spend')} ${fmt(DP.total, 2)} Đ ›</button>`;
   $('#totalAlt').innerHTML = (view === 'ALL'
@@ -2425,7 +2447,7 @@ function essExtra() {
   const preview = v => {
     const sp = splitIncome({ net: v, need: 0, inc: c.mo.income, E: c.mo.E || E.Ec, debtOn: R.debt > 0.5, stab: R.stabilityAED, starter: R.starter, cap: R.lastSpare, debt: R.debt });
     const dp = Math.min(sp.growth, R.debt);
-    return [[`💳 ${L('سداد الدين', 'Debt payment')}`, dp], [`📈 ${L('استثمار', 'Investing')}`, sp.growth - dp], [`🛟 ${B.stability.n}`, sp.stability], [`🎉 ${B.reward.n}`, sp.reward]].filter(([, x]) => x > 0.005);
+    return [[`💳 ${L('سداد الدين', 'Debt payment')}`, dp], [`📈 ${L('استثمار', 'Investing')}`, sp.growth - dp], [`🛟 ${B.stability.n}`, sp.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), sp.goal], [`🎉 ${B.reward.n}`, sp.reward]].filter(([, x]) => x > 0.005);
   };
   const o = document.createElement('div');
   o.className = 'wiz'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
@@ -2623,7 +2645,7 @@ function safeDetails() {
   o.className = 'wiz'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
   o.innerHTML = `<div class="wiz-card glass dd">
     <div class="wiz-top"><b>🛟 ${L(`هدف الأمان اتحسب إزاي`, 'How the Safety target is calculated')}</b><button type="button" class="wiz-x" data-close aria-label="${L('اقفل', 'Close')}">✕</button></div>
-    <p class="wiz-help">${L(`بنحسب شهر أساسيات كامل في كل وضع ممكن ليك ولمراتك (بكل البنود كاملة، حتى المدفوع مقدّم)، وناخد <b>أغلاهم</b> ونضربه في <b>${SAFE_MONTHS} شهور</b>. كله بالدرهم بسعر النهارده.`, `We price a full month of Essentials in every possible situation for you and your wife (every item in full, even prepaid ones), take the <b>most expensive</b> and multiply it by <b>${SAFE_MONTHS} months</b>. All in AED at today's rate.`)}</p>
+    <p class="wiz-help">${L(`هدف الأمان بيتحدد <b>حسب إنت عايش فين</b>: 🇪🇬 مصر 12 شهر × 25,000 جنيه = 300,000 جنيه · 🇦🇪 الإمارات 5 شهور × 8,000 درهم = 40,000 درهم. إنت دلوقتي في ${FLAG[R.safe?.cur] || ''} <b>${R.safe?.cur === 'EGP' ? 'مصر' : 'الإمارات'}</b>. الجدول تحت للمعلومة بس: أساسياتك الحقيقية في كل وضع.`, `The Safety target depends on <b>where you live</b>: 🇪🇬 Egypt 12 months × 25,000 EGP = 300,000 EGP · 🇦🇪 UAE 5 months × 8,000 AED = 40,000 AED. You are in ${FLAG[R.safe?.cur] || ''} <b>${R.safe?.cur === 'EGP' ? 'Egypt' : 'the UAE'}</b> now. The table below is for reference: your real Essentials in each situation.`)}</p>
     <div class="sd-wrap"><table class="sw-t sd-t">
       <tr class="hd"><td>${L('البند', 'Item')}</td>${sits.map(k => `<td dir="ltr" class="${k === worst ? 'w' : ''}" title="${SN[k]}">${head[k]}</td>`).join('')}</tr>
       ${S.essentials.map(e => `<tr><td>${e.icon || '•'} ${esc(e.name)}</td>${sits.map(k => cell(e, k)).join('')}</tr>`).join('')}
@@ -2631,9 +2653,9 @@ function safeDetails() {
     </table></div>
     <ul class="how sd-legend">${sits.map(k => `<li><span>${head[k]} ${SN[k]}${k === worst ? ` <b>← ${L('الأغلى', 'most expensive')} 🔺</b>` : ''}</span><b dir="ltr">${fmt(tot(k))} Đ</b></li>`).join('')}</ul>
     ${no.size ? `<p class="wiz-note">🚫 ${L('أوضاع مستبعدة (قلت إنها مش هتحصل)', 'Excluded situations (you said they won\'t happen)')}: ${[...no].map(k => SN[k]).join('، ')}</p>` : ''}
-    <table class="sw-t"><tr><td>${L('أغلى شهر', 'Most expensive month')}</td><td dir="ltr">${fmt(R.worst.amount)}</td></tr>
-      <tr><td>× ${L('عدد الشهور', 'months')}</td><td dir="ltr">${SAFE_MONTHS}</td></tr>
-      <tr class="ft"><td>🎯 ${L('هدف الأمان', 'Safety target')}</td><td dir="ltr">${fmt(R.worst.amount)} × ${SAFE_MONTHS} = <b>${fmt(target)}</b> Đ</td></tr>
+    <table class="sw-t"><tr><td>${L('شهر', 'One month')}</td><td dir="ltr">${fmt(R.safe?.monthly || 0)} ${CUR[R.safe?.cur]?.s || ''}</td></tr>
+      <tr><td>× ${L('عدد الشهور', 'months')}</td><td dir="ltr">${R.safe?.months || SAFE_MONTHS}</td></tr>
+      <tr class="ft"><td>🎯 ${L('هدف الأمان', 'Safety target')}</td><td dir="ltr">${fmt(R.safe?.amount || 0)} ${CUR[R.safe?.cur]?.s || ''} = <b>${fmt(target)}</b> Đ</td></tr>
       <tr><td>${L('معاك في الأمان', 'You have in Safety')}</td><td dir="ltr">${fmt(have)} (${fmt(target ? Math.min(100, have / target * 100) : 0, 1)}%)</td></tr>
       <tr class="ft"><td>${L('فاضل', 'Left')}</td><td dir="ltr">${fmt(target)} − ${fmt(have)} = <b>${fmt(Math.max(0, target - have))}</b> Đ</td></tr></table>
     <p class="wiz-note">${R.debt > 0.5 ? L('💳 دلوقتي عليك دين، فالأمان مش بياخد حاجة لحد ما الدين يخلص، وبعدها بياخد نصيبه لحد الهدف ده.', '💳 You have debt now, so Safety takes nothing until the debt is cleared, then it takes its share up to this target.') : L('✅ الأمان بياخد نصيبه لحد ما يوصل الهدف، وبعدها نصيبه يروح للاستثمار 📈.', '✅ Safety takes its share until it reaches the target, then its share goes to investing 📈.')} ${L('غيّر أي بند في الأساسيات والهدف يتحسب تاني لوحده.', 'Change any essentials item and the target recalculates by itself.')}</p>
@@ -3496,7 +3518,7 @@ async function flowIncome(kind, preset, opt = {}) {
   }
   S.tx.push(tx); save(); render();
   const c = ctx(), r = c.R.rows[tx.id], k = 1 / r.r, pct = fmt(r.E / r.incomeAfter * 100);
-  const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), r.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), r.d.essentials], [`💳 ${esc(dName())}`, r.debtPay], [L('📈 استثمار', '📈 Investing'), r.invest], [L('🛟 الأمان', '🛟 Safety'), r.d.stability], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), r.d.reward]].filter(([, v]) => v > 0.5);
+  const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), r.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), r.d.essentials], [`💳 ${esc(dName())}`, r.debtPay], [L('📈 استثمار', '📈 Investing'), r.invest], [L('🛟 الأمان', '🛟 Safety'), r.d.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), r.d.goal || 0], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), r.d.reward]].filter(([, v]) => v > 0.5);
   const why = [];
   if (r.sadPaused) why.push(L(`🤲 الصدقة واقفة لأن عليك دين: سداد الدين أولى من صدقة التطوّع. هترجع لوحدها (${fmt(tx.sad, 2)}%) أول ما الدين يخلص.`, `🤲 Sadaqa is paused because you have debt: paying a debt comes before voluntary charity. It comes back by itself (${fmt(tx.sad, 2)}%) as soon as the debt is paid.`));
   if (r.sadaqa > 0.005) why.push(L(`الصدقة (${fmt(tx.sad, 2)}%) بتطلع الأول من أي دخل: ${fmt(r.sadaqa * k)}. والباقي (${fmt(r.net * k)}) هو اللي بيتوزع.`, `Sadaqa (${fmt(tx.sad, 2)}%) comes off the top of any income: ${fmt(r.sadaqa * k)}. The rest (${fmt(r.net * k)}) is what gets split.`));
@@ -4448,9 +4470,9 @@ async function flowDebt() {
     if (all === 'part') { const p = await askNum(L(`دفعت كام (بال${CUR[cOf(d)].n})؟`, `How much did you pay (in ${CUR[cOf(d)].n})?`), [], false, cOf(d)); if (p == null) return; v = Math.max(0, left - p * k); }
     // 💳 دفعته منين؟ أي محفظة بعملة الدين (طلب صاحب الحساب، 2026-11-25): الفلوس بتتخصم منها والدين بينزل في نفس المعاملة
     const cu = cOf(d), nat = (left - v) * k, heldIn = b => b === 'essentials' ? essHeld(cu) : Math.max(0, R.bal[cu]?.[b] || 0);
-    const wallets = ['essentials', 'growth', 'stability', 'reward'].filter(b => heldIn(b) > 0.5);
+    const wallets = ['essentials', 'growth', 'stability', 'goal', 'reward'].filter(b => heldIn(b) > 0.5);
     const from = await ask(L(`دفعت ${fmt(nat, 2)} ${CUR[cu].s}. خصمتهم من أنهي محفظة؟ 👛`, `You paid ${fmt(nat, 2)} ${CUR[cu].s}. Which wallet did it come from? 👛`),
-      [...wallets.map(b => ({ l: `${B[b].i} ${B[b].n} · ${fmt(heldIn(b))}`, v: b })), { l: L('🏦 من برّه (مش من محفظة)', '🏦 From outside (no wallet)'), v: 'out' }, BACK]); if (from === null) return;
+      [...wallets.map(b => ({ l: `${BX[b].i} ${BX[b].n} · ${fmt(heldIn(b))}`, v: b })), { l: L('🏦 من برّه (مش من محفظة)', '🏦 From outside (no wallet)'), v: 'out' }, BACK]); if (from === null) return;
     if (from !== 'out') {
       let amt = nat;
       if (amt > heldIn(from) + 0.5) {
@@ -4651,7 +4673,7 @@ async function flowPay() {
   S.payday = day; S.salaryNat = m.amount; S.salary = m.amount * rate(m.cur); // S.salary بالدرهم للحسابات، و salaryNat بعملة المرتب S.autoSalary = a === 'auto'; S.autoFrom = S.autoSalary ? today() : null;
   save(); render();
   const pi = payInfo(ctx()), p = pi.prev;
-  const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), p.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), p.essentials], [`💳 ${esc(dName())}`, p.debt], [L('📈 استثمار', '📈 Investing'), p.invest], [L('🛟 الأمان', '🛟 Safety'), p.stability], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), p.reward]].filter(([, v]) => v > 0.5);
+  const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), p.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), p.essentials], [`💳 ${esc(dName())}`, p.debt], [L('📈 استثمار', '📈 Investing'), p.invest], [L('🛟 الأمان', '🛟 Safety'), p.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), p.goal || 0], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), p.reward]].filter(([, v]) => v > 0.5);
   await bot(`${L('اتظبط 📅 قبضك الجاي', 'All set 📅 Your next payday is')} <b>${dayName(pi.next)}</b>${pi.due ? L(' (مستحق دلوقتي)', ' (due now)') : L(` بعد ${plural(pi.days, 'يوم', 'يومين', 'أيام', 'يوم')}`, ` in ${EN_N(pi.days, 'day')}`)}${L(`، والمبلغ ${money(pi.amount)}. ده مرتب شغل شهر ${workMonth(pi.next)} كله، بس بينزل يوم ${paydayOf(S)}.`, `, and the amount is ${money(pi.amount)}. That's the salary for all of ${workMonth(pi.next)}'s work, but it lands on day ${paydayOf(S)}.`)}
     ${pi.sf.full ? '' : L(`<br>⚖️ مش المرتب الكامل عشان لسه بادئ:${payBreak(pi.sf)}والمرتبات اللي بعده هتبقى ${fmt(S.salary)} كاملة.`, `<br>⚖️ Not the full salary because you just started:${payBreak(pi.sf)}The salaries after that will be the full ${fmt(S.salary)}.`)}
     <ul class="alloc">${parts.map(([n, v]) => `<li><span>${n}</span><b dir="ltr">${fmt(v)}</b></li>`).join('')}</ul>
@@ -5043,9 +5065,9 @@ function applyReset(plan) {
   const grp = 'sort:' + uid(), dt = today(), tag = L('🔄 بداية جديدة', '🔄 Fresh start'), n0 = S.tx.length;
   // 1) every wallet (growth, safety, free money, sadaqa) in every currency back to 0
   const R = ctx().R;
-  for (const [cu, w] of Object.entries(R.bal || {})) for (const b of ['growth', 'stability', 'reward', 'sadaqa']) {
+  for (const [cu, w] of Object.entries(R.bal || {})) for (const b of ['growth', 'stability', 'goal', 'reward', 'sadaqa']) {
     const v = +w[b] || 0, r = rate(cu);
-    if (v > 0.005) S.tx.push({ id: uid(), date: dt, type: 'expense', bucket: b, amount: +v.toFixed(2), cur: cu, rate: r, cat: B[b]?.n || b, note: `${tag}: ${L('المحفظة بقت 0', 'wallet set to 0')}` });
+    if (v > 0.005) S.tx.push({ id: uid(), date: dt, type: 'expense', bucket: b, amount: +v.toFixed(2), cur: cu, rate: r, cat: BX[b]?.n || b, note: `${tag}: ${L('المحفظة بقت 0', 'wallet set to 0')}` });
     else if (v < -0.005) S.tx.push({ id: uid(), date: dt, type: 'transfer', bucket: 'essentials', amount: +(-v).toFixed(2), cur: cu, rate: r, to: cu, toBucket: b, toAmount: +(-v).toFixed(2), toRate: r, note: `${tag}: ${L('قفل السالب', 'closing the minus')}` });
   }
   // 2) Dad's money: owed again (before the money step: debt changes how Essentials are counted)
