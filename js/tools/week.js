@@ -1108,21 +1108,33 @@
     }
     return { all: all, per: per };
   }
+  /* the day's own copy for any date (the Top 3 toggle in My week ticks today's real day) */
+  function ovFor(k) {
+    if (!W.dates) W.dates = {};
+    if (!W.dates[k]) {
+      var dow = new Date(k + "T12:00:00").getDay(), copy = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
+      W.dates[k] = { myday: W.myday.filter(function (x) { return onDay(x, dow); }).map(copy), work: (W.days[tpl(dow)] || []).map(copy), done: {} };
+    }
+    return W.dates[k];
+  }
   function top3Panel() {
-    var pl = planOf(todayKey()), can = viewOff <= 0, q = quarterTally();
+    var key = mode === "today" ? todayKey() : iso(dateOf(sel)), isT = key === iso(new Date());
+    var pl = planOf(key), can = mode === "today" ? viewOff <= 0 : isT, q = quarterTally();
+    var dd = new Date(key + "T12:00:00"), dname = T(DAY[dd.getDay()].en, DAY[dd.getDay()].ar) + " " + dd.getDate();
     var pc = function (a, b) { return b ? Math.min(100, Math.round(a / b * 100)) : 0; };
     var cards = TOP3.map(function (t) {
       var its = pl.items.filter(function (x) { return x.top === t.k; }), n = its.length, dn = its.filter(function (x) { return pl.done[x.id]; }).length;
-      var on = n > 0 && dn === n, qq = q.per[t.k], p = pc(dn, n);
+      var on = n > 0 && dn === n, qq = q.per[t.k], p = pc(dn, n), plm = its.reduce(function (a, x) { return a + x.b - x.a; }, 0);
       return '<div class="t3' + (on ? " is-on" : "") + '" style="--t3:' + t.c + '">' +
-        '<button type="button" class="t3__tog" data-top3="' + t.k + '" aria-pressed="' + on + '"' + (can && n ? "" : " disabled") + ' title="' + esc(T("Tick all of it for this day", "علّم عليه كله اليوم ده")) + '"><i>' + (on ? "✓" : "") + "</i></button>" +
-        '<div class="t3__b"><b>' + t.ico + " " + esc(T(t.en, t.ar)) + "</b><small>" + esc(T(dn + " of " + n + " done today", dn + " من " + n + " خلصوا النهارده")) + "</small>" +
+        '<button type="button" class="t3__tog" data-top3="' + t.k + '" data-top3-key="' + key + '" aria-pressed="' + on + '"' + (can && n ? "" : " disabled") + ' title="' + esc(T("Tick all of it for this day", "علّم عليه كله اليوم ده")) + '"><i>' + (on ? "✓" : "") + "</i></button>" +
+        '<div class="t3__b"><b>' + t.ico + " " + esc(T(t.en, t.ar)) + "</b><small>" + esc(T("Planned " + hm2(plm) + " · " + n + (n === 1 ? " block" : " blocks"), "متخطط " + hm2(plm) + " · " + n + " بلوك")) + "</small><small>" + esc(T(dn + " of " + n + " done", dn + " من " + n + " خلصوا")) + "</small>" +
         '<span class="t3__bar"><i style="width:' + p + '%"></i></span>' +
         '<small class="t3__q">' + esc(T("Quarter", "الربع")) + " <b>" + pc(qq.done, qq.due) + "%</b> · " + hm2(qq.done) + " / " + hm2(qq.due) + "</small></div></div>";
     }).join("");
-    return '<section class="t3-box"><div class="t3-box__h"><b>⭐ ' + esc(T("Top 3 today", "أهم 3 النهارده")) + "</b><span>" +
+    return '<section class="t3-box"><div class="t3-box__h"><b>⭐ ' + esc(isT ? T("Top 3 today", "أهم 3 النهارده") : T("Top 3 · " + dname, "أهم 3 · " + dname)) + "</b><span>" +
       esc(T("Quarter so far, all blocks", "الربع لحد دلوقتي، كل البلوكات")) + ' <b class="t3-box__all">' + pc(q.all.done, q.all.due) + '%</b><span class="t3__bar t3__bar--all"><i style="width:' + pc(q.all.done, q.all.due) + '%"></i></span></span></div>' +
       '<div class="t3-grid">' + cards + "</div>" +
+      (!can && mode !== "today" ? '<p class="muted t3-note">🕒 ' + esc(T("You can tick these on the day itself (today here, or any day in the Today tab).", "تقدر تعلّم عليهم في اليوم نفسه (النهارده هنا، أو أي يوم من تاب النهارده).")) + "</p>" : "") +
       '<p class="muted t3-note">' + esc(T("Turn one on and all its blocks below get ticked; tick them all below and it turns on. To put a block in a Top 3 (or take it out), edit it ✎.", "شغّل واحد وكل بلوكاته تحت تتعلّم؛ علّم عليهم كلهم تحت وهو يشتغل لوحده. عشان تحط بلوك في أهم 3 (أو تشيله)، عدّله ✎.")) + "</p></section>";
   }
   function progressPanel(groups, nowM) {
@@ -1661,7 +1673,7 @@
       }).join("") + "</div>") +
       '<p class="week__for"><b>' + esc(T(d.en, d.ar)) + " " + dateOf(sel).getDate() + ":</b> " + esc(T(d.len, d.lar)) +
         (nextP ? ' · <b>🕌 ' + esc(T(nextP.en + " iqama " + ap(nextP.iq), "إقامة " + nextP.ar + " " + ap(nextP.iq))) + "</b>" : "") +
-        " · " + gymNote() + " · 😴 " + esc(T("sleep ", "نوم ") + howLong(0, sleep)) + "</p>" + (tday && viewOff >= 0 ? clashBar() : tday ? "" : clashBar()) + (tday ? top3Panel() + (viewOff > 0 ? "" : progressPanel(groups, viewOff < 0 ? 1440 : nowM) + realPanel(nowM)) : timePanel()) + strip +
+        " · " + gymNote() + " · 😴 " + esc(T("sleep ", "نوم ") + howLong(0, sleep)) + "</p>" + (tday && viewOff >= 0 ? clashBar() : tday ? "" : clashBar()) + (tday ? top3Panel() + (viewOff > 0 ? "" : progressPanel(groups, viewOff < 0 ? 1440 : nowM) + realPanel(nowM)) : top3Panel() + timePanel()) + strip +
       sec("m", T(SEC.m.en, SEC.m.ar)) +
       sec("w", free ? T("🌿 " + DAY[sel].en + ": free day, no office, no business", "🌿 " + DAY[sel].ar + ": يوم حر، مفيش مكتب ولا بيزنس") : T(SEC.w.en, SEC.w.ar) + officeSplit()) +
       sec("f", T(SEC.f.en, SEC.f.ar)) +
@@ -1850,8 +1862,8 @@
   host.addEventListener("click", function (e) {
     var t = e.target, b;
     if ((b = t.closest("[data-top3]"))) {
-      var tk = b.getAttribute("data-top3"), pl3 = planOf(todayKey()), ids = pl3.items.filter(function (x) { return x.top === tk; }).map(function (x) { return x.id; });
-      var ov3 = ensureOv(); if (!ov3.done) ov3.done = {};
+      var tk = b.getAttribute("data-top3"), k3 = b.getAttribute("data-top3-key") || todayKey(), pl3 = planOf(k3), ids = pl3.items.filter(function (x) { return x.top === tk; }).map(function (x) { return x.id; });
+      var ov3 = mode === "today" ? ensureOv() : ovFor(k3); if (!ov3.done) ov3.done = {};
       var allOn = ids.length && ids.every(function (id) { return ov3.done[id]; }), nw3 = new Date(), at = nw3.getHours() * 60 + nw3.getMinutes() || 1;
       ids.forEach(function (id) { if (allOn) delete ov3.done[id]; else if (!ov3.done[id]) ov3.done[id] = at; });
       save(); return render();
