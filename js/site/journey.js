@@ -260,7 +260,7 @@ const STATIC = {
     "nav.jpm": "Product Manager",
     "hero.eyebrow": "PRODUCT MANAGER · EDUCATOR · ENGINEER",
     "hero.name": "Ahmed", "hero.surname": "Tarek",
-    "hero.sub": "Product Manager in Dubai with 7+ years owning consumer, B2B and government products end to end. Led a team of 11 on a Saudi government digitization programme, and grew GoBachaloria to 380 students with 10% paying and zero ad spend. Before product, ten years teaching STEAM, robotics and computer science to 3,000+ students.",
+    "hero.sub": "Product Manager in Dubai with 7+ years owning consumer, B2B and government products end to end. Led a team of 11 on a Saudi government digitization programme, and grew GoBachaloria to 380 students and 38 paying (10%) in 21 days, with zero ad spend. Before product, ten years teaching STEAM, robotics and computer science to 3,000+ students.",
     "hero.btnPrimary": "Read my story", "hero.btnGhost": "Get in touch",
     "persona.label": "What are you hiring for? Jump straight to it →",
     "persona.pm": "Product Manager", "persona.pmSub": "AI · SaaS · B2B/B2C",
@@ -306,7 +306,7 @@ const STATIC = {
     "nav.jpm": "مدير المنتج",
     "hero.eyebrow": "مدير منتج · مُعلّم · مهندس",
     "hero.name": "أحمد", "hero.surname": "طارق",
-    "hero.sub": "مدير منتج في دبي بخبرة 7+ سنوات في منتجات B2C وB2B وحكومية من البداية للنهاية. قدت فريقًا من 11 شخصًا في برنامج رقمنة حكومي سعودي، ونمّيت GoBachaloria إلى 380 طالبًا مع 10% مشتركين مدفوعين وبدون إعلانات. قبل المنتج: عشر سنوات تدريس STEAM والروبوتات والبرمجة لأكثر من 3000 طالب.",
+    "hero.sub": "مدير منتج في دبي بخبرة 7+ سنوات في منتجات B2C وB2B وحكومية من البداية للنهاية. قدت فريقًا من 11 شخصًا في برنامج رقمنة حكومي سعودي، ووصلت GoBachaloria إلى 380 طالبًا و38 مشتركًا مدفوعًا (10%) في 21 يومًا بدون أي إعلانات. قبل المنتج: عشر سنوات تدريس STEAM والروبوتات والبرمجة لأكثر من 3000 طالب.",
     "hero.btnPrimary": "اقرأ قصتي", "hero.btnGhost": "تواصل معي",
     "persona.label": "عمّن تبحث للتوظيف؟ انتقل مباشرةً →",
     "persona.pm": "مدير منتج", "persona.pmSub": "ذكاء اصطناعي · SaaS · B2B/B2C",
@@ -357,15 +357,22 @@ const JOBS = [
     role: "Product Manager (Full-time)",
     company: "GoBachaloria",
     kind: "AI learning platform",
-    what: "AI learning platform (gobachaloria.com) for Egypt's new national secondary-school track: student app, teacher platform, admin dashboard and an AI video generator. Launched Nov 2025.",
+    what: "AI learning platform (gobachaloria.com) for Egypt's new national secondary-school track: student app on Android and iOS, a website, a teacher app and dashboard, an owner dashboard and an AI video generator. Launched Nov 2025.",
     built: [
-      "Owned product strategy, roadmap and delivery.",
+      "Owned product strategy, roadmap and delivery from zero across five surfaces: student app (Android and iOS), website, teacher app and dashboard, owner dashboard, plus an AI video generator.",
+      "380 registered students, 38 (10%) on paid monthly subscriptions, in 21 days, with zero ad spend; all acquisition through SEO and GEO (AI-search optimisation).",
       "Ran weekly interviews with students and teachers and turned them into a prioritised backlog; shipped weekly releases through Claude-assisted development.",
       "Built an AI operations system of 22 specialised Claude agents that reads live platform data and drafts daily priorities, lowering operating cost.",
     ],
-    impact: ["380 registered students", "38 (10%) paying monthly", "Zero ad spend"],
-    tags: ["AI", "EdTech", "SEO / GEO", "Product Strategy"],
-    images: [],
+    impact: ["380 students in 21 days", "38 paying (10%)", "$0 ad spend"],
+    tags: ["AI", "EdTech", "Android", "iOS", "Web", "Dashboards", "SEO / GEO"],
+    images: ["assets/gb-apps.jpg", "assets/gb-teacher.jpg", "assets/gb-web-dashboard.jpg", "assets/uw-gobachaloria-1.jpg", "assets/uw-gobachaloria-2.jpg", "assets/uw-gobachaloria-3.jpg", "assets/uw-gobachaloria-4.jpg", "assets/uw-gobachaloria-5.jpg"],
+    caps: ["Solution · students: one app on Android and iOS", "Solution · teachers: their whole day in one app", "Solution · growth and operations: website + owner dashboard", "Result: 380 students, 10% paying, $0 ads", "How I thought: win search, not buy ads", "Feature: live classes, recorded lessons, teacher's book", "Feature: homework corrected by the teacher", "Retention: leaderboard and parent reel"],
+    pts: {
+      problem: "Egypt launched a new national secondary-school track. Students and teachers had nothing built for it, and there was no ad budget.",
+      think: "Listen every week to students and teachers. Win search (SEO and GEO) instead of buying ads. One platform, a surface for every role.",
+      solution: "Student app on Android and iOS, website, teacher app, owner dashboard and AI video generator: 380 students, 10% paying, in 21 days.",
+    },
     links: [{ url: "https://gobachaloria.com", label: "Visit GoBachaloria" }],
   },
   {
@@ -399,23 +406,39 @@ const JOBS = [
     ],
     impact: ["Job failures under 9%", "Client analytics", "n8n support automation"],
     tags: ["Product Strategy", "DRM", "Microservices", "DevOps", "n8n"],
-    images: ["assets/inkrypt-1.jpg"],
+    images: ["assets/uw-inkrypt-1.jpg", "assets/uw-inkrypt-2.jpg", "assets/uw-inkrypt-3.jpg"],
+    caps: ["Result: job failures cut to under 9%", "How I thought: root cause first, then parallel microservices", "Shipped: client analytics + automated support"],
+    pts: {
+      problem: "Video-processing jobs kept failing, which hurt customers and flooded support.",
+      think: "Find the root cause before patching. Split the pipeline so one failure cannot stop the rest.",
+      solution: "Pipeline rebuilt with DevOps as parallel microservices: failures under 9%. Plus client analytics and n8n support automation.",
+    },
     links: [{ url: "https://inkryptvideos.com", label: "Visit Inkrypt Videos" }],
   },
   {
     date: "Jul 2021 — Dec 2023",
     place: "Saudi Arabia · Remote",
-    role: "Product Manager (Full-time)",
+    role: "Product Manager & Product Owner (Full-time)",
     company: "Fira AI",
-    kind: "GovTech · Saudi government national digitization programme (NDA)",
-    what: "Saudi government national digitization programme under NDA: 3D scanning (Matterport) and a VR/3D web archive of sensitive national records.",
+    kind: "GovTech · Saudi government programme (NDA) · Matterport 3D & VR",
+    what: "A Saudi government national digitization programme, built from scratch: Matterport scanning, converted into 3D, then shipped as VR, a native mobile app and a 3D web archive of sensitive national records. Two and a half years, multi-phase, under NDA.",
     built: [
-      "Led a team of 11 engineers and designers; owned scope, prioritisation and the release roadmap with the government stakeholder; managed timeline, NDA compliance and reporting.",
+      "Led a team of 11 engineers and designers; acted as Product Owner with the government stakeholder: owned scope, backlog, prioritisation and the release roadmap; managed timeline, NDA compliance and reporting.",
+      "Matterport scans converted into full 3D models, then delivered as a VR experience, a native mobile app and a 3D web archive people can walk through.",
       "Introduced Jira-based sprint planning across teams: 18% less delivery slippage.",
       "Ran discovery with archive staff and translated their workflows into product requirements for a two-and-a-half-year, multi-phase delivery.",
     ],
-    impact: ["Team of 11", "18% less delivery slippage"],
-    tags: ["GovTech", "Jira", "Agile", "Roadmap"],
+    impact: ["Team of 11", "2.5-year multi-phase delivery", "18% less delivery slippage", "Matterport → 3D → VR + native app"],
+    tags: ["GovTech", "Matterport", "3D / VR", "Product Owner", "Jira", "Agile"],
+    images: ["assets/govvr-1.jpg", "assets/govvr-2.jpg", "assets/govvr-3.jpg"],
+    caps: ["The programme: 11 people, 2.5 years, 18% less slippage", "How I thought: capture once with Matterport, reuse everywhere", "Solution: VR, native mobile app and 3D web archive"],
+    pts: {
+      problem: "Sensitive national records needed to be preserved and opened up digitally, without ever leaving NDA control.",
+      think: "Start from how archive staff really work. Capture once with Matterport, reuse it everywhere. Deliver in phases so the stakeholder sees value early.",
+      solution: "Matterport → 3D models → VR, a native mobile app and a 3D web archive, over 2.5 years with Jira sprints: 18% less slippage.",
+    },
+    note: "Client and screens are under NDA; the images are designed illustrations.",
+    featured: true,
     nda: true,
   },
   {
@@ -449,6 +472,12 @@ const JOBS = [
     impact: ["36% faster booking operations"],
     tags: ["B2C", "Booking", "Product Management"],
     images: ["assets/sakina-1.jpg"],
+    caps: ["The booking platform: flights, hotels, Hajj and Umrah"],
+    pts: {
+      problem: "Flights, hotels, Hajj and Umrah packages were booked and managed by hand.",
+      think: "Put every booking in one system, and give the team a live view of operations.",
+      solution: "Integrated booking system and real-time admin dashboard: 36% faster booking operations.",
+    },
     links: [{ url: "https://sakeenahtours.com/", label: "Visit Sakeenah Tours" }],
   },
   {
@@ -465,6 +494,12 @@ const JOBS = [
     impact: ["Team of 8", "18-month cycle"],
     tags: ["Mobile", "Product Management", "Agile"],
     images: ["assets/alafein-1.jpg", "assets/alafein-2.jpg", "assets/alafein-3.jpg"],
+    caps: ["The app: discover events in Arabic and English", "Feature: filters and favourites", "Feature: venues and calendar"],
+    pts: {
+      problem: "Arts and culture events were hard to find, for audiences in two languages and for the organisers publishing them.",
+      think: "Discovery first: what audiences search for, and what organisers need to publish in minutes.",
+      solution: "A bilingual app with filters, favourites, calendar sync and venue creation, taken from discovery to launch with a team of 8.",
+    },
     links: [
       { url: "https://apps.apple.com/eg/app/alafein/id1611144819", label: "App Store" },
       { url: "https://www.linkedin.com/showcase/alafein/posts/?feedView=all", label: "LinkedIn" },
@@ -626,7 +661,7 @@ const BUILDER = [
 const SKILLS = [
   {
     title: "Product Management",
-    chips: ["End-to-End Lifecycle", "Product Strategy & Vision", "Discovery & Experimentation", "Roadmap Planning", "Backlog Prioritization", "Stakeholder Management", "User Research", "A/B Testing", "B2B & B2C", "KPI & Growth"],
+    chips: ["Product Owner", "0 → 1 Products", "PRDs & User Stories", "Backlog & Sprint Planning", "End-to-End Lifecycle", "Product Strategy & Vision", "Discovery & Experimentation", "Roadmap Planning", "Backlog Prioritization", "Stakeholder Management", "User Research", "A/B Testing", "B2B & B2C", "KPI & Growth"],
   },
   {
     title: "AI & Emerging Tech",
@@ -667,7 +702,18 @@ function linkBtn(j) {
     .join("") + `</div>`;
 }
 // Show a clean "Since {start-year}" label instead of a full date range.
+const _MO = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+function rangeLabel(date) {
+  const parts = String(date).split(/—|–|-/).map((x) => x.trim());
+  const m = (x) => { const mm = x.toLowerCase().match(/jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec/); const y = x.match(/\d{4}/); return mm && y ? +y[0] * 12 + _MO[mm[0]] : null; };
+  const a = m(parts[0] || ""), b = m(parts[1] || "");
+  if (a == null || b == null) return date;
+  const n = b - a + 1, y = Math.floor(n / 12), mo = n % 12;
+  const dur = [y ? y + (y > 1 ? " yrs" : " yr") : "", mo ? mo + " mos" : ""].filter(Boolean).join(" ");
+  return parts[0] + " – " + parts[1] + " · " + dur;
+}
 function sinceLabel(date) {
+  if (VIEW === "product") return rangeLabel(date);
   const m = String(date).match(/\d{4}/); // first year in the range = when it started
   if (!m) return date;
   return (LANG === "ar" ? "منذ " : "Since ") + m[0];
@@ -677,6 +723,7 @@ const GALLERY_CAP = 4;
 function cardHTML(j, i) {
   return `
   <article class="prod glass reveal${j.featured ? " prod--featured" : ""}${j.bg ? " prod--bg" : ""}" style="--d:${Math.min(i * 0.05, 0.3)}s${j.bg ? `; --card-bg:url('${j.bg}')` : ""}">
+    ${j.featured && VIEW === "product" ? `<span class="prod__pin"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 3l5 5-3 1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4z"/></svg>Pinned · flagship project</span>` : ""}
     <div class="prod__top">
       <span class="prod__kind">${t(j.kind)}</span>
       <span class="prod__date">${sinceLabel(j.date)}</span>
@@ -703,10 +750,16 @@ function cardHTML(j, i) {
             // so the lightbox can still page through the whole set.
             const over = j.images.length - GALLERY_CAP;
             const badge = (i === GALLERY_CAP - 1 && over > 0) ? ` data-more="+${over}"` : "";
-            return `<a class="prod__shot${i >= GALLERY_CAP ? " is-extra" : ""}"${badge} href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${j.company}" loading="lazy" onerror="this.closest('.prod__shot').remove()" /></a>`;
+            const cap = j.caps && j.caps[i];
+            return `<a class="prod__shot${i >= GALLERY_CAP ? " is-extra" : ""}${cap ? " has-cap" : ""}"${badge} href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${cap || j.company}" loading="lazy" onerror="this.closest('.prod__shot').remove()" />${cap ? `<span class="prod__cap">${cap}</span>` : ""}</a>`;
           })
           .join("")}</div>`
       : ""}
+    ${j.pts ? `<ol class="pts">
+      <li class="pts__step"><span class="pts__k">Problem</span><p>${j.pts.problem}</p></li>
+      <li class="pts__step"><span class="pts__k">How I thought</span><p>${j.pts.think}</p></li>
+      <li class="pts__step pts__step--sol"><span class="pts__k">Solution</span><p>${j.pts.solution}</p></li>
+    </ol>` : ""}
     <div class="prod__section">
       <span class="prod__label">${t("What I did")}</span>
       <ul class="prod__built">${j.built.map((b) => `<li>${t(b)}</li>`).join("")}</ul>
@@ -735,31 +788,40 @@ function renderInto(id, list) {
     if (!!b.featured !== !!a.featured) return (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
     return startRank(b.date) - startRank(a.date);
   });
+  if (VIEW === "product" && id === "timeline") {
+    el.classList.add("trk");
+    el.innerHTML = `<div class="trk__line" aria-hidden="true"><div class="trk__fill"></div></div>` +
+      sorted.map((j, i) => `<div class="trk__stop"><span class="trk__node" aria-hidden="true">${(String(j.date).match(/\d{4}/) || [""])[0]}</span>${cardHTML(j, i)}</div>`).join("");
+    return;
+  }
   el.innerHTML = sorted.map(cardHTML).join("");
 }
 function renderCards() {
   // Only what the CVs carry is shown, on every view (owner, 2026-11-23). An entry
   // marked notOnCv stays in this file but is not drawn; a chapter left empty is hidden.
   const onCv = (list) => list.filter((j) => !j.notOnCv);
-  renderInto("eduTimeline", onCv(EDUCATOR));
+  // /product keeps only Udacity from the teaching years (owner, 2026-12-14)
+  renderInto("eduTimeline", VIEW === "product" ? EDUCATOR.filter((j) => /Udacity/.test(j.company)) : onCv(EDUCATOR));
   renderInto("buildTimeline", onCv(BUILDER));
   const buildSec = document.getElementById("builder");
   if (buildSec && !onCv(BUILDER).length) {
     buildSec.style.display = "none";
     document.querySelectorAll('a[href="#builder"]').forEach((a) => { a.style.display = "none"; });
     // with the middle chapter gone, the product chapter is the second one
-    const idx = document.querySelector("#work .section__index");
+    const idx = VIEW === "full" && document.querySelector("#work .section__index");
     if (idx) { idx.removeAttribute("data-i18n"); idx.textContent = document.documentElement.lang === "ar" ? "الفصل الثاني" : "CHAPTER TWO"; }
   }
   // /product shows only what is on the CV; /full keeps the whole story
   renderInto("timeline", onCv(JOBS));
   const skillsGrid = document.getElementById("skillsGrid");
   if (skillsGrid) {
-    skillsGrid.innerHTML = SKILLS.map(
+    const PM_SKILLS = /Product|AI|Engineering|Methodologies/;
+    const NOT_PM = ["Google Classroom", "Moodle / Blackboard", "PCB Design (Eagle)", "SOLIDWORKS / CAD", "Selenium", "Web Scraping", "Slack", "Computer Vision / OpenCV"];
+    skillsGrid.innerHTML = SKILLS.filter((s) => VIEW !== "product" || PM_SKILLS.test(s.title)).map(
       (s, i) => `
       <div class="skillcat reveal" style="--d:${i * 0.08}s">
         <h3>${t(s.title)}</h3>
-        <div class="skillcat__chips">${s.chips.map((c) => `<span class="chip">${c}</span>`).join("")}</div>
+        <div class="skillcat__chips">${s.chips.filter((c) => VIEW !== "product" || !NOT_PM.includes(c)).map((c) => `<span class="chip">${c}</span>`).join("")}</div>
       </div>`
     ).join("");
   }
@@ -800,22 +862,49 @@ const VIEW = (() => {
 const VIEW_TEXT = {
   product: {
     en: {
-      "hero.eyebrow": "PRODUCT MANAGER · DUBAI · AI · SAAS · GOVTECH",
-      "hero.sub": "7+ years owning <strong>consumer, B2B and government</strong> products end to end: discovery, PRDs, roadmap, delivery and metrics. I led a team of 11 on a Saudi government digitization programme, and led product at <strong>GoBachaloria</strong>, an AI learning platform: 380 registered students, 38 paying (10%) with zero ad spend, through SEO and GEO. Available immediately in Dubai.",
+      "hero.eyebrow": "PRODUCT MANAGER · PRODUCT OWNER · DUBAI",
+      "hero.sub": "7+ years taking software <strong>from zero to launch</strong> as Product Manager and Product Owner. Led a team of 11 for 2.5 years on a <strong>Saudi government programme</strong>: Matterport scans turned into 3D, VR and a native mobile app. Grew <strong>GoBachaloria to 380 students, 10% paying, in 21 days with $0 ads</strong>.",
       "hero.btnPrimary": "See the products",
-      "work.index": "THE PRODUCTS", "work.title": "Products I've shipped and led",
-      "work.lead": "For each one: the problem it solved, what I owned, and the result.",
+      "hero.stat1": "Years as PM / Product Owner", "hero.stat2": "Engineers &amp; designers led", "hero.stat3": "Students in 21 days, $0 ads", "hero.stat4": "Less delivery slippage",
+      "work.index": "THE PRODUCTS", "work.title": "Software I've taken from zero to launch",
+      "work.lead": "Each one built from scratch: the problem, what I owned as PM / Product Owner, and the result.",
+      "nav.cta": "Download CV",
+      "skills.index": "SKILLS", "contact.index": "CONTACT",
+      "contact.title": "Let's talk<br /><span class=\"grad\">about the role.</span>",
+      "contact.sub": "Open to <strong>Product Manager</strong> and <strong>Product Owner</strong> roles. Based in Dubai, available immediately, no notice period.",
+      "how.index": "HOW I WORK", "how.title": "Four steps. Real examples.",
+      "how.lead": "The same loop on every product I've led, from a government programme to a startup.",
+      "how.s1h": "Discover", "how.s1p": "Talk to the people who use it. Weekly interviews with students and teachers at GoBachaloria; discovery with archive staff on the Saudi programme.",
+      "how.s2h": "Decide", "how.s2p": "PRDs, user stories and one prioritised backlog. Scope and release roadmap agreed with the stakeholder before a sprint starts.",
+      "how.s3h": "Deliver", "how.s3p": "Sprints with engineering and design, weekly demos, no surprises. Jira sprint planning cut delivery slippage by 18%.",
+      "how.s4h": "Measure", "how.s4p": "Numbers decide what's next. Root-cause analysis took Inkrypt's video job failures under 9%; SEO and GEO brought GoBachaloria 380 students, 10% paying, in 21 days.",
+      "reef.index": "PREPARED FOR MR. SAMER AMBAR · REEF LUXURY DEVELOPMENTS", "reef.title": "Innovation that pays back.",
+      "reef.lead": "REEF put real money into R&D, patented a balcony nobody else has, and pushes for speed without compromising quality. I run software the same way: solve one real problem, prove the return, ship fast, and keep risk visible.",
+      "reef.k1n": "380", "reef.k1": "students in 21 days, 10% paying, $0 ads",
+      "reef.k2n": "18%", "reef.k2": "less delivery slippage after I changed sprint planning",
+      "reef.k3n": "&lt;9%", "reef.k3": "video job failures after root-cause analysis",
+      "reef.k4n": "36%", "reef.k4": "faster booking operations at SakeenahTours",
+      "reef.w1h": "Days 1–30 · Listen and measure", "reef.w1p": "Meet sales, channel partners, finance and customer care. Map the buyer journey, from first enquiry to payment to handover, with the cost and delay at each step.",
+      "reef.w2h": "Days 31–60 · Build the business case", "reef.w2p": "One backlog, ranked by return: each feature with its KPI, cost and risk. Agree the first release with leadership: leads to bookings, collections, partner deals.",
+      "reef.w3h": "Days 61–90 · Ship, no compromise", "reef.w3p": "Sprints with weekly demos and a live risk log. First release out, measured, next one planned. Speed without cutting quality.",
+      "reef.f1": "Matterport 3D and VR on the web: the same tech behind virtual property tours",
+      "reef.f2": "Data before build, like REEF's wind and orientation study for every balcony",
+      "reef.f3": "Product Owner for a team of 11 for 2.5 years, reporting to a government stakeholder",
+      "edu.lead": "A computer science degree, PMP in progress, and years of teaching that taught me to explain technical work to anyone.",
       "build.index": "FOUNDATION · ENGINEERING", "build.title": "I build what I manage",
-      "edu.index": "FOUNDATION · TEACHING", "edu.title": "Where the product sense started",
+      "edu.index": "EDUCATION", "edu.title": "Education & certifications",
     },
     ar: {
       "hero.eyebrow": "مدير منتج · دبي · ذكاء اصطناعي · SaaS · تقنية حكومية",
-      "hero.sub": "أكثر من 7 سنوات في إدارة منتجات B2C وB2B وحكومية من البداية للنهاية. قدت فريقًا من 11 شخصًا في برنامج رقمنة حكومي سعودي، وقدت المنتج في GoBachaloria: 380 طالبًا مسجلًا، و38 مشتركًا مدفوعًا (10%) بدون إعلانات، عبر SEO وGEO. متاح فورًا في دبي.",
+      "hero.eyebrow": "مدير منتج · مالك منتج · دبي",
+      "hero.sub": "أكثر من 7 سنوات أطلق برمجيات من الصفر كمدير منتج ومالك منتج. أهم أعمالي: برنامج حكومي سعودي قدت فيه فريقًا من 11 شخصًا لمدة سنتين ونصف لتسليم مسح ثلاثي الأبعاد بتقنية Matterport وأرشيف ويب VR/3D. ثم منصات حجز وفيديو وذكاء اصطناعي، منها GoBachaloria: 380 طالبًا و38 مشتركًا مدفوعًا (10%) في 21 يومًا بدون إعلانات. متاح فورًا في دبي.",
+      "hero.stat1": "سنوات كمدير / مالك منتج", "hero.stat2": "مهندسين ومصممين قدتهم", "hero.stat3": "طالب في أول شهر بدون إعلانات", "hero.stat4": "تأخير تسليم أقل",
+      "edu.lead": "بجانب عملي في المنتج، قدت جلسات Udacity مع الحكومة المصرية: أساسيات الحاسب والبيانات والذكاء الاصطناعي لأكثر من 3000 طالب.",
       "hero.btnPrimary": "شاهد المنتجات",
-      "work.index": "المنتجات", "work.title": "منتجات ذكاء اصطناعي أطلقتها",
-      "work.lead": "ليست قائمة مسمّيات وظيفية — بل المنتجات الحقيقية التي بنيتها، والمشكلة التي حلّها كلٌّ منها، وأين يمكنك رؤيتها بنفسك.",
+      "work.index": "المنتجات", "work.title": "برمجيات أطلقتها من الصفر",
+      "work.lead": "كل منتج بُني من الصفر: المشكلة، وما كنت مسؤولًا عنه كمدير / مالك منتج، والنتيجة.",
       "build.index": "الأساس · الهندسة", "build.title": "أبني ما أديره",
-      "edu.index": "الأساس · التدريس", "edu.title": "من هنا بدأ حسّ المنتج",
+      "edu.index": "التعليم", "edu.title": "Udacity",
     },
   },
   educator: {
@@ -852,8 +941,8 @@ const VIEW_TEXT = {
 const VIEW_META = {
   product: {
     path: "/product",
-    title: "Ahmed Tarek — Product Manager, Dubai (AI, SaaS, GovTech)",
-    description: "Product Manager in Dubai, 7+ years: led a team of 11 on a Saudi government programme, and grew GoBachaloria to 380 students (10% paying) with zero ad spend through SEO and GEO. Available immediately.",
+    title: "Ahmed Tarek — Product Manager & Product Owner, Dubai",
+    description: "Product Manager and Product Owner in Dubai, 7+ years taking software from zero to launch: led a team of 11 on a Saudi government Matterport 3D and VR archive programme, and grew GoBachaloria to 380 students and 38 paying (10%) in 21 days, with zero ad spend. Available immediately.",
   },
   educator: {
     path: "/educator",
@@ -876,13 +965,22 @@ if (VIEW !== "full") {
 (function applyViewLayout() {
   const main = document.querySelector("main");
   if (!main) return;
+  if (VIEW === "product") buildProductExtras(main);
+  const FOR_REEF = /(^|[?&])for=reef\b/i.test(location.search);
+  if (FOR_REEF) {
+    // The REEF section already carries the numbers and the way of working,
+    // so drop the repeats and the side doors to the teaching pages.
+    document.body.classList.add("for-reef");
+    const st = document.querySelector(".hero__stats"); if (st) st.remove();
+    document.querySelectorAll('.nav__menu, .nav__burger-sheet [data-view-link="full"], .nav__burger-sheet [data-view-link="educator"], .tabbar [data-view-tab="educator"], .tabbar [data-view-tab="full"]').forEach((el) => el.remove());
+  }
   const ORDER = {
     full: ["about", "educator", "builder", "work", "skills", "contact"],
-    product: ["work", "skills", "contact"],
+    product: FOR_REEF ? ["reef", "work", "educator", "skills", "contact"] : ["how", "work", "educator", "skills", "contact"],
     educator: ["educator", "skills", "contact"],
   }[VIEW];
   // remove sections not used by this view (e.g. the generic 3-chapter #about)
-  ["about", "educator", "builder", "work", "skills", "contact"].forEach((id) => {
+  ["about", "educator", "builder", "work", "skills", "contact", "how", "reef"].forEach((id) => {
     if (!ORDER.includes(id)) { const el = document.getElementById(id); if (el) el.remove(); }
   });
   // re-append in the desired order (hero stays first, untouched)
@@ -897,6 +995,14 @@ if (VIEW !== "full") {
   if (primary) primary.setAttribute("href", VIEW === "product" ? "#work" : "#educator");
   // the persona switcher is redundant on a single-identity page (and links to removed sections)
   if (VIEW !== "full") { const persona = document.querySelector(".persona"); if (persona) persona.remove(); }
+  // the portrait belongs to /product only; there the stats speak to a hiring manager
+  if (VIEW !== "product") { const ph = document.querySelector(".hero__photo"); if (ph) ph.remove(); }
+  else {
+    const PM_STATS = [[7, "+"], [11, ""], [380, ""], [18, "%"]];
+    document.querySelectorAll(".hero__stats .stat__num").forEach((el, i) => {
+      if (PM_STATS[i]) { el.dataset.count = PM_STATS[i][0]; el.dataset.suffix = PM_STATS[i][1]; }
+    });
+  }
   // mark active view in the footer switcher
   document.querySelectorAll("[data-view-link]").forEach((a) => {
     if (a.getAttribute("data-view-link") === VIEW) a.classList.add("is-current");
@@ -910,6 +1016,154 @@ if (VIEW !== "full") {
   document.body.dataset.view = VIEW;
   applyViewMeta();
 })();
+
+/** /product extras: the "How I work" track, the private ?for=reef plan, recruiter nav. */
+function buildProductExtras(main) {
+  const mk = (html) => { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstChild; };
+  main.appendChild(mk(`
+    <section class="section how" id="how">
+      <div class="section__head">
+        <span class="section__index" data-i18n="how.index"></span>
+        <h2 class="section__title reveal" data-i18n="how.title"></h2>
+        <p class="section__lead reveal" style="--d:.1s" data-i18n="how.lead"></p>
+      </div>
+      <ol class="how__steps">
+        ${[1, 2, 3, 4].map((n) => `<li class="how__step glass reveal" style="--d:${n * 0.09}s"><span class="how__num">0${n}</span><h3 data-i18n="how.s${n}h"></h3><p data-i18n="how.s${n}p"></p></li>`).join("")}
+      </ol>
+    </section>`));
+  main.appendChild(mk(`
+    <section class="section reef" id="reef">
+      <div class="reef__card">
+        <div class="section__head">
+          <span class="section__index" data-i18n="reef.index"></span>
+          <h2 class="section__title reveal" data-i18n="reef.title"></h2>
+          <p class="section__lead reveal" style="--d:.1s" data-i18n="reef.lead"></p>
+        </div>
+        <div class="reef__kpis">
+          ${[1, 2, 3, 4].map((n) => `<div class="reef__kpi reveal" style="--d:${n * 0.08}s"><b data-i18n="reef.k${n}n"></b><span data-i18n="reef.k${n}"></span></div>`).join("")}
+        </div>
+        <ul class="reef__fit">
+          ${[1, 2, 3].map((n) => `<li class="reveal" style="--d:${0.3 + n * 0.08}s"><span class="reef__tick">✓</span><span data-i18n="reef.f${n}"></span></li>`).join("")}
+        </ul>
+        <ol class="reef__weeks">
+          ${[1, 2, 3].map((n) => `<li class="reef__week reveal" style="--d:${n * 0.1}s"><span class="reef__bar"><i></i></span><h3 data-i18n="reef.w${n}h"></h3><p data-i18n="reef.w${n}p"></p></li>`).join("")}
+        </ol>
+        <div class="case reveal">
+          <div class="case__head">
+            <span class="case__tag">Business case · sample</span>
+            <h3>Buyer portal: installments, receipts and build progress in one place</h3>
+            <p class="case__note">Illustrative: the assumptions get replaced with REEF's real numbers in the first 30 days.</p>
+          </div>
+          <dl class="case__rows">
+            <div class="case__row" style="--r:0"><dt>Problem</dt><dd>Off-plan buyers pay over years. Late installments and “where is my unit?” calls cost cash flow and team time.</dd></div>
+            <div class="case__row" style="--r:1"><dt>MVP · 10 weeks</dt><dd>Installment reminders with online pay, instant receipts, and build progress with photos and 3D, in one buyer portal.</dd></div>
+            <div class="case__row" style="--r:2"><dt>Cost</dt><dd>One squad (PM, 2 engineers, designer, QA) for about 10 weeks, on the payment gateway REEF already uses.</dd></div>
+            <div class="case__row" style="--r:3"><dt>Return</dt><dd>Installments arrive on time to fund construction, fewer support calls per buyer, and happier buyers who refer the next one.</dd></div>
+            <div class="case__row" style="--r:4"><dt>Risk → control</dt><dd>Low adoption → pilot on one project first (REEF 999, handover Q2 2027). Payment security → existing gateway, no card data stored.</dd></div>
+            <div class="case__row" style="--r:5"><dt>KPIs</dt><dd>% of installments paid on time · days to collect · support tickets per buyer · monthly active buyers.</dd></div>
+          </dl>
+          <div class="case__gate"><span>Decision gate</span>Roll out to every project only if on-time installments improve by 10% or more in the pilot.</div>
+        </div>
+      </div>
+    </section>`));
+  // A recruiter needs the CV, not the consulting funnel: drop the home-page links
+  // and turn the top button into the CV download.
+  document.querySelectorAll('.nav__links a[href="/#platform"], .nav__links a[href="/#help"], .nav__links a[href="/#about"], .nav__burger-sheet a[href="/#platform"], .nav__burger-sheet a[href="/#help"], .nav__burger-sheet a[href="/#about"]').forEach((a) => a.remove());
+  document.querySelectorAll(".nav__cta, .nav__burger-cta").forEach((a) => {
+    a.removeAttribute("data-book"); a.setAttribute("data-cta", "resume"); a.setAttribute("download", "");
+  });
+  const ghost = document.querySelector(".hero__actions .btn--ghost"); if (ghost) ghost.remove();
+  // Practical facts a UAE employer checks first, next to "Open to work".
+  const top = document.querySelector(".hero__topline");
+  if (top) top.insertAdjacentHTML("beforeend",
+    `<span class="hero__fact"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M6 17l1.5-6h9L18 17M7 11l1.5-4h7L17 11"/><circle cx="8" cy="17" r="1.6"/><circle cx="16" cy="17" r="1.6"/></svg>UAE driving licence · 2.5 yrs</span>` +
+    `<span class="hero__fact"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2.4"/><path d="M14 10h4M14 14h4"/></svg>UAE resident · NOC 1 yr</span>`);
+  // Education: credentials first, the Udacity teaching card after them.
+  const edu = document.getElementById("eduTimeline");
+  if (edu) edu.insertAdjacentHTML("beforebegin", `<div class="creds">${[
+    ["🎓", "BSc Computer Science", "El Shorouk Academy · 2023 · completed alongside work"],
+    ["📘", "PMP (PMI)", "Preparation in progress", true],
+    ["🧠", "HarvardX CS50 AI", "Artificial intelligence with Python"],
+    ["💻", "HarvardX CS50", "Introduction to Computer Science"],
+    ["📊", "Udacity", "Intro to Machine Learning"],
+    ["🌐", "Languages", "Arabic (native) · English (fluent)"],
+  ].map(([ic, h, p, live], i) => `<div class="cred reveal${live ? " cred--live" : ""}" style="--d:${i * 0.07}s"><span class="cred__ic">${ic}</span><div><b>${h}</b><span>${p}</span>${live ? `<em class="cred__badge"><i></i>In progress</em>` : ""}</div></div>`).join("")}</div>
+    <p class="creds__also">Also taught</p>`);
+  // The CV stays one tap away: a floating button once the hero is out of view.
+  const fab = document.createElement("a");
+  fab.className = "cv-fab"; fab.setAttribute("data-cta", "resume"); fab.setAttribute("download", "");
+  fab.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>Download CV</span>`;
+  document.body.appendChild(fab);
+  const heroEl = document.getElementById("hero");
+  if (heroEl) new IntersectionObserver(([e]) => fab.classList.toggle("on", !e.isIntersecting), { threshold: 0.15 }).observe(heroEl);
+}
+
+/* The product track: the line fills as you scroll, each stop lights up as you reach it. */
+function trackMotion() {
+  const trk = document.querySelector(".trk");
+  if (!trk) return;
+  const stops = [...trk.querySelectorAll(".trk__stop")];
+  const seen = new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { e.target.classList.add("seen"); seen.unobserve(e.target); }
+  }), { threshold: 0.08 });
+  stops.forEach((s) => seen.observe(s));
+  let raf = 0;
+  const tick = () => {
+    raf = 0;
+    const r = trk.getBoundingClientRect(), mark = innerHeight * 0.6;
+    const p = Math.max(0, Math.min(1, (mark - r.top) / r.height));
+    trk.style.setProperty("--p", p.toFixed(4));
+    stops.forEach((s) => s.classList.toggle("on", s.getBoundingClientRect().top + 40 < mark));
+  };
+  addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(tick); }, { passive: true });
+  addEventListener("resize", tick);
+  tick();
+}
+
+/* Extra motion on /product: words rise, numbers count, photo tilts, buttons lean. */
+function productMotion() {
+  if (VIEW !== "product") return;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // section titles rise word by word (only plain-text titles)
+  document.querySelectorAll(".section__title").forEach((h) => {
+    if (h.children.length) return;
+    h.innerHTML = h.textContent.trim().split(/\s+/).map((w, i) => `<span class="w"><span style="--i:${i}">${w}</span></span>`).join(" ");
+    h.classList.add("words");
+  });
+  if (calm) return;
+  // REEF numbers count up once visible
+  const kpiObs = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    kpiObs.unobserve(e.target);
+    const b = e.target, raw = b.textContent, m = raw.match(/[\d.]+/);
+    if (!m) return;
+    const end = +m[0], pre = raw.slice(0, m.index), post = raw.slice(m.index + m[0].length), t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / 1400), v = Math.round(end * (1 - Math.pow(1 - k, 3)));
+      b.textContent = pre + v + post;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }), { threshold: 0.6 });
+  document.querySelectorAll(".reef__kpi b").forEach((b) => kpiObs.observe(b));
+  // portrait tilts toward the pointer
+  const ph = document.querySelector(".hero__photo");
+  if (ph && matchMedia("(hover: hover)").matches) {
+    ph.addEventListener("pointermove", (e) => {
+      const r = ph.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+      ph.style.transform = `perspective(900px) rotateY(${x * 10}deg) rotateX(${-y * 10}deg)`;
+    });
+    ph.addEventListener("pointerleave", () => { ph.style.transform = ""; });
+  }
+  // hero buttons lean toward the pointer
+  document.querySelectorAll(".hero__actions .btn, .nav__cta").forEach((btn) => {
+    btn.addEventListener("pointermove", (e) => {
+      const r = btn.getBoundingClientRect();
+      btn.style.transform = `translate(${(e.clientX - r.left - r.width / 2) * 0.18}px, ${(e.clientY - r.top - r.height / 2) * 0.3}px)`;
+    });
+    btn.addEventListener("pointerleave", () => { btn.style.transform = ""; });
+  });
+}
 
 /** Point the title, description, canonical and link preview at this view. */
 function applyViewMeta() {
@@ -973,6 +1227,8 @@ function applyViewMeta() {
 // initial paint
 renderCards();
 applyStatic();
+trackMotion();
+productMotion();
 
 
 /* =========================================================
