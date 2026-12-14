@@ -1683,3 +1683,46 @@ body:not(.no3d) #gl, body:not(.no3d) #labels { top: 128px; height: calc(100% - 1
 .wpath .fc.pos{background:rgba(62,207,142,.10);border-color:rgba(62,207,142,.4)}.wpath .fc.pos>b{color:#5fe0a6}
 .wpath .fc em.neg b{color:#ff8b7d}.wpath .fc em.pos b{color:#5fe0a6}
 .wpath .fc.end{border-width:2px;font-size:.88em}
+
+/* 🧭 القاعدة: "كل دخل بيروح فين" (2026-12-14) */
+body[data-page="flow"] #stage, body[data-page="flow"] #cards, body[data-page="flow"] .today { display: none; }
+.flow-page[hidden] { display: none; }
+@media (max-width: 900px) { body[data-page="flow"] .chat { display: none; } .flow-page { order: 3; } }
+.fl { padding: 22px 24px; border-radius: 22px; }
+.fl-top h2 { margin: 0 0 4px; font-size: 1.7rem; }
+.fl-grid { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 10px 26px; margin-top: 18px; align-items: center; }
+.fl-l { position: relative; display: flex; flex-direction: column; align-items: stretch; }
+.fl-node { border: 1px solid var(--line); background: rgba(255, 255, 255, .05); border-radius: 16px; padding: 12px 14px; text-align: center; display: grid; gap: 3px; transition: .25s; }
+.fl-node.on { border: 2px solid var(--gold); background: rgba(245, 197, 66, .1); box-shadow: 0 0 0 4px rgba(245, 197, 66, .12); }
+.fl-node.off { opacity: .8; }
+.fl-node b { font-size: 1.05rem; }
+.fl-yes { position: absolute; inset-inline-end: -30px; white-space: nowrap; top: 50%; transform: translateY(-50%); font-size: .8rem; color: var(--mute); }
+.fl-no { align-items: center; color: var(--mute); font-size: .85rem; }
+.fl-ctys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; text-align: start; }
+.fl-cty { border-radius: 10px; padding: 7px 8px; background: rgba(255, 255, 255, .05); display: grid; gap: 1px; font-size: .85rem; opacity: .7; }
+.fl-cty.on { opacity: 1; outline: 2px solid var(--gold); }
+.fl-cty b:first-child { font-size: .95rem; } .fl-cty b + small + b { font-size: .9rem; }
+.fl-card { border: 1px solid var(--line); background: rgba(255, 255, 255, .04); border-radius: 16px; padding: 14px 16px; display: grid; gap: 8px; transition: .25s; }
+.fl-card header { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.fl-card header b { font-size: 1.1rem; }
+.fl-card.off { opacity: .45; filter: saturate(.6); }
+.fl-card.on { border: 2px solid var(--gold); background: rgba(245, 197, 66, .08); box-shadow: 0 0 0 4px rgba(245, 197, 66, .12), 0 10px 30px rgba(0, 0, 0, .25); opacity: 1; }
+.fl-here { font-style: normal; justify-self: start; background: var(--gold); color: #14213D; font-weight: 700; border-radius: 999px; padding: 3px 12px; font-size: .85rem; }
+.fl-bar { display: flex; gap: 2px; height: 30px; border-radius: 8px; overflow: hidden; direction: ltr; }
+.fl-bar i { display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: .85rem; color: #fff; min-width: 4px; }
+.fl-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; color: var(--mute); }
+.fl-leg span { display: inline-flex; align-items: center; gap: 5px; }
+.fl-leg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.fl-leg b { color: var(--ink); }
+.fl-n { color: var(--mute); }
+.fl-live { margin: 2px 0 0; font-size: .9rem; }
+.fl-prog { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.fl-prog i { display: block; height: 100%; border-radius: 99px; }
+.fl-stack { display: grid; gap: 10px; }
+.fl-foot { color: var(--mute); font-size: .85rem; margin: 18px 0 0; line-height: 1.6; }
+@media (max-width: 700px) {
+  .fl { padding: 16px; } .fl-top h2 { font-size: 1.3rem; }
+  .fl-grid { grid-template-columns: minmax(0, 1fr); }
+  .fl-grid > div:empty { display: none; }
+  .fl-yes { position: static; transform: none; text-align: center; margin-top: 4px; }
+}

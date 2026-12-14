@@ -1,11 +1,12 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
-import { sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
+import { howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
 import { JOKES, GREET, RISK, VIDEO } from './content.js';
 import { sfx, VOLS, haptic } from './sfx.js';
 import { renderAnalytics } from './analytics.js';
+import { renderFlow } from './flow.js';
 import { evaluate, plan, factsFor, run as runGoals } from './goals.js';
 import { essWizard } from './ess-wizard.js';
 import { xferWizard } from './xfer-wizard.js';
@@ -1514,6 +1515,12 @@ $('#foot').addEventListener('click', e => {
   else document.getElementById(b.dataset.go)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
+/* ───────────── 🧭 القاعدة: صورة "كل دخل بيروح فين" والمرحلة اللي إنت فيها (طلب صاحب الحساب، 2026-12-14) ───────────── */
+function renderFlowPage(c) {
+  const R = c.R, last = S.tx.filter(x => x.type === 'income').sort((a, b) => b.date.localeCompare(a.date))[0];
+  const stage = R.debt > 0.5 ? 'debt' : R.stabilityAED < R.lastSpare - 0.5 ? 'safe' : 'earn';
+  $('#flow').innerHTML = renderFlow({ stage, how: howOf(last), where: R.safe?.cur || 'AED', debt: R.debt, paid: R.paid, stab: R.stabilityAED, cap: R.lastSpare, goalHave: Math.max(0, R.goalAED || 0), goalOf: HOUSE_GOAL(), fmt });
+}
 /* ───────────── التحليلات ───────────── */
 function analyticsData(c) {
   if (LOCK) return { locked: true };
@@ -1704,7 +1711,7 @@ $('#nav').addEventListener('click', e => {
   if (b.dataset.page !== UI.page) (b.dataset.page === 'home' ? sfx.back : sfx.page)?.(); // الرجوع للرئيسية بصوت الرجوع
   UI.page = b.dataset.page; document.body.dataset.page = UI.page;
   $('#nav').querySelectorAll('[data-page]').forEach(x => x.classList.toggle('on', x === b));
-  $('#stats').hidden = UI.page !== 'stats'; $('#logs').hidden = UI.page !== 'log';
+  $('#stats').hidden = UI.page !== 'stats'; $('#logs').hidden = UI.page !== 'log'; $('#flow').hidden = UI.page !== 'flow';
   render(); window.scrollTo({ top: 0, behavior: 'instant' });
 });
 const tipEl = $('#tip');
@@ -1997,6 +2004,7 @@ function render() {
   if (UI.why) showWhy(UI.why);
   if (UI.page === 'stats') renderStats(c);
   if (UI.page === 'log') renderLogs(c);
+  if (UI.page === 'flow') renderFlowPage(c);
   const ar = document.querySelector('.agent-role'); if (ar) ar.textContent = L('مستشارك المالي 🤖', 'Your money advisor 🤖');
   renderGame(c);
   const p = c.plan, tot = c.planI || 1;

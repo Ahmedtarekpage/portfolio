@@ -2,7 +2,7 @@
 // الترجمة بتشتغل على النصوص الثابتة (التنقل، العناوين، الزراير). أي نص مش في القاموس بيفضل عربي.
 const EN = {
   // التنقل والهيكل
-  'فلوسي': 'Floosy', 'قرش 🦈': 'Shark 🦈', '· الـ Agent المالي بتاعك 🤖': '· your money Agent 🤖', 'الرئيسية': 'Home', 'التحليلات': 'Analytics', 'السجل': 'Log', '📒 السجل': '📒 Log', 'تمام': 'OK', 'إلغاء': 'Cancel', 'رجوع': 'Back',
+  'فلوسي': 'Floosy', 'قرش 🦈': 'Shark 🦈', '· الـ Agent المالي بتاعك 🤖': '· your money Agent 🤖', 'الرئيسية': 'Home', 'التحليلات': 'Analytics', 'السجل': 'Log', '🧭 القاعدة': '🧭 The rule', '📒 السجل': '📒 Log', 'تمام': 'OK', 'إلغاء': 'Cancel', 'رجوع': 'Back',
   'اكتب الرقم السري': 'Enter your PIN', 'بجيب الأسعار…': 'Loading prices…', 'محفوظ في data.json': 'Saved to data.json',
   // الهيرو
   'إجمالي اللي معاك': 'Total you have', 'الصافي بعد الدين': 'Net after debt', 'الصافي بكل عملة': 'Net in each currency', 'الإجمالي بكل عملة': 'Total in each currency',
