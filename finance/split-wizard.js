@@ -135,6 +135,9 @@ export function splitWizard(deps) {
   const PL = { AED: L('🇦🇪 الإمارات', '🇦🇪 UAE'), EGP: L('🇪🇬 مصر', '🇪🇬 Egypt') };
   // key 'now': each item's month ÷ the month's days × this cycle's days; 'next': next month's ÷ its days × 10 (owner, 2026-12-02:
   // "every month has its own need … write the days, so rent won't be 1,000, it'll be more")
+  // ✏️ (owner, 2026-12-16) on every item: 📆 by days or 💯 one payment, and paid or not (this cycle / up to the next one)
+  const itemChips = x => `<span class="sw-ich">${r.f < 1 ? `<button type="button" class="pill ${x.full1 ? '' : 'on'}" data-ikind="full" data-iid="${esc(x.id)}" data-v="0">📆 ${L('بالأيام', 'By days')}</button><button type="button" class="pill ${x.full1 ? 'on' : ''}" data-ikind="full" data-iid="${esc(x.id)}" data-v="1">💯 ${L('مرة واحدة', 'One payment')}</button>` : ''}`
+    + `<button type="button" class="pill ${!x.nowPre ? 'on' : ''}" data-ikind="paid" data-iid="${esc(x.id)}" data-v="">❌ ${L('مش مدفوع', 'Not paid')}</button><button type="button" class="pill ${x.nowPre && !x.nextPre ? 'on' : ''}" data-ikind="paid" data-iid="${esc(x.id)}" data-v="now">✅ ${L('مدفوع الدورة دي', 'Paid this cycle')}</button><button type="button" class="pill ${x.nextPre ? 'on' : ''}" data-ikind="paid" data-iid="${esc(x.id)}" data-v="next">✅ ${L('لحد الدورة الجاية', 'Through next cycle')}</button></span>`;
   const byCountry = key => {
     const g = {}; for (const x of items) (g[x.cur || 'AED'] = g[x.cur || 'AED'] || []).push(x);
     const md = key === 'now' ? cyc.monthDays : cyc.nMonthDays, dd = key === 'now' ? (r.f < 1 ? r.cycLeft : cyc.days) : 10;
@@ -148,8 +151,8 @@ export function splitWizard(deps) {
       const list = g[c], sy = list[0].sym || c, subM = list.reduce((a, x) => a + nat(x), 0), subD = list.reduce((a, x) => a + dNat(x), 0);
       tm += list.reduce((a, x) => a + mAed(x), 0); td += list.reduce((a, x) => a + dAed(x), 0);
       return `<tr class="grp"><td>${PL[c] || (list[0].flag || '') + ' ' + c}</td><td dir="ltr">${fmt(subM, 0)} ${sy}</td><td dir="ltr">${fmt(subD, 0)} ${sy}${c !== 'AED' ? `<br><small>≈ ${n(list.reduce((a, x) => a + dAed(x), 0))}</small>` : ''}</td></tr>` +
-        list.map(x => `<tr class="${mAed(x) > 0.005 ? '' : 'zero'}"><td>${x.icon || '•'} ${esc(x.name)}<br><small class="mu">${esc(why(x) || '')}</small></td><td dir="ltr">${fmt(nat(x), 0)} ${sy}</td>` +
-          `<td dir="ltr">${mAed(x) > 0.005 ? `<b>${fmt(dNat(x), 0)} ${sy}</b><br><small class="mu">${fmt(nat(x), 0)} ÷ ${md} × ${key === 'now' && x.days != null && r.f >= 1 ? x.days : dd}</small>${c !== 'AED' ? `<br><small>≈ ${n(dAed(x))}</small>` : ''}` : '0'}</td></tr>`).join('');
+        list.map(x => `<tr class="${mAed(x) > 0.005 ? '' : 'zero'}"><td>${x.icon || '•'} ${esc(x.name)}<br><small class="mu">${esc(why(x) || '')}</small>${key === 'now' && x.id ? itemChips(x) : ''}</td><td dir="ltr">${fmt(nat(x), 0)} ${sy}</td>` +
+          `<td dir="ltr">${mAed(x) > 0.005 ? `<b>${fmt(dNat(x), 0)} ${sy}</b><br><small class="mu">${key === 'now' && x.full1 && r.f < 1 ? L('💯 مرة واحدة', '💯 one payment') : `${fmt(nat(x), 0)} ÷ ${md} × ${key === 'now' && x.days != null && r.f >= 1 ? x.days : dd}`}</small>${c !== 'AED' ? `<br><small>≈ ${n(dAed(x))}</small>` : ''}` : '0'}</td></tr>`).join('');
     }).join('');
     return `<table class="sw-t sw-items">${cols}${body}<tr class="ft"><td>${L('المجموع بالدرهم', 'Total in AED')}</td><td dir="ltr">${n(tm)}</td><td dir="ltr">${n(td)}</td></tr></table>`;
   };
@@ -293,7 +296,7 @@ export function splitWizard(deps) {
   steps.push({ key: 'review', icon: '🧾', title: L('الشيت النهائي', 'Final sheet'), amt: () => r.aed });
 
   return new Promise(resolve => {
-    let i = 0, editing = false, flash = '';
+    let i = 0, editing = false, flash = deps.flash || '';
     // ⚡ سريع (الأرقام بس) أو 🔍 بالتفصيل (المعادلات + دوس على أي سطر يفتح التفاصيل). بيتفتكر.
     let det = false; try { det = localStorage.getItem('floosy.swmode') === 'det'; } catch {}
     const calcHTML = rows => `<ul class="sw-calc ${det ? 'det' : ''}">${rows.map(([a, b, st, f, more], j) => {
@@ -313,6 +316,7 @@ export function splitWizard(deps) {
         ${det ? `<p class="mu">${L(`الدين بعد الدخل ده: ${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, `Debt after this income: ${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`)}</p>` : ''}</div>`;
     };
     const live = () => steps.filter(s => !s.skip?.());
+    i = Math.max(0, Math.min(+deps.startAt || 0, live().length - 1)); // ✏️ back on the step you were on
     const o = document.createElement('div');
     o.className = 'wiz sw'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
     document.body.appendChild(o); sfx?.open?.();
@@ -371,6 +375,7 @@ export function splitWizard(deps) {
       const b = e.target.closest('button'); if (!b) { if (e.target === o) close(null); return; }
       const d = b.dataset;
       if ('close' in d) return close(null);
+      if (d.ikind && d.iid) { sfx?.select?.(); return close({ item: { id: d.iid, kind: d.ikind, v: d.v }, at: i }); }
       if ('dprec' in d) { sel = rec.slice(); for (const q in cnt) delete cnt[q]; sfx?.select?.(); return draw(0); }
       if ('dnone' in d) { sel = []; for (const q in cnt) delete cnt[q]; sfx?.select?.(); return draw(0); }
       if ('iclose' in d) { ipop = null; sfx?.select?.(); return draw(0); }
