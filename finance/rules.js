@@ -146,7 +146,12 @@ export function allocate3(I, E, how = 'business') {
   return { essentials: E, goal: I * p.goal, reward: I * p.reward, growth: I * p.growth + (I * 0.5 - E) };
 }   // وقت الدين: الأساسيات بتغطي كام يوم من الدورة الجاية
 /** أساسيات أول NEXT_DAYS يوم من الدورة اللي بعد ym (بالدرهم) */
-export const essNextDays = (s, rate, ym, days = NEXT_DAYS) => { const n = nextPeriod(ym); return essFor(s, rate, n).total * Math.min(1, days / cycleBounds(s, n).normal); }; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
+export const essNextDays = (s, rate, ym, days = NEXT_DAYS) => {
+  // more days than one cycle (owner, 2026-12-16: "I wrote 60 days, it has to be 2 cycles"): walk the cycles after ym, each with its own items
+  let p = nextPeriod(ym), left = days, t = 0;
+  for (let g = 0; left > 0.005 && g < 24; g++) { const n = cycleBounds(s, p).normal || 30; t += essFor(s, rate, p).total * Math.min(1, left / n); left -= n; p = nextPeriod(p); }
+  return t;
+}; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
 /** الدورة اللي بعد ym */
 export const nextPeriod = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 /** أغلى شهر أساسيات (بالدرهم) من كل أوضاع إنت ومراتك الممكنة، بالقيمة الكاملة (حتى المدفوع مقدّم) */
@@ -391,6 +396,7 @@ function replayOne(s, rate, home) {
       alloc: { growth: 0, stability: 0, reward: 0, debt: 0, goal: 0 },
     };
     // the extra days an income asked to keep (tx.extraDays) stay for the new cycle; only the rest goes to Safety (owner, 2026-12-16)
+    if (ahead > lastMo.E + 0.005) lastMo.ahead = ahead - lastMo.E; // held for more than this cycle: the rest stays for the one after
     if (debt <= 0.5) toSafety(lastMo, ym, carry - ahead, date); // من غير دين: اللي اترحّل كله زيادة، يروح للأمان
     return lastMo;
   };

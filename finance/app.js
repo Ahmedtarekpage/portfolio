@@ -3508,7 +3508,7 @@ async function flowIncome(kind, preset, opt = {}) {
         if (xa !== 'n') { tx.extraDays = +xa; break; }
         const nd = await askNum(L('كام يوم من الدورة الجاية؟', 'How many days of the next cycle?'), [5, 15, 20], true);
         if (nd == null) continue;
-        tx.extraDays = Math.min(nDays, Math.max(0, Math.round(nd))); break;
+        tx.extraDays = Math.min(366, Math.max(0, Math.round(nd))); break;
       }
     }
     // كل حاجة تانية بتتحسب والمرتب متسجّل: لو جه بدري هو اللي بيفتح الدورة الجديدة (2026-12-02)
@@ -3543,7 +3543,7 @@ async function flowIncome(kind, preset, opt = {}) {
     const debtsPick = debts().filter(d => dLeft(R0, d) > 0.5).map(d => ({ d, nx: dNext(R0, d) })).sort((a, b) => (a.nx ? a.nx.date : '9999') < (b.nx ? b.nx.date : '9999') ? -1 : 1)
       .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), insts: dInsts(R0, d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
     const dd = d => `${d.getDate()}/${d.getMonth() + 1}`, lastOf = b => new Date(b.end.getTime() - 864e5);
-    const cyc = { startMs: CB.start.getTime(), nStartMs: NB.start.getTime(), from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + Math.max(1, Math.min(pv.xd || NEXT_DAYS, NB.normal)) - 1)), nMonthDays: NB.normal };
+    const cyc = { startMs: CB.start.getTime(), nStartMs: NB.start.getTime(), from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + Math.max(1, pv.xd || NEXT_DAYS) - 1)), nMonthDays: NB.normal };
     const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, cyc, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
     if (!res) return bot(L('تمام، ما سجّلتش الدخل ده 👍 لما تحب ابدأ تاني.', "Okay, I didn't save that income 👍 Start again whenever you like."));
     if (Object.keys(res.ov).length) tx.ov = res.ov;
