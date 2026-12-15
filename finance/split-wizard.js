@@ -256,7 +256,7 @@ export function splitWizard(deps) {
       rec.push(x.id); recWhy[x.id] = why[rank(x)]; a -= Math.min(a, need);
     } }
   let sel = rec.length ? rec.slice() : picks[0] ? [picks[0].id] : [];
-  const pickName = () => (picks.find(x => x.id === sel[0]) || {}).name || debtName;
+  const pickName = () => sel.map(id => (picks.find(x => x.id === id) || {}).name).filter(Boolean).join(' + ') || debtName;
   const pickHTML = () => {
     const { res, rest } = alloc(), m = x => `${fmt(v(x), 2)} ${sym}`;
     const same = rec.length === sel.length && rec.every((id, j) => sel[j] === id);
@@ -287,6 +287,17 @@ export function splitWizard(deps) {
       <p class="sw-isum">${L('اخترت', 'Picked')} <b dir="ltr">${fmt(sum, 2)} ${ds}</b>${c && have + 0.005 < sum ? ` · ⚠️ ${L(`الفلوس تكفّي ${fmt(have, 2)} بس`, `the money covers only ${fmt(have, 2)}`)}` : ''} · ${L('الباقي على الدين بعدها', 'debt left after')} <b dir="ltr">${fmt(Math.max(0, x.leftAED / r - Math.min(sum, have)), 2)} ${ds}</b></p>
       <button type="button" class="btn primary" data-iclose style="width:100%">👍 ${L('تمام', 'Done')}</button></div></div>`;
   };
+  // the final sheet: one row per debt this income pays, in the order picked, with its own currency (owner, 2026-12-16:
+  // "I chose 1,200 EGP for Myrna then the rest to Dad, but the sheet showed all of it for Dad")
+  const debtRows = () => {
+    const tot = split().debt; if (tot < 0.005) return [['debt', '💳', esc(debtName), 0]];
+    const { res, rest } = alloc(), out = [];
+    for (const id of sel) { const x = picks.find(q => q.id === id), y = res[id] || 0; if (!x || y < 0.005) continue;
+      const nat = (x.drate || 1) !== 1 ? ` <small dir="ltr">(${fmt(y / x.drate, 2)} ${x.dsym || ''})</small>` : '';
+      out.push(['debtPick', '💳', `${sel.indexOf(id) + 1}. ${esc(x.name)}${nat}`, y]); }
+    if (rest > 0.005 || !out.length) out.push(['debt', '💳', out.length ? L('الباقي للديون بالترتيب', 'The rest, to the debts in order') : esc(debtName), out.length ? rest : tot]);
+    return out;
+  };
   const setCnt = (id, c) => { delete amt[id]; cnt[id] = c; if (c > 0 && !sel.includes(id)) sel = [...sel, id]; if (c === 0) { sel = sel.filter(q => q !== id); delete cnt[id]; } };
   steps.push({ key: 'debt', icon: '💳', get title() { return esc(pickName()); }, amt: () => split().debt, skip: () => split().debt < 0.005 && !debtOn,
     calc: () => [[L('الباقي للدين', 'Left for the debt'), n(sink()), 0, `${d0(r.net)} − ${d0(val.essentials)} − ${d0(val.reward)} − ${d0(val.stability)} = ${d0(sink())}`, ''], [L('الدين قبل الدخل ده', 'Debt before this income'), `${fmt(r.debtBefore, 2)} Đ`, 0, '', debtsL.length ? `<p>${L('بيتسدّ بالترتيب، الأول في القايمة الأول:', 'Paid in order, first in the list first:')}</p>${tbl(debtsL.map((x, j) => [`${j + 1}. ${esc(x.name)}`, `${fmt(x.left, 2)} Đ`]))}` : ''], [L('للدين', 'To the debt'), n(split().debt), 1], [L('الدين بعده', 'Debt after'), `${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, 1, `${fmt(r.debtBefore, 2)} − ${fmt(split().debt, 2)}`, '']],
@@ -308,8 +319,9 @@ export function splitWizard(deps) {
     const sheet = () => {
       const why = { sadaqa: r.sadPaused ? L('واقفة (عليك دين)', 'Paused (debt)') : L('من الأول', 'Off the top'), essentials: resOn ? L(`الدورة دي + ${XD} يوم`, `This cycle + ${XD} days`) : L('الدورة دي', 'This cycle'), moved: L('زيادة الأساسيات', 'Extra essentials'),
         reward: debtOn ? '2.5%' : L('نسب الفيديو', "Video's ratios"), stability: debtOn ? L('صفر وقت الدين', 'Zero while in debt') : L('نسب الفيديو', "Video's ratios"), debt: L('كل الباقي', 'Everything left'), invest: L('اللي بعد الدين', 'After the debt') };
-      const list = [['sadaqa', '🤲', L('الصدقة', 'Sadaqa'), r.sadaqa], ['essentials', '🍞', L('الأساسيات', 'Essentials'), val.essentials], ...(r.moved > 0.5 ? [['moved', '🛟', L('زيادة ← الأمان', 'Extra → Safety'), r.moved]] : []), ['reward', '🎉', L('الفلوس الحرّة', 'Fun free money'), val.reward], ['stability', '🛟', L('الأمان', 'Safety'), val.stability], ['debt', '💳', esc(debtName), split().debt], ['invest', '📈', L('الاستثمار', 'Investing'), split().invest]];
+      const list = [['sadaqa', '🤲', L('الصدقة', 'Sadaqa'), r.sadaqa], ['essentials', '🍞', L('الأساسيات', 'Essentials'), val.essentials], ...(r.moved > 0.5 ? [['moved', '🛟', L('زيادة ← الأمان', 'Extra → Safety'), r.moved]] : []), ['reward', '🎉', L('الفلوس الحرّة', 'Fun free money'), val.reward], ['stability', '🛟', L('الأمان', 'Safety'), val.stability], ...debtRows(), ['invest', '📈', L('الاستثمار', 'Investing'), split().invest]];
       const ed = ov();
+      why.debtPick = L('إنت اخترته', 'You picked it');
       return `<div class="sw-sheet"><div class="sw-sh-top"><b>🧾 ${esc(deps.tx.note || L('دخل', 'Income'))}</b><small>${deps.tx.date}</small><b dir="ltr" class="big">${n(r.aed)}</b></div>
         <table class="sw-t sheet"><tr class="hd"><td>${L('البند', 'Bucket')}</td><td>${L('المبلغ', 'Amount')}</td><td>%</td>${det ? `<td>${L('ليه', 'Why')}</td>` : ''}</tr>
         ${list.map(([kk, ic, nm, x]) => `<tr class="${x > 0.005 ? '' : 'zero'}"><td>${ic} ${nm}${ed[kk] != null ? ' ✏️' : ''}</td><td dir="ltr">${d0(x)}</td><td dir="ltr">${fmt(r.aed ? x / r.aed * 100 : 0, 1)}%</td>${det ? `<td class="mu">${why[kk]}</td>` : ''}</tr>`).join('')}
