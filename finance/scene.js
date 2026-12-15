@@ -163,8 +163,17 @@ export function initScene(canvas, host, onLabel) {
   // ⚡ (2026-12-04) المشهد ما بيترسمش وهو برّه الشاشة أو الصفحة مستخبية — كان بيرسم 60 مرة في الثانية على طول
   let onScreen = true;
   new IntersectionObserver(es => { onScreen = es.some(e => e.isIntersecting); }).observe(host);
-  function frame() {
+  // ⚡ (owner, 2026-12-15: "finance page too slow") 30 frames a second, and still after 8 s with nothing happening;
+  // moving the mouse, scrolling, touching or money flying wakes it
+  let lastDraw = 0, wakeAt = performance.now();
+  const wake = () => { wakeAt = performance.now(); };
+  for (const ev of ['pointermove', 'pointerdown', 'scroll', 'keydown']) addEventListener(ev, wake, { passive: true });
+  document.addEventListener('visibilitychange', wake);
+  function frame(ts = performance.now()) {
     if (document.hidden || !onScreen || !host.offsetParent) { requestAnimationFrame(frame); return; }
+    const busy = flying.length || KEYS.some(k => wallets[k].userData.pulse > 0.02) || ts - wakeAt < 8000;
+    if (!busy || ts - lastDraw < 33) { requestAnimationFrame(frame); return; }
+    lastDraw = ts;
     const t = still ? 0 : clock.getElapsedTime();
     coin.userData.kick = (coin.userData.kick || 0) * 0.94;
     coin.rotation.y = t * 1.1 + coin.userData.kick * 6;

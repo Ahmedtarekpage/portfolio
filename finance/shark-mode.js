@@ -101,7 +101,8 @@ export function sharkMode({ L, esc, sfx, logEl, chipsEl, form, sayIn }) {
   const $ = s => o.querySelector(s), sayEl = $('.sx-say'), chipsBox = $('.sx-chips'), meEl = $('.sx-me'), fb = $('.sx-fb'), hist = $('.sx-hist');
   let open = false, typeT = 0, lastBot = null, shownAt = 0, answers = 0;
   // 🦈 3D لو المتصفح يقدر، وإلا الرسمة العادية
-  let S3 = null; mountShark3D($('.sx-avatar')).then(x => { if (x) { S3 = x; o.classList.add('has3d'); } });
+  // ⚡ (owner, 2026-12-15: "finance page too slow") the 3D shark is made the first time Shark opens, not on every page load
+  let S3 = null, s3Made = false; const make3D = () => { if (s3Made) return; s3Made = true; mountShark3D($('.sx-avatar')).then(x => { if (x) { S3 = x; o.classList.add('has3d'); } }); };
   const mood = st => S3?.set(st);
   // 💬 كوميكس
   const comic = $('.sx-comic');
@@ -226,7 +227,7 @@ export function sharkMode({ L, esc, sfx, logEl, chipsEl, form, sayIn }) {
 
   function setOpen(v) {
     open = v; o.hidden = !v; orb.classList.toggle('hide', v); document.documentElement.classList.toggle('sx-on', v);
-    if (v) { sfx?.open?.(); sfx?.swim?.(); setTimeout(showComic, 900); const bots = logEl.querySelectorAll('.msg.bot:not(.typing)'); show(bots[bots.length - 1]); mirrorChips(); setTimeout(() => $('.sx-in').focus(), 200); }
+    if (v) { make3D(); sfx?.open?.(); sfx?.swim?.(); setTimeout(showComic, 900); const bots = logEl.querySelectorAll('.msg.bot:not(.typing)'); show(bots[bots.length - 1]); mirrorChips(); setTimeout(() => $('.sx-in').focus(), 200); }
     else { stopVoice(); stopListening(); convo = false; sfx?.close?.(); }
   }
   orb.onclick = () => { if (dragged) { dragged = false; return; } setOpen(true); }; // نهاية السحب مش دوسة
