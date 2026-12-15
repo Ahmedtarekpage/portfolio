@@ -3517,6 +3517,18 @@ async function flowIncome(kind, preset, opt = {}) {
       opens = a === 'y';
     }
   }
+  // 📅📅 (owner, 2026-12-15) "ask: this cycle, or add and calculate 2 cycles": the Essentials of this income cover this cycle only,
+  // or this one and the whole next one (kept for it, not moved to Safety)
+  let span = 1;
+  if (!opt.auto) {
+    const pd0 = paydayOf(S), y0 = periodOf(opt.date || today(), pd0), b1 = cycleBounds(S, y0), b2 = cycleBounds(S, nextPeriod(y0));
+    const dm = d => `${d.getDate()}/${d.getMonth() + 1}`, last = b => new Date(b.end.getTime() - 864e5);
+    const sp = await ask(L('📅 الدخل ده للدورة دي بس، ولا للدورتين؟', '📅 Is this income for this cycle only, or for 2 cycles?'), [
+      { l: L(`📅 الدورة دي بس (${dm(b1.start)} ← ${dm(last(b1))})`, `📅 This cycle only (${dm(b1.start)} → ${dm(last(b1))})`), v: '1' },
+      { l: L(`📅📅 الدورة دي والجاية (لحد ${dm(last(b2))})`, `📅📅 This cycle and the next (to ${dm(last(b2))})`), v: '2' }, BACK]);
+    if (sp === null) return;
+    span = +sp;
+  }
   // 🍞✈️ (owner, 2026-12-15) the Essentials of this income can be for the country you're moving to. The flow he asked for:
   //  where → sure about the travel day? → keep this cycle's UAE essentials as they are (Egypt its own cycle) or Egypt from today →
   //  from zero (nothing paid there) with dates, or as already paid → only that country's essentials, in its currency → confirm the conversion
@@ -3595,7 +3607,7 @@ async function flowIncome(kind, preset, opt = {}) {
       }
     }
   }
-  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo, essFrom, essEnd, essPlan, ...(essAmt != null ? { essAmt } : {}) } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
+  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo, essFrom, essEnd, essPlan, ...(essAmt != null ? { essAmt } : {}) } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}), ...(span === 2 ? { span } : {}) };
   // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
   if (!opt.auto) {
     const R0 = ctx().R; // الديون قبل الدخل ده
@@ -3640,6 +3652,9 @@ async function flowIncome(kind, preset, opt = {}) {
   }
   S.tx.push(tx); save(); render();
   const c = ctx(), r = c.R.rows[tx.id], k = 1 / r.r, pct = fmt(r.E / r.incomeAfter * 100);
+  if (r.span === 2) { const nb = cycleBounds(S, nextPeriod(periodOf(tx.date, paydayOf(S)))), dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
+    await bot(L(`📅📅 الأساسيات من الدخل ده: <b dir="ltr">${fmt(Math.max(0, r.d.essentials - r.ahead) * k)} ${CUR[cur].s}</b> للدورة دي + <b dir="ltr">${fmt(r.ahead * k)} ${CUR[cur].s}</b> محجوزين للدورة الجاية (${dm(nb.start)} ← ${dm(new Date(nb.end.getTime() - 864e5))}). مش هيروحوا للأمان.`,
+      `📅📅 Essentials from this income: <b dir="ltr">${fmt(Math.max(0, r.d.essentials - r.ahead) * k)} ${CUR[cur].s}</b> for this cycle + <b dir="ltr">${fmt(r.ahead * k)} ${CUR[cur].s}</b> kept for the next one (${dm(nb.start)} → ${dm(new Date(nb.end.getTime() - 864e5))}). It won't go to Safety.`)); }
   if (essTo && r.d.essentials > 0.5) await bot(L(`${CUR[essTo].f} أساسيات ${PLACE_N[essTo]}: ابعت <b dir="ltr">${fmt(r.d.essentials / rate(cur))} ${CUR[cur].s}</b> (حوالي <b dir="ltr">${fmt(r.d.essentials / rate(essTo))} ${CUR[essTo].s}</b>) لحسابك في ${PLACE_N[essTo]}. اتحسبت في محفظة ${PLACE_N[essTo]} مش هنا.`,
     `${CUR[essTo].f} ${PLACE_N[essTo]} Essentials: send <b dir="ltr">${fmt(r.d.essentials / rate(cur))} ${CUR[cur].s}</b> (about <b dir="ltr">${fmt(r.d.essentials / rate(essTo))} ${CUR[essTo].s}</b>) to your account in ${PLACE_N[essTo]}. It's counted in the ${PLACE_N[essTo]} wallet, not here.`));
   const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), r.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), r.d.essentials], [`💳 ${esc(dName())}`, r.debtPay], [L('📈 استثمار', '📈 Investing'), r.invest], [L('🛟 الأمان', '🛟 Safety'), r.d.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), r.d.goal || 0], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), r.d.reward]].filter(([, v]) => v > 0.5);
