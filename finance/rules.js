@@ -41,15 +41,15 @@ export function essFor(s, rate, ym) {
     if (e.where) loc.push(e); else if (e.paidTo) dyn += (+e.amount || 0) * rate(curOf(e)); else fixed += (+e.amount || 0) * rate(curOf(e));
   }
   if (loc.length) {
-    const { start, days } = cycleBounds(s, ym);
+    const { start, days } = cycleBounds(s, ym), off = locOff(s, ym, days);
     // متوسط البنود اللي حسب المكان بس (طلب صاحب الحساب، 2026-12-02): كانت القسمة على الأيام بتشمل البنود اللي ليها
     // "مدفوع لحد" من غير مكان (Bills، Internet)، فكانت بتتحسب ~3 درهم بدل مبلغها الكامل
     let locSum = 0;
-    for (let i = 0; i < days; i++) {
+    for (let i = off; i < days; i++) {
       const sit = sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
       for (const e of loc) locSum += amtAt(e, sit) * rate(curOf(e));
     }
-    dyn += locSum / days;
+    dyn += locSum / (days - off);
   }
   return { fixed, dyn, total: fixed + dyn };
 }
@@ -79,10 +79,16 @@ export function paidDays(s, e, ym) {
 export function itemFor(s, e, ym) {
   if (prepaid(e, ym)) return 0;
   if (!e.where) return +e.amount || 0;
-  const { start, days } = cycleBounds(s, ym);
+  const { start, days } = cycleBounds(s, ym), off = locOff(s, ym, days);
   let t = 0;
-  for (let i = 0; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))));
-  return t / days;
+  for (let i = off; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))));
+  return t / (days - off);
+}
+/** First cycle (owner, 2026-12-16: "GYM is 750 a month, it showed 387 then 200"): a by-location item is averaged only over the
+ *  days that are counted (from since), so the month figure is the real monthly amount there, and the days are cut once (by f). */
+function locOff(s, ym, days) {
+  const ci = cycleInfo(s, ym);
+  return ci.since ? Math.max(0, Math.min(days - 1, days - ci.left)) : 0;
 }
 
 /** الدهب بيتبع دولة (home)، والباقي بيتبع عملته */

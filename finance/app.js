@@ -904,7 +904,12 @@ function cardEssentials(c) {
           ${(() => { const d = e.daily && dRow(e.id); return d && d.remain > 0.005 ? `<small class="eday">📆 ${L(`تقدر تصرف <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> في اليوم · لـ ${plural(DPx.daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')} فاضلين`, `You can spend <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> a day · for ${EN_N(DPx.daysLeft, 'day')} left`)}</small>` : ''; })()}</span>
         <span class="eamt"><b dir="ltr">${fmt(month)}</b><small><span dir="ltr">${CUR[cu].s}</span> · ${L('الشهر ده', 'this month')}</small>${e.where && !(e.paidTo && e.paidTo >= ymE) && Math.abs(nowAmt - month) > 0.5 ? `<small>${L('دلوقتي', 'now')} ${fmt(nowAmt)}/${L('شهر', 'mo')}</small>` : ''}</span>
         <span class="echev" aria-hidden="true">${L('‹', '›')}</span>
-      </button><button type="button" class="pill dly ${e.daily ? 'on' : ''}" data-daily="${e.id}" title="${L('ينفع يتقسم على الأيام (لو ما صرفتش يوم، الباقي يزيد على الأيام الجاية)', 'Can be spread over the days (skip a day and the rest grows for the coming days)')}">📆 ${L('يومي', 'Daily')}</button>${del(`essentials:${e.id}`)}</li>`;
+      </button><button type="button" class="pill dly ${e.daily ? 'on' : ''}" data-daily="${e.id}" title="${L('ينفع يتقسم على الأيام (لو ما صرفتش يوم، الباقي يزيد على الأيام الجاية)', 'Can be spread over the days (skip a day and the rest grows for the coming days)')}">📆 ${L('يومي', 'Daily')}</button>${(() => {
+        // owner, 2026-12-16: "some items are paid or not, I can't pay part of the GYM": paid this cycle (0) and, in a first cycle, one payment (in full, not by days)
+        const pre = prepaid(e, ymE), part = cycleInfo(S, ymE).f < 1;
+        return `<button type="button" class="pill dly ${pre ? 'on' : ''}" data-epaid="${e.id}" title="${L('اتدفع خلاص الدورة دي؟ يبقى بيتحسب 0', 'Already paid this cycle? Then it counts 0')}">${pre ? L('✅ مدفوع', '✅ Paid') : L('⬜ مش مدفوع', '⬜ Not paid')}</button>` +
+          (part && !pre ? `<button type="button" class="pill dly ${e.full1 ? 'on' : ''}" data-efull="${e.id}" title="${L('بيتدفع مرة واحدة كامل، مش بالأيام', 'Paid once in full, not by the days')}">${e.full1 ? L('💯 مرة واحدة', '💯 One payment') : L('📆 بالأيام', '📆 By days')}</button>` : '');
+      })()}${del(`essentials:${e.id}`)}</li>`;
   }).join('');
   const left = V.budget - V.paid, over = left < -0.5;
   const tile = (col, t, v) => `<div class="bk" style="--c:${col}"><span>${t}</span><b dir="ltr">${fmt(v)} <small>Đ</small></b></div>`;
@@ -2881,6 +2886,11 @@ function revertHold(t) {
 cardsEl.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if (d.epaid) { const e = S.essentials.find(x => x.id === d.epaid), ym = periodOf(today(), paydayOf(S)); if (e) {
+    if (prepaid(e, ym)) { delete e.paidTo; delete e.paidUntil; } else { e.paidTo = ym; delete e.paidUntil; }
+    save(); render(); sfx.select(); toast(e.paidTo ? L(`✅ «${esc(e.name)}» مدفوع الدورة دي، بيتحسب 0`, `✅ “${esc(e.name)}” is paid this cycle, counts 0`) : L(`⬜ «${esc(e.name)}» مش مدفوع، بيتحسب تاني`, `⬜ “${esc(e.name)}” is not paid, it counts again`)); } return; }
+  if (d.efull) { const e = S.essentials.find(x => x.id === d.efull); if (e) { if (e.full1) delete e.full1; else e.full1 = true;
+    save(); render(); sfx.select(); toast(e.full1 ? L(`💯 «${esc(e.name)}» بيتحسب كامل مرة واحدة`, `💯 “${esc(e.name)}” counts in full, one payment`) : L(`📆 «${esc(e.name)}» بيتحسب بالأيام`, `📆 “${esc(e.name)}” counts by the days`)); } return; }
   if (d.daily && b.classList.contains('dly')) { const e = S.essentials.find(x => x.id === d.daily); if (e) { if (e.daily) delete e.daily; else e.daily = true; save(); render(); sfx.select(); toast(e.daily ? L(`📆 «${esc(e.name)}» بقى يومي`, `📆 “${esc(e.name)}” is now daily`) : L(`«${esc(e.name)}» مش يومي`, `“${esc(e.name)}” is no longer daily`)); } return; }
   if ('sinceToday' in d) { S.since = today(); save(); render(); sfx.select(); return toast(L(`📅 بدأت من النهارده: ${dayName(new Date())}`, `📅 Started today: ${dayName(new Date())}`)); }
   if (d.essf !== undefined && b.closest('.ess-f')) { UI.essF = d.essf; sfx.select(); return render(); }
