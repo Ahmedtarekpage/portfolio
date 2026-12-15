@@ -514,7 +514,9 @@ function replayOne(s, rate, home) {
       const w = wallet(curOf(tx));
       w.growth += invest / r; w.stability += d.stability / r; w.reward += d.reward / r; w.goal += d.goal / r; w.sadaqa += sad / r;
       mo.income += net; mo.gross += aed; mo.sadaqa += sad; mo.essAlloc += d.essentials; mo.mode = shown.mode; mo.E = Etx;
-      essCur[curOf(tx)] = (essCur[curOf(tx)] || 0) + d.essentials / r;
+      // 🍞 the Essentials of this income can be for the country you're moving to (tx.essTo, owner 2026-12-15): AED in, Egypt's essentials filled
+      const ec = tx.essTo && tx.essTo !== curOf(tx) ? tx.essTo : curOf(tx);
+      essCur[ec] = (essCur[ec] || 0) + d.essentials / (ec === curOf(tx) ? r : rate(ec));
       const moved = debtOn ? 0 : toSafety(mo, ym, mo.essAlloc - target, tx.date); // من غير دين: الزيادة في الأساسيات للأمان
       mo.alloc.growth += invest; mo.alloc.debt += debtPay; mo.alloc.stability += d.stability; mo.alloc.reward += d.reward; mo.alloc.goal += d.goal;
       rows[tx.id] = {

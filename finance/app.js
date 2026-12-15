@@ -3510,7 +3510,27 @@ async function flowIncome(kind, preset, opt = {}) {
       opens = a === 'y';
     }
   }
-  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
+  // 🍞 (owner, 2026-12-15) "when I add money and I'm moving, ask, so the Essentials go to Egypt's": here, or the country you're moving to
+  let essTo = null;
+  if (!opt.auto) {
+    const w0 = here(), fut = (S.stays || []).find(x => x.from > today() && x.where && x.where !== w0);
+    const e0 = await ask(L('🍞 فلوس الأساسيات من الدخل ده هتصرفها فين؟', '🍞 Where will you spend the Essentials part of this money?'),
+      [{ l: `${CUR[w0].f} ${L('هنا', 'Here')} · ${PLACE_N[w0]}`, v: w0 }, ...places().filter(x => x !== w0).map(x => ({ l: `✈️ ${CUR[x].f} ${PLACE_N[x]} ${fut && fut.where === x ? L(`(مسافر ${dayName(new Date(fut.from + 'T00:00:00'))})`, `(moving ${dayName(new Date(fut.from + 'T00:00:00'))})`) : L('(هسافر)', "(I'm moving)")}`, v: x })), BACK]);
+    if (e0 === null) return;
+    if (e0 !== w0) {
+      essTo = e0;
+      if (!(fut && fut.where === e0)) {
+        let d;
+        for (let q = L(`مسافر ${PLACE_N[e0]} إمتى؟ ✈️`, `When are you moving to ${PLACE_N[e0]}? ✈️`); ;) {
+          const v = await askCal('date', q, [{ l: L('النهارده', 'Today'), v: 'النهارده' }, { l: L('بكرة', 'Tomorrow'), v: iso(new Date(Date.now() + 864e5)) }, BACK]); if (v === null) return;
+          d = parseDay(v); if (d) break;
+          sfx.err(); q = L('مش فاهم التاريخ 😅 اكتبه كده: 25/12', "I couldn't read that date 😅 Type it like this: 25/12");
+        }
+        moveTo(e0, d); save();
+      }
+    }
+  }
+  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
   // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
   if (!opt.auto) {
     const R0 = ctx().R; // الديون قبل الدخل ده
@@ -3555,6 +3575,8 @@ async function flowIncome(kind, preset, opt = {}) {
   }
   S.tx.push(tx); save(); render();
   const c = ctx(), r = c.R.rows[tx.id], k = 1 / r.r, pct = fmt(r.E / r.incomeAfter * 100);
+  if (essTo && r.d.essentials > 0.5) await bot(L(`${CUR[essTo].f} أساسيات ${PLACE_N[essTo]}: ابعت <b dir="ltr">${fmt(r.d.essentials / rate(cur))} ${CUR[cur].s}</b> (حوالي <b dir="ltr">${fmt(r.d.essentials / rate(essTo))} ${CUR[essTo].s}</b>) لحسابك في ${PLACE_N[essTo]}. اتحسبت في محفظة ${PLACE_N[essTo]} مش هنا.`,
+    `${CUR[essTo].f} ${PLACE_N[essTo]} Essentials: send <b dir="ltr">${fmt(r.d.essentials / rate(cur))} ${CUR[cur].s}</b> (about <b dir="ltr">${fmt(r.d.essentials / rate(essTo))} ${CUR[essTo].s}</b>) to your account in ${PLACE_N[essTo]}. It's counted in the ${PLACE_N[essTo]} wallet, not here.`));
   const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), r.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), r.d.essentials], [`💳 ${esc(dName())}`, r.debtPay], [L('📈 استثمار', '📈 Investing'), r.invest], [L('🛟 الأمان', '🛟 Safety'), r.d.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), r.d.goal || 0], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), r.d.reward]].filter(([, v]) => v > 0.5);
   const why = [];
   if (r.sadPaused) why.push(L(`🤲 الصدقة واقفة لأن عليك دين: سداد الدين أولى من صدقة التطوّع. هترجع لوحدها (${fmt(tx.sad, 2)}%) أول ما الدين يخلص.`, `🤲 Sadaqa is paused because you have debt: paying a debt comes before voluntary charity. It comes back by itself (${fmt(tx.sad, 2)}%) as soon as the debt is paid.`));
