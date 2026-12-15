@@ -825,14 +825,17 @@ function expView(c) {
   const aed = x => x.amount * (x.rate || rate(x.cur)), ess = S.tx.filter(x => x.type === 'expense' && x.bucket === 'essentials');
   const shift = (k, n) => { const d = new Date(+k.slice(0, 4), +k.slice(5, 7) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
   const fOf = k => k < first ? 0 : cycleInfo(S, k).f;
+  // 💯 one payment (owner, 2026-12-16: "Internet is one time, show 500 not 258"): in a first cycle that item counts in full, not by the days
+  const fE = (e, f) => e.full1 && f > 0 ? 1 : f;
+  const fullX = (k, f) => f > 0 && f < 1 ? S.essentials.filter(e => e.full1 && !prepaid(e, k)).reduce((a, e) => a + itemFor(S, e, k) * rate(cOf(e)) * (1 - f), 0) : 0;
   const sum = txs => { const items = {}; let paid = 0; for (const x of txs) { paid += aed(x); if (x.item) items[x.item] = (items[x.item] || 0) + aed(x); } return { paid, items }; };
   const endOf = k => new Date(+k.slice(0, 4), +k.slice(5, 7), pd), t0 = new Date(today() + 'T00:00:00');
   if (mode === 'day') {
     const D = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + off), ds = iso(D), k = periodOf(ds, pd);
     const tracked = ds >= sinceOf(S), daysLeft = Math.max(1, Math.round((endOf(k) - D) / 864e5));
     const before = sum(ess.filter(x => periodOf(x.date, pd) === k && x.date < ds)), day = sum(ess.filter(x => x.date === ds)), f = fOf(k);
-    const share = e => tracked ? Math.max(0, (eVal(e) * f - (before.items[e.id] || 0)) / daysLeft) : 0;
-    const budget = tracked ? Math.max(0, (R.E * f - before.paid) / daysLeft) : 0;
+    const share = e => tracked ? Math.max(0, (eVal(e) * fE(e, f) - (before.items[e.id] || 0)) / daysLeft) : 0;
+    const budget = tracked ? Math.max(0, (R.E * f + fullX(k, f) - before.paid) / daysLeft) : 0;
     const name = D.toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' });
     return { mode, label: off === 0 ? `${L('النهارده', 'Today')} · ${name}` : off === -1 ? `${L('إمبارح', 'Yesterday')} · ${name}` : off === 1 ? `${L('بكرة', 'Tomorrow')} · ${name}` : name, budget, ...day, share,
       bT: off === 0 ? L('🎯 أقصى حاجة تصرفها النهارده', '🎯 The most you can spend today') : L('🎯 أقصى مصروف لليوم ده', '🎯 Max spend for this day'), pT: L('اتصرف في اليوم ده', 'Spent on this day'),
@@ -844,9 +847,9 @@ function expView(c) {
     return { mode, label: L(`سنة ${Y}`, `Year ${Y}`), budget: R.E * F, ...y, share: e => eVal(e) * F, bT: L('📦 ميزانية السنة لحد دلوقتي', "📦 Year's budget so far"), pT: L('اتدفع في السنة', 'Paid this year'),
       note: ks.length ? L(`محسوبة على <b>${plural(ks.length, 'دورة', 'دورتين', 'دورات', 'دورة')}</b> من أول ما بدأت تسجّل لحد الدورة الحالية. متوسط اللي بيتدفع في الدورة: <b dir="ltr">${fmt(y.paid / ks.length)}</b>.`, `Based on <b>${EN_N(ks.length, 'cycle')}</b>, from when you started logging up to the current cycle. Average paid per cycle: <b dir="ltr">${fmt(y.paid / ks.length)}</b>.`) : L('مفيش دورات متسجلة في السنة دي.', 'No cycles logged in this year.') };
   }
-  const k = shift(c.ym, off), f = fOf(k), mth = sum(ess.filter(x => periodOf(x.date, pd) === k)), budget = R.E * f;
+  const k = shift(c.ym, off), f = fOf(k), mth = sum(ess.filter(x => periodOf(x.date, pd) === k)), budget = R.E * f + fullX(k, f);
   const daysLeft = k === c.ym ? Math.max(1, Math.round((endOf(k) - t0) / 864e5)) : 0, left = budget - mth.paid;
-  return { mode, label: `${off === 0 ? L('الشهر ده', 'This month') + ' · ' : ''}${periodLabel(k)}`, budget, ...mth, share: e => itemFor(S, e, k) * rate(cOf(e)) * f, bT: L('📦 ميزانية الشهر', "📦 Month's budget"), pT: L('اتدفع لحد دلوقتي', 'Paid so far'),
+  return { mode, label: `${off === 0 ? L('الشهر ده', 'This month') + ' · ' : ''}${periodLabel(k)}`, budget, ...mth, share: e => itemFor(S, e, k) * rate(cOf(e)) * fE(e, f), bT: L('📦 ميزانية الشهر', "📦 Month's budget"), pT: L('اتدفع لحد دلوقتي', 'Paid so far'),
     note: f === 0 ? L('الشهر ده قبل ما تبدأ تسجّل.', 'This month is before you started logging.') : daysLeft ? `${L(`فاضل <b>${plural(daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')}</b> لآخر الشهر`, `<b>${EN_N(daysLeft, 'day')}</b> left until the end of the month`)} (${dayName(endOf(k))}). ${left > 0.5 ? L(`يعني تقدر تصرف لحد <b dir="ltr">${fmt(left / daysLeft)} Đ</b> في اليوم.`, `So you can spend up to <b dir="ltr">${fmt(left / daysLeft)} Đ</b> a day.`) : L('الميزانية خلصت، أي مصروف دلوقتي زيادة.', 'The budget is used up; anything you spend now is over.')}${f < 1 ? L(` الميزانية محسوبة على ${plural(cycleInfo(S, k).left, 'يوم', 'يومين', 'أيام', 'يوم')} بس عشان دي أول دورة.`, ` The budget is counted for only ${EN_N(cycleInfo(S, k).left, 'day')} because this is the first cycle.`) : ''}` : L('شهر خلص.', 'Month ended.') };
 }
 $('#cards').addEventListener('click', e => {
