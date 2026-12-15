@@ -224,6 +224,15 @@ const ONE_TIME = {
   },
   // 2026-12-16, owner: "make that I have now 50 AED, not 240". Same page step as above (applyReset), but only the money:
   // every wallet to 0 and Essentials exactly 50 AED. Dad's debt and the items already marked paid are not touched again.
+  // 2026-12-16, owner: "I already have 0, what is this 240?". The fresh-start steps logged the gap between the app and the bank as
+  // money SPENT from Essentials, so the cycle thought the old 240 had been put in and used on its items. It is money that was
+  // never there: turn those rows into an Essentials correction (down), so it no longer counts as put in for this cycle.
+  "reset-gap-not-spent-2026-12-16": (d) => {
+    for (const t of Array.isArray(d.tx) ? d.tx : []) {
+      if (t.type !== "expense" || t.bucket !== "essentials" || !/الفرق مع اللي معايا فعلًا|gap with what I really have/.test(String(t.note || ""))) continue;
+      t.type = "essadj"; t.dir = -1; delete t.bucket; delete t.cat; delete t.item;
+    }
+  },
   "money-50-2026-12-16": (d) => {
     d.resetPlan = { date: "2026-12-16", aed: 50, dad: 0, items: false };
   },

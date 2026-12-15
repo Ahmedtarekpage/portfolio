@@ -3535,6 +3535,8 @@ async function flowIncome(kind, preset, opt = {}) {
         if (t.type === 'income' && rw.d?.essentials > 0.005) held.push({ label: `💰 ${esc(t.note || L('دخل', 'Income'))}`, aed: rw.d.essentials, date: t.date });
         if (t.type === 'transfer' && (t.toBucket || t.bucket) === 'essentials') held.push({ label: L('🔁 تحويل للأساسيات', '🔁 Transfer into Essentials'), aed: rw.inAED, date: t.date });
         if (t.type === 'transfer' && t.bucket === 'essentials') held.push({ label: L('🔁 تحويل من الأساسيات', '🔁 Transfer out of Essentials'), aed: -rw.aed, date: t.date });
+        if (t.type === 'essadj') held.push({ label: L('🧮 تصحيح الرصيد', '🧮 Balance correction'), aed: (t.dir === -1 ? -1 : 1) * rw.aed, date: t.date });
+        if (t.type === 'debtpay' && t.bucket === 'essentials') held.push({ label: L('💳 سداد دين من الأساسيات', '💳 Debt paid from Essentials'), aed: -rw.aed, date: t.date });
       }
       if (m0?.toSafety > 0.5) held.push({ label: L('🛟 زيادة راحت للأمان', '🛟 Extra moved to Safety'), aed: -m0.toSafety });
     } finally { S.tx.pop(); }
@@ -5117,7 +5119,7 @@ function applyReset(plan) {
   // 4) Essentials money: 0 in every currency but AED, then AED until "Left for essentials" (all together) is exactly plan.aed
   const log = (cu, df, want) => {
     const r = rate(cu);
-    if (df > 0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'expense', bucket: 'essentials', amount: +df.toFixed(2), cur: cu, rate: r, cat: B.essentials.n, note: `${tag}: ${L('الفرق مع اللي معايا فعلًا', 'gap with what I really have')}` });
+    if (df > 0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'essadj', dir: -1, amount: +df.toFixed(2), cur: cu, rate: r, note: `${tag}: ${L('الفرق مع اللي معايا فعلًا', 'gap with what I really have')}` });
     else if (df < -0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'essadj', dir: 1, amount: +(-df).toFixed(2), cur: cu, rate: r, note: `${tag}: ${L(`معايا ${want} في الأساسيات`, `${want} in Essentials`)}` });
   };
   for (const cu of MONEY.filter(x => x !== 'AED')) {
