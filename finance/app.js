@@ -8,7 +8,8 @@ import { sfx, VOLS, haptic } from './sfx.js';
 import { renderAnalytics } from './analytics.js';
 import { renderFlow } from './flow.js';
 import { evaluate, plan, factsFor, run as runGoals } from './goals.js';
-import { essWizard } from './ess-wizard.js';
+import { essWizard, guessIcon } from './ess-wizard.js';
+import { tripWizard } from './trip-wizard.js';
 import { xferWizard } from './xfer-wizard.js';
 import { renderLog, logCSV, LOG_F, txOrder, txTime, hereTz } from './logpage.js';
 
@@ -3513,7 +3514,7 @@ async function flowIncome(kind, preset, opt = {}) {
   // 🍞✈️ (owner, 2026-12-15) the Essentials of this income can be for the country you're moving to. The flow he asked for:
   //  where → sure about the travel day? → keep this cycle's UAE essentials as they are (Egypt its own cycle) or Egypt from today →
   //  from zero (nothing paid there) with dates, or as already paid → only that country's essentials, in its currency → confirm the conversion
-  let essTo = null, essFrom = null, essEnd = null, essPaid = true, essAmt = null;
+  let essTo = null, essFrom = null, essEnd = null, essPlan = null, essAmt = null;
   if (!opt.auto) {
     const sd = x => new Date(x + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long' });
     const askDay = async (q, chips) => { for (let qq = q; ;) { const v = await askCal('date', qq, [...chips, BACK]); if (v === null) return null; const d = parseDay(v); if (d) return d; sfx.err(); qq = L('مش فاهم التاريخ 😅 اكتبه كده: 25/12', "I couldn't read that date 😅 Type it like this: 25/12"); } };
@@ -3539,25 +3540,34 @@ async function flowIncome(kind, preset, opt = {}) {
         { l: L(`${CUR[w0].f} سيبها زي ما هي، و${CUR[e0].f} ${P} حساب جديد من يوم الوصول`, `${CUR[w0].f} Keep them as they are, ${CUR[e0].f} ${P} counted fresh from the day you arrive`), v: 'keep' },
         { l: L(`${CUR[e0].f} ${P} من النهارده`, `${CUR[e0].f} ${P} from today`), v: 'now' }, BACK]);
       if (how === null) return;
-      // 3) from zero (nothing paid there yet) or as already paid
-      const pz = await ask(L(`💸 في ${P}، أحسبها إزاي؟`, `💸 In ${P}, how should I count it?`), [
-        { l: L('🆕 من الصفر: ولا حاجة مدفوعة هناك', '🆕 From zero: nothing is paid there yet'), v: 'zero' },
-        { l: L('✅ زي ما هو مدفوع (اللي دفعته مقدّم مش هيتحسب)', "✅ As already paid (what you prepaid isn't counted)"), v: 'paid' }, BACK]);
-      if (pz === null) return;
-      essPaid = pz === 'paid';
+      // 3) the dates: default arrival (or today) → payday, both can change
       let from = how === 'now' ? today() : arr;
       let stop = iso(cycleBounds(S, periodOf(from, paydayOf(S))).end); // the next payday
-      if (!essPaid) { // the dates: default arrival (or today) → payday, both can change
-        const f = await askDay(L(`📅 أحسب من يوم إيه؟`, '📅 Count from which day?'), [{ l: `✅ ${sd(from)}`, v: from }]); if (!f) return; from = f;
-        const t = await askDay(L(`📅 لحد يوم إيه؟ (يوم القبض)`, '📅 Until which day? (payday)'), [{ l: `✅ ${sd(stop)}`, v: stop }]); if (!t) return; stop = t > from ? t : stop;
-      }
+      { const f = await askDay(L(`📅 أحسب من يوم إيه؟`, '📅 Count from which day?'), [{ l: `✅ ${sd(from)}`, v: from }]); if (!f) return; from = f; }
+      { const t = await askDay(L(`📅 لحد يوم إيه؟ (يوم القبض)`, '📅 Until which day? (payday)'), [{ l: `✅ ${sd(stop)}`, v: stop }]); if (!t) return; stop = t > from ? t : stop; }
       // the move itself (another day picked: the old one goes)
       if (!(fut && fut.where === e0 && fut.from === arr)) { if (fut && fut.where === e0) S.stays = S.stays.filter(x => x !== fut); moveTo(e0, arr); }
       const st = (S.stays || []).find(x => x.from === arr);
       if (st) { if (how === 'keep') st.essAfter = iso(cycleBounds(S, periodOf(arr, paydayOf(S))).end); else delete st.essAfter; }
       save();
-      // 4) only that country's essentials, in its currency, then confirm converting from this income's currency
-      const t = essTrip(S, rate, e0, from, { end: stop, paid: essPaid }), sy = CUR[e0].s;
+      // 4) ✈️ popup: every essential of that country one by one (how much, paid or not), add new ones, confirm (owner, 2026-12-15)
+      const wifeAt = sitOn(S, from).wife;
+      const keyOf = e => e.whereMode === 'both' ? `${e0}+${wifeAt}` : e0;
+      const pEnd = e => e.paidUntil || (e.paidTo ? (([y, m]) => iso(new Date(y, m, paydayOf(S) - 1)))(e.paidTo.split('-').map(Number)) : '');
+      const mine = S.essentials.filter(e => e.where || cOf(e) === e0); // fixed items of the other country aren't paid there
+      const withAmt = (e, v) => { const x = { ...e }; if (e.where) x.where = { ...e.where, [keyOf(e)]: v }; else x.amount = v; return x; };
+      const newItem = (a, j) => ({ id: 'new' + j, icon: a.icon, name: a.name, cur: e0, amount: a.amt, where: Object.fromEntries(places().map(c => [c, c === e0 ? a.amt : 0])) });
+      const planOf = (rows, added) => ({ ...Object.fromEntries(rows.map(r => [r.id, r.paid || ''])), ...Object.fromEntries(added.map((a, j) => ['new' + j, a.paid || ''])) });
+      const tw = await tripWizard({ L, fmt, esc, parseNum, sfx, CUR, place: P, to: e0, from, stop, sd, guessIcon,
+        items: mine.map(e => ({ id: e.id ?? e.name, icon: e.icon, name: e.name, cur: cOf(e), amt: amtAt(e, { me: e0, wife: wifeAt }), paid: pEnd(e), orig: pEnd(e) })),
+        calc: (rows, added) => essTrip({ ...S, essentials: [...mine.map((e, k) => withAmt(e, +rows[k].amt || 0)), ...added.map(newItem)] }, rate, e0, from, { end: stop, plan: planOf(rows, added) }) });
+      if (!tw) return;
+      // the amounts are that country's real prices: saved on the items; new items are added (📍 only there); paid or not is for this trip
+      mine.forEach((e, k) => { const v = +tw.rows[k].amt || 0; if (Math.abs(v - amtAt(e, { me: e0, wife: wifeAt })) > 0.005) Object.assign(e, withAmt(e, v)); });
+      const plan = planOf(tw.rows, []);
+      tw.added.forEach((a, j) => { const it = { ...newItem(a, j), id: uid() }; S.essentials.push(it); plan[it.id] = a.paid || ''; });
+      essPlan = plan; save(); render();
+      const t = essTrip(S, rate, e0, from, { end: stop, plan }), sy = CUR[e0].s;
       const lines = Object.entries(t.items).filter(([, v]) => v >= 0.5).sort((a, b) => b[1] - a[1]).map(([n, v]) => `• ${esc(n)}: <b dir="ltr">${fmt(v)} ${sy}</b>`).join('<br>');
       await bot(L(`${CUR[e0].f} أساسيات ${P} (بأسعار ${P} بس، من غير أساسيات ${PLACE_N[w0]}):<br>📅 ${sd(t.from)} ← ${sd(t.end)} = ${t.toPay} يوم + ${t.spare} أيام احتياطي = <b>${t.days} يوم</b><br>${lines || L('ما فيش بنود ليها سعر في ' + P + ' — حط السعر من 📌 في كارت الأساسيات', 'No item has a price in ' + P + ' yet — set it with 📌 on the Essentials card')}<br>= <b dir="ltr">${fmt(t.nat)} ${sy}</b>`,
         `${CUR[e0].f} ${P} Essentials (${P} prices only, none of ${PLACE_N[w0]}'s):<br>📅 ${sd(t.from)} → ${sd(t.end)} = ${t.toPay} days + ${t.spare} spare days = <b>${t.days} days</b><br>${lines || L('', 'No item has a price in ' + P + ' yet — set it with 📌 on the Essentials card')}<br>= <b dir="ltr">${fmt(t.nat)} ${sy}</b>`));
@@ -3575,7 +3585,7 @@ async function flowIncome(kind, preset, opt = {}) {
       }
     }
   }
-  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo, essFrom, essEnd, essPaid, ...(essAmt != null ? { essAmt } : {}) } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
+  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo, essFrom, essEnd, essPlan, ...(essAmt != null ? { essAmt } : {}) } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
   // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
   if (!opt.auto) {
     const R0 = ctx().R; // الديون قبل الدخل ده

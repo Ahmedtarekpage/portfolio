@@ -95,9 +95,10 @@ export function essTrip(s, rate, to, from, opt = {}) {
   const pd = paydayOf(s), f = new Date(from + 'T00:00:00');
   const end = opt.end ? new Date(opt.end + 'T00:00:00') : cycleBounds(s, periodOf(from, pd)).end;
   const toPay = Math.max(0, Math.round((end - f) / 864e5)), days = toPay + NEXT_DAYS;
-  const paidEnd = e => opt.paid === false ? '' : e.paidUntil || (e.paidTo ? (([y, m]) => isoDay(new Date(y, m, pd - 1)))(e.paidTo.split('-').map(Number)) : '');
+  // opt.plan = { [item id]: '' | paid-up-to day } confirmed item by item in the ✈️ popup (wins over the item's own prepaid marks)
+  const paidEnd = e => opt.plan && (e.id ?? e.name) in opt.plan ? opt.plan[e.id ?? e.name] : opt.paid === false ? '' : e.paidUntil || (e.paidTo ? (([y, m]) => isoDay(new Date(y, m, pd - 1)))(e.paidTo.split('-').map(Number)) : '');
   let aed = 0, nat = 0;
-  const items = {};
+  const items = {}, byId = {};
   for (let i = 0; i < days; i++) {
     const d = isoDay(new Date(f.getFullYear(), f.getMonth(), f.getDate() + i)), sit = { me: to, wife: sitOn(s, d).wife };
     const n = cycleBounds(s, periodOf(d, pd)).normal;
@@ -107,9 +108,10 @@ export function essTrip(s, rate, to, from, opt = {}) {
       const a = amtAt(e, sit) / n; if (!(a > 0)) continue;
       aed += a * rate(curOf(e)); nat += a * rate(curOf(e)) / rate(to);
       items[e.name] = (items[e.name] || 0) + a * rate(curOf(e)) / rate(to);
+      byId[e.id ?? e.name] = (byId[e.id ?? e.name] || 0) + a * rate(curOf(e)) / rate(to);
     }
   }
-  return { aed, nat, days, toPay, spare: NEXT_DAYS, from, end: isoDay(new Date(end.getTime() - 864e5)), stop: isoDay(end), items };
+  return { aed, nat, days, toPay, spare: NEXT_DAYS, from, end: isoDay(new Date(end.getTime() - 864e5)), stop: isoDay(end), items, byId };
 }
 
 /** الدهب بيتبع دولة (home)، والباقي بيتبع عملته */
@@ -518,7 +520,7 @@ function replayOne(s, rate, home) {
       // الباقي بيتقسم بنفس نسب الفيديو بالظبط، كأن الأساسيات اتملت.
       // وقت الدين: الأساسيات تغطي الدورة دي + 10 أيام من الجاية عشان ما ترجعش تستلف (طلب صاحب الحساب، 2026-11-20). من غير دين: الدورة دي بس.
       // ✈️ trip essentials (tx.essTo + tx.essFrom): worked out from zero for the other country, apart from this cycle's local essentials
-      const trip = tx.essTo && tx.essFrom && tx.essTo !== curOf(tx) ? essTrip(s, rate, tx.essTo, tx.essFrom, { end: tx.essEnd, paid: tx.essPaid }) : null;
+      const trip = tx.essTo && tx.essFrom && tx.essTo !== curOf(tx) ? essTrip(s, rate, tx.essTo, tx.essFrom, { end: tx.essEnd, paid: tx.essPaid, plan: tx.essPlan }) : null;
       if (trip && tx.essAmt != null) trip.aed = Math.max(0, +tx.essAmt || 0); // ✏️ the amount the owner confirmed to convert
       const Enext = debtOn ? essNextDays(s, rate, ym) : 0, target = trip ? trip.aed : Etx + Enext, held = trip ? 0 : mo.essAlloc - (mo.trip || 0), stabBefore = stabAED(), debtBefore = debt;
       const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
