@@ -13,9 +13,11 @@ export const essOf = (s, c) => s.essentials.filter(e => curOf(e) === c).reduce((
  * أساسيات الدورة = الثابت + متوسط البنود المتغيرة على أيام الدورة (لو اتنقلت في نص الشهر، الأيام بتتقسم).
  */
 /** إنت ومراتك فين يوم d. كل "stay" فيه where (إنت) و wife (لو اتسجّل؛ غير كده زي اللي قبله). */
-export function sitOn(s, d) {
+export function sitOn(s, d, ess = false) {
   let me = s.home || 'AED', wife = s.wifeHome || 'EGP'; // صاحب الحساب في الإمارات ومراته في مصر لحد ما يتسجل غير كده
-  for (const st of s.stays || []) if (st.from <= d) { me = st.where || me; if (st.wife) wife = st.wife; }
+  // ess: for the essentials sums. A move can be marked essAfter (owner, 2026-12-15: "keep the UAE essentials as they are, Egypt is
+  // its own new cycle"): this cycle's essentials don't see it; they change from essAfter (the next cycle) on.
+  for (const st of s.stays || []) if (st.from <= d && !(ess && st.essAfter && d < st.essAfter)) { me = st.where || me; if (st.wife) wife = st.wife; }
   return { me, wife };
 }
 export const whereOn = (s, d) => sitOn(s, d).me;
@@ -46,7 +48,7 @@ export function essFor(s, rate, ym) {
     // "مدفوع لحد" من غير مكان (Bills، Internet)، فكانت بتتحسب ~3 درهم بدل مبلغها الكامل
     let locSum = 0;
     for (let i = 0; i < days; i++) {
-      const sit = sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
+      const sit = sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)), true);
       for (const e of loc) locSum += amtAt(e, sit) * rate(curOf(e));
     }
     dyn += locSum / days;
@@ -81,21 +83,23 @@ export function itemFor(s, e, ym) {
   if (!e.where) return +e.amount || 0;
   const { start, days } = cycleBounds(s, ym);
   let t = 0;
-  for (let i = 0; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))));
+  for (let i = 0; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)), true));
   return t / days;
 }
 
-/** 🍞✈️ (owner, 2026-12-15) "income in AED but I travel to Egypt, essentials in EGP: calc from zero, from the day I arrive to the
- *  next payday + 10 days spare". Egypt's own cost, day by day: items by place (📍) at where you are that day, fixed items only in
- *  that country's currency, prepaid days skipped. Returns AED + the breakdown for the chat. */
-export function essTrip(s, rate, to, from) {
-  const pd = paydayOf(s), ym = periodOf(from, pd), b = cycleBounds(s, ym), f = new Date(from + 'T00:00:00');
-  const toPay = Math.max(0, Math.round((b.end - f) / 864e5)), days = toPay + NEXT_DAYS;
-  const paidEnd = e => e.paidUntil || (e.paidTo ? (([y, m]) => isoDay(new Date(y, m, pd - 1)))(e.paidTo.split('-').map(Number)) : '');
+/** 🍞✈️ (owner, 2026-12-15) "income in AED but I travel to Egypt, essentials in EGP: calc from zero, from the day I arrive to
+ *  payday (5 Jan) + 10 days spare, only Egypt's essentials, never the UAE ones". Day by day: items by place (📍) at that country's
+ *  amount, fixed items only in that country's currency. opt.end = the day the count stops (not counted; default the next payday);
+ *  opt.paid = false: count as if nothing is paid there yet (prepaid marks ignored). Returns AED + the breakdown for the chat. */
+export function essTrip(s, rate, to, from, opt = {}) {
+  const pd = paydayOf(s), f = new Date(from + 'T00:00:00');
+  const end = opt.end ? new Date(opt.end + 'T00:00:00') : cycleBounds(s, periodOf(from, pd)).end;
+  const toPay = Math.max(0, Math.round((end - f) / 864e5)), days = toPay + NEXT_DAYS;
+  const paidEnd = e => opt.paid === false ? '' : e.paidUntil || (e.paidTo ? (([y, m]) => isoDay(new Date(y, m, pd - 1)))(e.paidTo.split('-').map(Number)) : '');
   let aed = 0, nat = 0;
   const items = {};
   for (let i = 0; i < days; i++) {
-    const dd = new Date(f.getFullYear(), f.getMonth(), f.getDate() + i), d = isoDay(dd), sit = sitOn(s, d);
+    const d = isoDay(new Date(f.getFullYear(), f.getMonth(), f.getDate() + i)), sit = { me: to, wife: sitOn(s, d).wife };
     const n = cycleBounds(s, periodOf(d, pd)).normal;
     for (const e of s.essentials) {
       if (!e.where && curOf(e) !== to) continue; // a fixed UAE item (no place amount) isn't paid in Egypt
@@ -105,7 +109,7 @@ export function essTrip(s, rate, to, from) {
       items[e.name] = (items[e.name] || 0) + a * rate(curOf(e)) / rate(to);
     }
   }
-  return { aed, nat, days, toPay, spare: NEXT_DAYS, from, end: isoDay(new Date(b.end.getTime() - 864e5)), items };
+  return { aed, nat, days, toPay, spare: NEXT_DAYS, from, end: isoDay(new Date(end.getTime() - 864e5)), stop: isoDay(end), items };
 }
 
 /** الدهب بيتبع دولة (home)، والباقي بيتبع عملته */
@@ -514,7 +518,8 @@ function replayOne(s, rate, home) {
       // الباقي بيتقسم بنفس نسب الفيديو بالظبط، كأن الأساسيات اتملت.
       // وقت الدين: الأساسيات تغطي الدورة دي + 10 أيام من الجاية عشان ما ترجعش تستلف (طلب صاحب الحساب، 2026-11-20). من غير دين: الدورة دي بس.
       // ✈️ trip essentials (tx.essTo + tx.essFrom): worked out from zero for the other country, apart from this cycle's local essentials
-      const trip = tx.essTo && tx.essFrom && tx.essTo !== curOf(tx) ? essTrip(s, rate, tx.essTo, tx.essFrom > tx.date ? tx.essFrom : tx.date) : null;
+      const trip = tx.essTo && tx.essFrom && tx.essTo !== curOf(tx) ? essTrip(s, rate, tx.essTo, tx.essFrom, { end: tx.essEnd, paid: tx.essPaid }) : null;
+      if (trip && tx.essAmt != null) trip.aed = Math.max(0, +tx.essAmt || 0); // ✏️ the amount the owner confirmed to convert
       const Enext = debtOn ? essNextDays(s, rate, ym) : 0, target = trip ? trip.aed : Etx + Enext, held = trip ? 0 : mo.essAlloc - (mo.trip || 0), stabBefore = stabAED(), debtBefore = debt;
       const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
       const sp = splitIncome({ net, need: target - held, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare, date: tx.date, debt, how: howOf(tx) });
