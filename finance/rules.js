@@ -182,6 +182,7 @@ export function allocate3(I, E, how = 'business') {
 /** أساسيات أول NEXT_DAYS يوم من الدورة اللي بعد ym (بالدرهم) */
 export const essNextDays = (s, rate, ym) => { const n = nextPeriod(ym); return essFor(s, rate, n).total * Math.min(1, NEXT_DAYS / cycleBounds(s, n).normal); }; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
 /** الدورة اللي بعد ym */
+export const prevPeriod = ym => { let [y, m] = ym.split('-').map(Number); m--; if (m < 1) { m = 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; };
 export const nextPeriod = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 /** أغلى شهر أساسيات (بالدرهم) من كل أوضاع إنت ومراتك الممكنة، بالقيمة الكاملة (حتى المدفوع مقدّم) */
 export function worstMonth(s, rate) {
@@ -244,7 +245,7 @@ function rawPeriod(d, payday = 1) {
    EARLY_DAYS أيام قبل يوم القبض بيفتح الدورة الجديدة من يومها، فالمرتب وكل اللي بعده يتحسبوا على الشهر
    الجديد، مش سلفة أو دخل زيادة في الشهر اللي خلص. tx.opens = false يلغي ده (مرتب متأخر من الشهر اللي فات). */
 export const EARLY_DAYS = 10;
-let EARLY = {}, earlyTx = null, earlyLen = -1, earlyPd = -1, earlySig = '';
+let EARLY = {}, earlyTx = null, earlyLen = -1, earlyPd = -1, earlySig = '', earlyCs = '';
 export function earlyStarts(s, pd) {
   const out = {};
   for (const t of (s.full || s).tx || []) {
@@ -257,15 +258,21 @@ export function earlyStarts(s, pd) {
 }
 function syncEarly(s, pd) {
   const tx = (s.full || s).tx; if (!Array.isArray(tx)) return;
+  // 📅 s.cycStart = { 'YYYY-MM': 'YYYY-MM-DD' }: the day a cycle starts, set by hand (owner, 2026-12-15: "edit the cycle days from / to").
+  // Wins over the salary's early start. A cycle's "to" is the day before the next one starts.
+  const cs = JSON.stringify((s.full || s).cycStart || {});
   // cheap check first; the salary dates themselves catch an edited date
-  if (tx === earlyTx && tx.length === earlyLen && pd === earlyPd) return;
-  const sig = pd + '|' + tx.filter(t => t.kind === 'salary').map(t => t.date + (t.opens === false ? '!' : t.opens ? '+' : '')).join(',');
-  earlyTx = tx; earlyLen = tx.length; earlyPd = pd;
-  if (sig !== earlySig) { earlySig = sig; EARLY = earlyStarts(s, pd); }
+  if (tx === earlyTx && tx.length === earlyLen && pd === earlyPd && cs === earlyCs) return;
+  const sig = pd + '|' + cs + '|' + tx.filter(t => t.kind === 'salary').map(t => t.date + (t.opens === false ? '!' : t.opens ? '+' : '')).join(',');
+  earlyTx = tx; earlyLen = tx.length; earlyPd = pd; earlyCs = cs;
+  if (sig !== earlySig) { earlySig = sig; EARLY = { ...earlyStarts(s, pd), ...((s.full || s).cycStart || {}) }; }
 }
 export function periodOf(d, payday = 1) {
   const p = rawPeriod(d, payday), nx = nextPeriod(p);
-  return EARLY[nx] && d >= EARLY[nx] && earlyPd === payday ? nx : p;
+  if (earlyPd !== payday) return p;
+  if (EARLY[nx] && d >= EARLY[nx]) return nx; // the next cycle started early
+  if (EARLY[p] && d < EARLY[p]) return prevPeriod(p); // this cycle starts late (set by hand): still the one before
+  return p;
 }
 export const paydayOf = s => { const pd = Math.min(28, Math.max(1, Math.round(+s.payday) || 1)); if (s && s.tx) syncEarly(s, pd); return pd; };
 /** أول وآخر يوم في دورة ym (end = أول يوم في الدورة اللي بعدها)، بعد حساب المرتب اللي جه بدري */

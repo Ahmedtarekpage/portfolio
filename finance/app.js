@@ -1,6 +1,6 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
 import { howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
-  allocate, replay, essTrip, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
+  allocate, replay, essTrip, prevPeriod, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
 import { JOKES, GREET, RISK, VIDEO } from './content.js';
@@ -870,7 +870,7 @@ function expView(c) {
   const k = shift(c.ym, off), f = fOf(k), mth = sum(ess.filter(x => periodOf(x.date, pd) === k)), budget = R.E * f;
   const daysLeft = k === c.ym ? Math.max(1, Math.round((endOf(k) - t0) / 864e5)) : 0, left = budget - mth.paid;
   return { mode, label: `${off === 0 ? L('الشهر ده', 'This month') + ' · ' : ''}${periodLabel(k)}`, budget, ...mth, share: e => itemFor(S, e, k) * rate(cOf(e)) * f, bT: L('📦 ميزانية الشهر', "📦 Month's budget"), pT: L('اتدفع لحد دلوقتي', 'Paid so far'),
-    note: f === 0 ? L('الشهر ده قبل ما تبدأ تسجّل.', 'This month is before you started logging.') : daysLeft ? `${L(`فاضل <b>${plural(daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')}</b> لآخر الشهر`, `<b>${EN_N(daysLeft, 'day')}</b> left until the end of the month`)} (${dayName(endOf(k))}). ${left > 0.5 ? L(`يعني تقدر تصرف لحد <b dir="ltr">${fmt(left / daysLeft)} Đ</b> في اليوم.`, `So you can spend up to <b dir="ltr">${fmt(left / daysLeft)} Đ</b> a day.`) : L('الميزانية خلصت، أي مصروف دلوقتي زيادة.', 'The budget is used up; anything you spend now is over.')}${f < 1 ? L(` الميزانية محسوبة على ${plural(cycleInfo(S, k).left, 'يوم', 'يومين', 'أيام', 'يوم')} بس عشان دي أول دورة.`, ` The budget is counted for only ${EN_N(cycleInfo(S, k).left, 'day')} because this is the first cycle.`) : ''}` : L('شهر خلص.', 'Month ended.') };
+    note: f === 0 ? L('الشهر ده قبل ما تبدأ تسجّل.', 'This month is before you started logging.') : daysLeft ? `${L(`فاضل <b>${plural(daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')}</b> لآخر الشهر`, `<b>${EN_N(daysLeft, 'day')}</b> left until the end of the month`)} (${dayName(endOf(k))}) <button class="pill" data-act="cyc">✏️ ${L('عدّل أيام الدورة', 'Edit cycle days')}</button>. ${left > 0.5 ? L(`يعني تقدر تصرف لحد <b dir="ltr">${fmt(left / daysLeft)} Đ</b> في اليوم.`, `So you can spend up to <b dir="ltr">${fmt(left / daysLeft)} Đ</b> a day.`) : L('الميزانية خلصت، أي مصروف دلوقتي زيادة.', 'The budget is used up; anything you spend now is over.')}${f < 1 ? L(` الميزانية محسوبة على ${plural(cycleInfo(S, k).left, 'يوم', 'يومين', 'أيام', 'يوم')} بس عشان دي أول دورة.`, ` The budget is counted for only ${EN_N(cycleInfo(S, k).left, 'day')} because this is the first cycle.`) : ''}` : L('شهر خلص.', 'Month ended.') };
 }
 $('#cards').addEventListener('click', e => {
   const b = e.target.closest('[data-ev],[data-en]'); if (!b) return;
@@ -3501,7 +3501,7 @@ async function flowIncome(kind, preset, opt = {}) {
   }
   const m = preset || await askMoney(kind === 'salary' ? L('قبضت كام؟ 💰', 'How much did you get paid? 💰') : L(`جالك كام من ${esc(sub || cat)}؟ 🤑`, `How much came in from ${esc(sub || cat)}? 🤑`), kind === 'salary' ? [...new Set([payInfo(ctx()).amount, +S.salary].filter(v => v > 0).map(v => Math.round(v / rate(cOf(S.job || {})))))] : [500, 1000, 2000], kind === 'salary');
   if (!m) return;
-  const cur = m.cur || (kind === 'salary' ? cOf(S.job || {}) : await askCur()); if (!cur) return; // المرتب بعملة الشغل
+  const cur = m.cur || await askCur(kind === 'salary' ? L('قبضت بأنهي عملة؟ 💱', 'Which currency were you paid in? 💱') : undefined, kind === 'salary' ? cOf(S.job || {}) : here()); if (!cur) return; // (owner, 2026-12-15) the salary asks too: the job's currency first
   const note = kind === 'salary' ? 'المرتب' : (sub ? `${cat} · ${sub}` : cat);
   if (opt.auto) await bot(L(`📅 يوم القبض (${dayName(new Date(opt.date))}) جه، فسجّلت المرتب ووزّعته أوتوماتيك زي ما اتفقنا.`, `📅 Payday (${dayName(new Date(opt.date))}) is here, so I recorded your salary and split it automatically, just like we agreed.`));
   const before = snap(ctx());
@@ -4774,6 +4774,37 @@ function parseDay(t) { // "النهارده" / "18" / "18/11" / "2026-11-18"
   const d = new Date(m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : n.getFullYear(), m[2] ? +m[2] - 1 : n.getMonth(), +m[1]);
   return isNaN(d) ? null : iso(d);
 }
+/* 🗓️ edit the cycle's days, from / to (owner, 2026-12-15). A cycle starts on payday (or when an early salary opened it);
+   here you can set its first day and its last day by hand. The last day = the day before the next cycle starts. */
+async function flowCycle() {
+  const pd = paydayOf(S), ym = periodOf(today(), pd), nx = nextPeriod(ym);
+  const fmtD = d => new Date(d + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long' });
+  const addD = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return iso(x); };
+  const show = () => { const b = cycleBounds(S, ym), f = iso(b.start), t = addD(iso(b.end), -1); return { f, t, n: b.days }; };
+  const askDay = async (q, chips) => { for (let qq = q; ;) { const v = await askCal('date', qq, [...chips, BACK]); if (v === null) return null; const d = parseDay(v); if (d) return d; sfx.err(); qq = L('مش فاهم التاريخ 😅 اكتبه كده: 25/12', "I couldn't read that date 😅 Type it like this: 25/12"); } };
+  for (;;) {
+    const c = show(), manual = !!(S.cycStart && (S.cycStart[ym] || S.cycStart[nx]));
+    const a = await ask(L(`🗓️ الدورة دي: من <b>${fmtD(c.f)}</b> لحد <b>${fmtD(c.t)}</b> (${plural(c.n, 'يوم', 'يومين', 'أيام', 'يوم')}). عايز تغيّر إيه؟`, `🗓️ This cycle: from <b>${fmtD(c.f)}</b> to <b>${fmtD(c.t)}</b> (${EN_N(c.n, 'day')}). What do you want to change?`),
+      [{ l: L('📅 من (أول يوم)', '📅 From (first day)'), v: 'f' }, { l: L('📅 لحد (آخر يوم)', '📅 To (last day)'), v: 't' }, ...(manual ? [{ l: L('↩️ رجّعها على يوم القبض', '↩️ Back to payday'), v: 'r' }] : []), { l: L('✅ تمام كده', '✅ Done'), v: 'ok' }, BACK]);
+    if (a === null || a === 'ok') return;
+    S.cycStart = S.cycStart || {};
+    const lo = addD(iso(cycleBounds(S, prevPeriod(ym)).start), 1); // can't start before the last cycle did
+    if (a === 'r') { delete S.cycStart[ym]; delete S.cycStart[nx]; }
+    if (a === 'f') {
+      const d = await askDay(L('📅 الدورة تبدأ من يوم إيه؟', '📅 Which day does the cycle start?'), [{ l: `✅ ${fmtD(c.f)}`, v: c.f }]); if (!d) continue;
+      if (d <= lo || d > c.t) { sfx.err(); await bot(L(`⚠️ لازم يكون بعد ${fmtD(addD(lo, -1))} وقبل آخر يوم (${fmtD(c.t)}).`, `⚠️ It must be after ${fmtD(addD(lo, -1))} and not after the last day (${fmtD(c.t)}).`)); continue; }
+      S.cycStart[ym] = d;
+    }
+    if (a === 't') {
+      const d = await askDay(L('📅 آخر يوم في الدورة؟', "📅 The cycle's last day?"), [{ l: `✅ ${fmtD(c.t)}`, v: c.t }]); if (!d) continue;
+      if (d < c.f || d > addD(c.f, 60)) { sfx.err(); await bot(L(`⚠️ لازم يكون من ${fmtD(c.f)} ولحد شهرين بالكتير.`, `⚠️ It must be from ${fmtD(c.f)} and at most two months.`)); continue; }
+      S.cycStart[nx] = addD(d, 1);
+    }
+    if (!Object.keys(S.cycStart).length) delete S.cycStart;
+    save(); render(); sfx.ok?.();
+    const n2 = show(); await bot(L(`✅ الدورة دلوقتي من <b>${fmtD(n2.f)}</b> لحد <b>${fmtD(n2.t)}</b> (${plural(n2.n, 'يوم', 'يومين', 'أيام', 'يوم')}). الأساسيات وميزانية اليوم اتحسبوا على الأيام دي.`, `✅ The cycle is now from <b>${fmtD(n2.f)}</b> to <b>${fmtD(n2.t)}</b> (${EN_N(n2.n, 'day')}). Essentials and the daily budget now use these days.`));
+  }
+}
 async function flowPay() {
   const co = await ask(L('بتشتغل في شركة إيه؟ 🏢 (اكتب الاسم)', 'Which company do you work for? 🏢 (type the name)'), [...(S.job?.company ? [{ l: S.job.company, v: S.job.company }] : []), { l: L('تخطّي', 'Skip'), v: '' }, BACK]); if (co === null) return;
   const isNew = await ask(L('دي شغلانة جديدة ولا شغال فيها من قبل كده؟', 'Is this a new job, or have you been there a while?'), [{ l: L('🆕 جديدة', '🆕 New'), v: 'new' }, { l: L('👍 شغال فيها من زمان', '👍 Been there a while'), v: 'old' }, BACK]); if (isNew === null) return;
@@ -4844,11 +4875,11 @@ async function flowLeft() {
 
 const MENU = [
   { get l() { return L('💰 قبضت المرتب', '💰 Got my salary'); }, v: 'salary' }, { get l() { return L('🤑 جالي دخل جانبي', '🤑 Got side income'); }, v: 'side' }, { get l() { return L('💸 صرفت', '💸 I spent'); }, v: 'spend' },
-  { get l() { return L('🥇 الدهب', '🥇 Gold'); }, v: 'gold' }, { get l() { return L('🎯 هدف خروج', '🎯 Outing goal'); }, v: 'fun' }, { get l() { return L('📅 يوم القبض', '📅 Payday'); }, v: 'pay' }, { get l() { return L('🚪 سبت الشغل', '🚪 I left my job'); }, v: 'left' }, { get l() { return L('🧭 أعمل إيه دلوقتي؟', '🧭 What should I do now?'); }, v: 'cta' },
+  { get l() { return L('🥇 الدهب', '🥇 Gold'); }, v: 'gold' }, { get l() { return L('🎯 هدف خروج', '🎯 Outing goal'); }, v: 'fun' }, { get l() { return L('📅 يوم القبض', '📅 Payday'); }, v: 'pay' }, { get l() { return L('🗓️ أيام الدورة', '🗓️ Cycle days'); }, v: 'cyc' }, { get l() { return L('🚪 سبت الشغل', '🚪 I left my job'); }, v: 'left' }, { get l() { return L('🧭 أعمل إيه دلوقتي؟', '🧭 What should I do now?'); }, v: 'cta' },
   { get l() { return L('🧠 هدف كبير جديد', '🧠 New big goal'); }, v: 'goal' }, { get l() { return L('💳 الديون', '💳 Debts'); }, v: 'debt' }, { get l() { return L('🔁 تحويل', '🔁 Transfer'); }, v: 'transfer' }, { get l() { return L('📍 أنا فين', '📍 Where am I'); }, v: 'where' },
   { get l() { return L('🧮 رتّب فلوسي', '🧮 Sort my money'); }, v: 'rebal' }, { get l() { return L('🧭 أستثمر في إيه؟', '🧭 What to invest in?'); }, v: 'invest' }, { get l() { return L('💼 سجّلت استثمار', '💼 I invested'); }, v: 'invested' },
 ];
-const FLOWS = { rebal: async () => { rebalance(); }, unsort: async () => { undoSort(); }, cardSetup: async () => { const d = debts().filter(isCard).find(x => x.id === UI.cardPick) || debts().filter(isCard).find(x => !(x.card?.stmtDay >= 1)) || debts().filter(isCard)[0]; UI.cardPick = null; if (d) await cardSetup(d); }, salary: () => flowIncome('salary'), side: () => flowIncome('side'), spend: () => flowSpend(), gold: flowGold, fun: flowFun, cta: flowCTA, pay: flowPay, left: flowLeft, goal: flowGoal, debt: flowDebt, transfer: flowTransfer, where: flowWhere, invest: flowInvest, invested: flowInvested };
+const FLOWS = { rebal: async () => { rebalance(); }, unsort: async () => { undoSort(); }, cardSetup: async () => { const d = debts().filter(isCard).find(x => x.id === UI.cardPick) || debts().filter(isCard).find(x => !(x.card?.stmtDay >= 1)) || debts().filter(isCard)[0]; UI.cardPick = null; if (d) await cardSetup(d); }, salary: () => flowIncome('salary'), side: () => flowIncome('side'), spend: () => flowSpend(), gold: flowGold, fun: flowFun, cta: flowCTA, pay: flowPay, left: flowLeft, cyc: flowCycle, goal: flowGoal, debt: flowDebt, transfer: flowTransfer, where: flowWhere, invest: flowInvest, invested: flowInvested };
 /* ───────────── اسأل أي حاجة: أي كلام مش أمر بيروح لـ Gemini مع ملخص بياناتك والشات ───────────── */
 /** ملخص البيانات للذكاء الاصطناعي: من غير الرقم السري، وآخر 15 معاملة بس */
 function aiData() {
