@@ -201,12 +201,12 @@ export function splitWizard(deps) {
   const steps = [];
   steps.push({ key: 'intro', icon: '💰', title: L('جالك فلوس!', 'Money came in!'), amt: () => r.aed,
     calc: () => [[L('المبلغ', 'Amount'), n(r.aed), 1, '', `<p>${esc(deps.tx.note || '')} · ${deps.tx.date}</p>`],
-      ...(k !== 1 ? [[L('سعر الصرف', 'Exchange rate'), `1 ${sym} = ${fmt(r.r, 4)} Đ`, 0, '', `<p>${L('سعر السوق النهارده. كل الحسابات بتتعمل بالدرهم، والفلوس نفسها بتفضل بعملتها.', "Today's market rate. All the maths is done in AED, while the money itself stays in its own currency.")}</p>`]] : []),
+      ...(k !== 1 ? [[L('سعر الصرف', 'Exchange rate'), `1 ${sym} = ${fmt(deps.xr || r.r, 4)} Đ`, 0, '', `<p>${L('سعر السوق النهارده. كل الحسابات بتتعمل بالدرهم، والفلوس نفسها بتفضل بعملتها.', "Today's market rate. All the maths is done in AED, while the money itself stays in its own currency.")}</p>`]] : []),
       [L('الصدقة', 'Sadaqa'), `− ${n(r.sadaqa)}`, 0, '', ''], [L('اللي هيتوزّع', 'To split'), n(r.net), 1, `${d0(r.aed)} − ${d0(r.sadaqa)} = ${d0(r.net)}`, ''],
-      [L('الدين دلوقتي', 'Debt now'), `${fmt(r.debtBefore, 2)} Đ`, 0, '', debtsL.length ? tbl(debtsL.map(x => [esc(x.name), `${fmt(x.left, 2)} Đ`])) : '']],
+      [L('الدين دلوقتي', 'Debt now'), `${n(r.debtBefore)}`, 0, '', debtsL.length ? tbl(debtsL.map(x => [esc(x.name), `${n(x.left)}`])) : '']],
     why: () => L(`هنوزّع ${m(r.aed)} خطوة بخطوة، وكل خطوة توافق عليها أو تعدّلها.`, `We'll split ${m(r.aed)} step by step, and you accept or edit each one.`) });
   steps.push({ key: 'sadaqa', icon: '🤲', title: L('الصدقة', 'Sadaqa'), amt: () => r.sadaqa,
-    calc: () => r.sadPaused ? [[L('الدين', 'Debt'), `${fmt(r.debtBefore, 2)} Đ`], [L('الحد اللي الصدقة بتقف بعده', 'Limit above which it pauses'), '100 Đ'], [L('الصدقة', 'Sadaqa'), L('صفر (واقفة)', 'zero (paused)'), 1, '', `<p>${L('سداد الدين أولى من صدقة التطوّع (اختيارك). بترجع لوحدها أول ما الدين يقل عن 100 درهم.', 'Paying a debt comes before voluntary charity (your choice). It comes back by itself once the debt drops below 100 AED.')}</p>`]]
+    calc: () => r.sadPaused ? [[L('الدين', 'Debt'), `${n(r.debtBefore)}`], [L('الحد اللي الصدقة بتقف بعده', 'Limit above which it pauses'), '100 Đ'], [L('الصدقة', 'Sadaqa'), L('صفر (واقفة)', 'zero (paused)'), 1, '', `<p>${L('سداد الدين أولى من صدقة التطوّع (اختيارك). بترجع لوحدها أول ما الدين يقل عن 100 درهم.', 'Paying a debt comes before voluntary charity (your choice). It comes back by itself once the debt drops below 100 AED.')}</p>`]]
       : [[L('النسبة', 'Rate'), pc(deps.tx.sad || 0)], [L('الصدقة', 'Sadaqa'), n(r.sadaqa), 1, `${d0(r.aed)} × ${fmt(deps.tx.sad || 0, 2)}% = ${d0(r.sadaqa)}`, '']],
     why: () => r.sadPaused ? L('واقفة لأن عليك دين أكبر من 100 درهم.', 'Paused because you owe more than 100 AED.')
       : r.sadaqa > 0.005 ? L(`بتطلع الأول من أي دخل.`, `Comes off the top of any income.`) : L('مفيش نسبة صدقة متحددة.', 'No sadaqa percentage is set.') });
@@ -311,7 +311,7 @@ export function splitWizard(deps) {
   };
   const setCnt = (id, c) => { delete amt[id]; cnt[id] = c; if (c > 0 && !sel.includes(id)) sel = [...sel, id]; if (c === 0) { sel = sel.filter(q => q !== id); delete cnt[id]; } };
   steps.push({ key: 'debt', icon: '💳', get title() { return esc(pickName()); }, amt: () => split().debt, skip: () => split().debt < 0.005 && !debtOn,
-    calc: () => [[L('الباقي للدين', 'Left for the debt'), n(sink()), 0, `${d0(r.net)} − ${d0(val.essentials)} − ${d0(val.reward)} − ${d0(val.stability)} = ${d0(sink())}`, ''], [L('الدين قبل الدخل ده', 'Debt before this income'), `${fmt(r.debtBefore, 2)} Đ`, 0, '', debtsL.length ? `<p>${L('بيتسدّ بالترتيب، الأول في القايمة الأول:', 'Paid in order, first in the list first:')}</p>${tbl(debtsL.map((x, j) => [`${j + 1}. ${esc(x.name)}`, `${fmt(x.left, 2)} Đ`]))}` : ''], [L('للدين', 'To the debt'), n(split().debt), 1], [L('الدين بعده', 'Debt after'), `${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, 1, `${fmt(r.debtBefore, 2)} − ${fmt(split().debt, 2)}`, '']],
+    calc: () => [[L('الباقي للدين', 'Left for the debt'), n(sink()), 0, `${d0(r.net)} − ${d0(val.essentials)} − ${d0(val.reward)} − ${d0(val.stability)} = ${d0(sink())}`, ''], [L('الدين قبل الدخل ده', 'Debt before this income'), `${n(r.debtBefore)}`, 0, '', debtsL.length ? `<p>${L('بيتسدّ بالترتيب، الأول في القايمة الأول:', 'Paid in order, first in the list first:')}</p>${tbl(debtsL.map((x, j) => [`${j + 1}. ${esc(x.name)}`, `${n(x.left)}`]))}` : ''], [L('للدين', 'To the debt'), n(split().debt), 1], [L('الدين بعده', 'Debt after'), `${n(Math.max(0, r.debtBefore - split().debt))}`, 1, `${d0(r.debtBefore)} − ${d0(split().debt)}`, '']],
     why: () => L('كل اللي فاضل بيسدّ الدين.', 'Everything left pays off the debt.') });
   steps.push({ key: 'invest', icon: '📈', title: L('الاستثمار', 'Investing'), amt: () => split().invest, skip: () => split().invest < 0.005 && debtOn,
     calc: () => [[L('الباقي', 'Left'), n(sink())], [L('− الدين', '− Debt'), n(split().debt)], [L('للاستثمار', 'To investing'), n(split().invest), 1]],
@@ -337,7 +337,7 @@ export function splitWizard(deps) {
         <table class="sw-t sheet"><tr class="hd"><td>${L('البند', 'Bucket')}</td><td>${L('المبلغ', 'Amount')}</td><td>%</td>${det ? `<td>${L('ليه', 'Why')}</td>` : ''}</tr>
         ${list.map(([kk, ic, nm, x]) => `<tr class="${x > 0.005 ? '' : 'zero'}${kk === 'essSub' ? ' sub' : ''}"><td>${ic} ${nm}${ed[kk] != null ? ' ✏️' : ''}</td><td dir="ltr">${d0(x)}</td><td dir="ltr">${fmt(r.aed ? x / r.aed * 100 : 0, 1)}%</td>${det ? `<td class="mu">${why[kk]}</td>` : ''}</tr>`).join('')}
         <tr class="ft"><td>${L('المجموع', 'Total')}</td><td dir="ltr">${d0(list.reduce((a, x) => a + (x[0] === 'essSub' ? 0 : x[3]), 0))}</td><td dir="ltr">100%</td>${det ? '<td></td>' : ''}</tr></table>
-        ${det ? `<p class="mu">${L(`الدين بعد الدخل ده: ${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, `Debt after this income: ${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`)}</p>` : ''}</div>`;
+        ${det ? `<p class="mu">${L(`الدين بعد الدخل ده: ${n(Math.max(0, r.debtBefore - split().debt))}`, `Debt after this income: ${n(Math.max(0, r.debtBefore - split().debt))}`)}</p>` : ''}</div>`;
     };
     const live = () => steps.filter(s => !s.skip?.());
     const o = document.createElement('div');
