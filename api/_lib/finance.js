@@ -222,6 +222,11 @@ const ONE_TIME = {
   "reset-240-2026-12-13": (d) => {
     d.resetPlan = { date: "2026-12-13", aed: 240, dad: 285 };
   },
+  // 2026-12-16, owner: "make that I have now 50 AED, not 240". Same page step as above (applyReset), but only the money:
+  // every wallet to 0 and Essentials exactly 50 AED. Dad's debt and the items already marked paid are not touched again.
+  "money-50-2026-12-16": (d) => {
+    d.resetPlan = { date: "2026-12-16", aed: 50, dad: 0, items: false };
+  },
   // 2026-12-13, owner: the Tabby "home" debt (80 AED, added 11 Dec) has to be paid on 1 January 2027.
   "tabby-home-due-2026-12-13": (d) => {
     for (const x of Array.isArray(d.debts) ? d.debts : []) {

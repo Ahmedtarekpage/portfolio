@@ -5100,7 +5100,7 @@ function applyReset(plan) {
   }
   // 3) everything else is already paid: only the daily items (food etc.) still need money this cycle
   const real = S, ymNow = ctx().ym;
-  for (const e of S.essentials) if (!e.daily && !e.outside) e.outside = { ym: ymNow, grp };
+  if (plan.items !== false) for (const e of S.essentials) if (!e.daily && !e.outside) e.outside = { ym: ymNow, grp };
   // 4) Essentials money: 0 in every currency but AED, then AED until "Left for essentials" (all together) is exactly plan.aed
   const log = (cu, df, want) => {
     const r = rate(cu);
