@@ -150,7 +150,7 @@ function setSaveInfo(ok) {
   const el = $('#saveInfo'); el.title = t; el.textContent = t.replace(/ على الموقع| to the site| في data\.json| to data\.json/, '').replace(/ \(شغّل server\.py\)| \(run server\.py\)/, '')
 }
 /** what is really left on every debt (the ledger replayed), for the estate statement the server builds */
-function estateSnap() { const R = replay(S, rate); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); }
+function estateSnap() { const R = replayS(); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); }
 // owner, 2026-12-03: the statement must always carry today's "left" — if the saved snapshot is missing or old, save it now
 setTimeout(() => { try { if (FILE.ok && JSON.stringify(estateSnap()) !== JSON.stringify(S.estateDebts || null)) save(); } catch {} }, 4000);
 function pushFile() {
@@ -198,6 +198,10 @@ const save = () => {
   clearTimeout(FILE.t); FILE.t = setTimeout(pushFile, 250);
 };
 const rate = c => S.rates[c] ?? 1;
+// ⚡ speed (owner, 2026-12-15: "web speed low"): the whole history was recalculated dozens of times per screen. Same data + same day
+// → the same answer, so keep the last one. The fingerprint (the data as text) is ~50× cheaper than the recalculation.
+let _rpSig = '', _rpR = null;
+function replayS() { const sig = today() + '|' + JSON.stringify(S); if (sig !== _rpSig || !_rpR) { _rpR = replay(S, rate); _rpSig = sig; } return _rpR; }
 const UI = { open: new Set(['v-growth']), goldLive: false, prevTotal: 0 };
 
 /* ───────────── الحسابات المشتقة ───────────── */
@@ -258,7 +262,7 @@ async function openEss(id) {
     // إنت شخص واحد: الـ50% على كل دخلك وكل أساسياتك (البلدين)، بعملة البند
     otherEss: (cur, ex) => S.essentials.filter(e => cOf(e) !== cur && e.id !== ex).reduce((a, e) => a + itemFor(S, e, ym) * rate(cOf(e)), 0) / rate(cur),
     countryIncome: cur => {
-      const P = replay(S, rate);
+      const P = replayS();
       const past = Object.keys(P.months).filter(k => k < ym && P.months[k].income > 0).sort().slice(-3);
       const aed = past.length ? past.reduce((a, k) => a + P.months[k].income, 0) / past.length : Math.max(P.months[ym]?.income || 0, (+S.salary || 0) * (1 - (+S.sadaqa || 0) / 100));
       return aed / rate(cur);
@@ -317,7 +321,7 @@ function whereHTML() {
 
 /** أساسيات الدورة دي لكل دولة (بعملتها) + اللي اتصرف منها */
 function essNow() {
-  const R = replay(S, rate), ym = periodOf(today(), paydayOf(S)), out = {};
+  const R = replayS(), ym = periodOf(today(), paydayOf(S)), out = {};
   const by = { AED: R }; // إنت شخص واحد: أساسيات الكل مع بعض
   for (const [c, P] of Object.entries(by)) {
     if (!MONEY.includes(c)) continue;
@@ -436,14 +440,14 @@ const dPaid = (R, d) => (R.debts[d.id]?.paid || 0) / rate(cOf(d));
 function setDebtLeft(id, v, why = 'correction', note = '') {
   const d = debts().find(x => x.id === id); if (!d) return;
   // من 2026-11-25: تعديل الباقي بيتسجل سطر "تصحيح" في السجل (تقدر تمسحه)، بدل ما يغيّر الرقم الأصلي من غير أثر
-  const R0 = replay(S, rate);
+  const R0 = replayS();
   if (R0.debts[d.id]?.on) {
     const diff = v - dLeft(R0, d);
     if (Math.abs(diff) >= 0.005) S.tx.push({ id: uid(), date: today(), type: 'debtadj', debt: d.id, amount: +Math.abs(diff).toFixed(2), cur: cOf(d), rate: rate(cOf(d)), dir: diff < 0 ? -1 : 1, why, note: note || (why === 'correction' ? L(`تصحيح الباقي لـ ${fmt(v, 2)}`, `Corrected what's left to ${fmt(v, 2)}`) : '') });
     return;
   }
   for (let k = 0; k < 6; k++) { // السداد بيتوزّع بالترتيب، فتعديل دين ممكن يحرّك اللي بعده: بنظبط كذا مرة
-    const left = dLeft(replay(S, rate), d);
+    const left = dLeft(replayS(), d);
     if (Math.abs(left - v) < 0.5) break;
     d.balance = Math.max(0, (+d.balance || 0) + v - left);
   }
@@ -688,7 +692,7 @@ function ctx() {
   jobSweep();
   if (+S.salaryNat > 0 && S.job?.cur && S.job.cur !== 'AED') S.salary = +S.salaryNat * rate(S.job.cur); // مرتب بالجنيه مثلًا: قيمته بالدرهم ماشية مع السعر
   debts();
-  const R = replay(S, rate); UI.R = R;
+  const R = replayS(); UI.R = R;
   const ym = periodOf(today(), paydayOf(S));
   const cyc = cycleInfo(S, ym), Ec = essCycle(S, rate, ym); // أساسيات الدورة دي (أول دورة: كل بند بالأيام أو كامل)
   const mo = R.months[ym] || { E: Ec, f: cyc.f, income: 0, gross: 0, sadaqa: 0, sadGiven: 0, essAlloc: 0, essSpent: 0, rewardSpent: 0, items: {}, mode: 'A', alloc: { growth: 0, stability: 0, reward: 0, debt: 0 } };
@@ -5282,6 +5286,24 @@ if (Array.isArray(S.essentials) && S.essentials.length && !S.paid1130 && !(HOSTE
   for (const e of hit) { e.paidUntil = '2026-11-30'; e.paidTo = '2026-10'; }
   S.paid1130 = today(); save();
   if (hit.length) setTimeout(() => toast(L(`📅 ${hit.length} بنود بقت مدفوعة لحد 30 نوفمبر: ${hit.map(e => esc(e.name)).join('، ')}`, `📅 ${hit.length} items are now paid up to 30 November: ${hit.map(e => esc(e.name)).join(', ')}`)), 800);
+}
+/* 🧹 delete every transaction, keep the essentials, debts and settings (owner, 2026-12-15: "remove all" → "Every transaction") — one time.
+   First a copy of everything is kept on the server for good (📌 never rolled off; ⏪ copies can put it back). Only then:
+   each debt keeps what's left on it now (and a plan counts what's paid so far), the month starts from today,
+   and the automatic salary waits for the next payday (no backfilled salary for this month). */
+if (Array.isArray(S.tx) && !S.txWipe1215 && HOSTED && !FILE.missing) {
+  (async () => {
+    try {
+      const r = await fetch('/api/ideas?finance=pin', { method: 'POST' }), j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || r.status);
+      const R = replayS(), n = S.tx.length;
+      for (const d of debts()) { const paid = dPaid(R, d), left = dLeft(R, d); d.balance = +left.toFixed(2); if (d.plan) d.plan.pre = +((+d.plan.pre || 0) + paid).toFixed(2); }
+      if (S.autoSalary) S.autoFrom = iso(cycleBounds(S, periodOf(today(), paydayOf(S))).end);
+      S.tx = []; S.since = today(); S.txWipe1215 = today(); S.txWipeCopy = j.id;
+      save(); render();
+      setTimeout(() => toast(L(`🧹 اتمسحت كل المعاملات (${n}). الأساسيات والديون والإعدادات زي ما هي. نسخة محفوظة على الموقع (⏪ رقم ${j.id}).`, `🧹 Every transaction (${n}) was deleted. Essentials, debts and settings are unchanged. A copy is kept on the site (⏪ #${j.id}).`)), 600);
+    } catch (e) { console.warn('wipe', e); }
+  })();
 }
 render();
 if (HOSTED && FILE.missing) $('#saveInfo').textContent = L('☁️ لسه مفيش بيانات على الموقع', '☁️ No data on the site yet'); // أول مرة على الموقع: ما نحفظش بيانات فاضية، استنى الاستيراد أو أول معاملة
