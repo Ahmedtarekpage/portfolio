@@ -664,9 +664,25 @@ function cardExplain(id) {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-cardsetup]')) return; const b = e.target.closest('[data-cardexplain]'); if (b) { e.stopPropagation(); cardExplain(b.dataset.cardexplain); } });
 
+document.addEventListener('click', e => { if (!e.target.closest('[data-jobundo]') || !S.job) return; delete S.job.end; save(); render(); toast(L('تمام، لسه شغال 👍', 'OK, still working there 👍')); });
+
 document.addEventListener('click', e => { const b = e.target.closest('[data-cardsetup]'); if (!b) return; UI.cardPick = b.dataset.cardsetup; if (atMenu) answer('cardSetup', L('💳 بيانات الكارت', '💳 Card details')); else toast(L('خلّص اللي قرش بيسأله الأول', 'Finish what Shark is asking first')); });
 
+function jobSweep() {
+  const j = S.job; if (!j?.end) return;
+  const pd = paydayOf(S), en = new Date(j.end + 'T00:00:00'), last = new Date(en.getFullYear(), en.getMonth() + 1, pd);
+  const owed = salaryFor(last).amount > 0.5, key = periodOf(iso(last), pd);
+  const paid = S.tx.some(x => x.type === 'income' && x.kind === 'salary' && periodOf(x.date, pd) === key);
+  if (owed && !paid) return;
+  jobArchive();
+}
+function jobArchive() {
+  if (!S.job) return;
+  (S.jobHist = S.jobHist || []).push({ ...S.job, end: S.job.end || today(), salary: +S.salary || 0, salaryNat: +S.salaryNat || 0, payday: S.payday });
+  S.job = null; S.salary = 0; S.salaryNat = 0; S.autoSalary = false; S.autoFrom = null; save();
+}
 function ctx() {
+  jobSweep();
   if (+S.salaryNat > 0 && S.job?.cur && S.job.cur !== 'AED') S.salary = +S.salaryNat * rate(S.job.cur); // مرتب بالجنيه مثلًا: قيمته بالدرهم ماشية مع السعر
   debts();
   const R = replay(S, rate); UI.R = R;
@@ -1340,7 +1356,8 @@ function periodLabel(ym) {
   return `${dayName(CB.start)} – ${dayName(new Date(CB.end.getTime() - 864e5))}`;
 }
 /** المرتب المستحق يوم القبض P: كامل، أو بنسبة أيام الشغل لو الشغلانة بدأت في نص المدة */
-function salaryFor(P) {
+function salaryFor(P) { return salaryEnded(P, salaryBase(P)); }
+function salaryBase(P) {
   const full = +S.salary || 0, j = S.job;
   if (!j?.start) return { amount: full, full: true };
   const st = new Date(j.start + 'T00:00:00');
@@ -1351,6 +1368,15 @@ function salaryFor(P) {
   if (st > b) return { amount: 0, days, worked: 0 };
   const worked = Math.round((b - st) / 864e5) + 1;
   return { amount: Math.round(full * worked / days), days, worked, from: st, to: b };
+}
+/** آخر يوم شغل (سبت الشغلانة): المرتب بيقف بعده، وآخر قبض بيبقى بالأيام اللي اشتغلتها (2026-12-15) */
+function salaryEnded(P, base) {
+  const en = S.job?.end ? new Date(S.job.end + 'T00:00:00') : null; if (!en) return base;
+  const a = new Date(P.getFullYear(), P.getMonth() - 1, 1), b = new Date(P.getFullYear(), P.getMonth(), 0), days = Math.round((b - a) / 864e5) + 1;
+  if (en < a) return { amount: 0, days, worked: 0, ended: true };
+  if (en >= b) return base;
+  const st = S.job?.start ? new Date(S.job.start + 'T00:00:00') : a, from = st > a ? st : a, worked = Math.max(0, Math.round((en - from) / 864e5) + 1);
+  return { amount: Math.round((+S.salary || 0) * worked / days), days, worked, from, to: en, last: true };
 }
 const workMonth = P => new Date(P.getFullYear(), P.getMonth() - 1, 1).toLocaleDateString(LOC(), { month: 'long' });
 /** تفصيل أول مرتب: من إمتى لإمتى، كام يوم، اليوم بكام، والإجمالي */
@@ -1369,6 +1395,8 @@ function payInfo(c) {
   if (got || sf.amount <= 0) { // اتقبض خلاص، أو الشغل ما كانش بدأ: استنى القبض اللي بعده
     due = false; next = new Date(y, m, pd); sf = salaryFor(next);
     for (let i = 0; i < 3 && sf.amount <= 0; i++) { next = new Date(next.getFullYear(), next.getMonth() + 1, pd); sf = salaryFor(next); }
+    // سبت الشغلانة وآخر مرتب اتقبض: مفيش قبض جاي
+    if (sf.amount <= 0 && S.job?.end) return { none: true, ended: true, got, due: false, next: null, days: 0, amount: 0, sf: { amount: 0, full: true }, prev: { sadaqa: 0, essentials: 0, debt: 0, invest: 0, stability: 0, reward: 0 } };
   }
   const days = Math.round((next - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
   // المرتب الجاي هيتوزع إزاي
@@ -1429,7 +1457,8 @@ function cardPay(c) {
   return card('c-pay', L('📅 القبض الجاي', '📅 Next payday'), `
     <div class="big-num" style="--c:${pi.due ? '#fbbf24' : '#94A5CA'}"><small>${when}</small><b>${dayName(pi.next)}</b><small>${L(`ده مرتب شغل شهر ${workMonth(pi.next)}، بينزل في جيبك يوم ${paydayOf(S)}`, `This is the salary for your work in ${workMonth(pi.next)}; it reaches you on day ${paydayOf(S)}`)}</small>
       <small>${L(`بتقبض يوم ${ed('S::payday', paydayOf(S), { n: true })} من كل شهر · المرتب الكامل ${ed('S::salary', S.salary, { n: true })} Đ`, `You get paid on day ${ed('S::payday', paydayOf(S), { n: true })} of every month · Full salary ${ed('S::salary', S.salary, { n: true })} Đ`)}</small></div>
-    <div class="kv"><span>🏢 ${S.job?.company ? esc(S.job.company) : L('الشغل لسه مش متسجل', 'No job added yet')}</span>${S.job?.start ? `<small>${L('بدأت', 'Started')} ${dayName(new Date(S.job.start + 'T00:00:00'))}</small>` : ''}<button class="pill" data-act="pay">${S.job ? L('غيّر', 'Change') : L('سجّل شغلك', 'Add your job')}</button></div>
+    <div class="kv"><span>🏢 ${S.job?.company ? esc(S.job.company) : L('الشغل لسه مش متسجل', 'No job added yet')}</span>${S.job?.start ? `<small>${L('بدأت', 'Started')} ${dayName(new Date(S.job.start + 'T00:00:00'))}</small>` : ''}<button class="pill" data-act="pay">${S.job ? L('غيّر', 'Change') : L('سجّل شغلك', 'Add your job')}</button>${S.job && !S.job.end ? `<button class="pill" data-act="left">🚪 ${L('سبت الشغل', 'I left')}</button>` : ''}</div>
+    ${S.job?.end ? `<p class="note">🚪 ${L(`سبت الشغل، آخر يوم ${dayName(new Date(S.job.end + 'T00:00:00'))}. ده آخر مرتب، وبعده المرتب بيقف.`, `You left. Last day ${dayName(new Date(S.job.end + 'T00:00:00'))}. This is your last salary; after it, the salary stops.`)} <button class="pill" data-jobundo>↩️ ${L('لسه شغال', 'Still working there')}</button></p>` : ''}
     ${pi.sf.full ? '' : `<h3>${L('⚖️ أول مرتب مش كامل عشان لسه بادئ', '⚖️ Your first salary is partial because you just started')}</h3>${payBreak(pi.sf)}`}
     ${forecast}
     <h3>${L('هيتوزع كده أول ما ييجي', "Here's how it will be split when it arrives")}</h3>
@@ -4678,7 +4707,8 @@ async function flowPay() {
   const m = { amount: m0.amount, cur: m0.cur || scur };
   const a = await ask(L('ويوم القبض تحب أعمل إيه؟', 'And on payday, what should I do?'), [{ l: L('✅ سجّله ووزّعه أوتوماتيك', '✅ Record and split it automatically'), v: 'auto' }, { l: L('🔔 فكّرني وأنا أسجّله', '🔔 Remind me and I\'ll record it'), v: 'man' }, BACK]); if (a === null) return;
   S.job = { company: String(co).trim(), start, covers, cur: m.cur };
-  S.payday = day; S.salaryNat = m.amount; S.salary = m.amount * rate(m.cur); // S.salary بالدرهم للحسابات، و salaryNat بعملة المرتب S.autoSalary = a === 'auto'; S.autoFrom = S.autoSalary ? today() : null;
+  S.payday = day; S.salaryNat = m.amount; S.salary = m.amount * rate(m.cur); // S.salary بالدرهم للحسابات، و salaryNat بعملة المرتب
+  S.autoSalary = a === 'auto'; S.autoFrom = S.autoSalary ? today() : null;
   save(); render();
   const pi = payInfo(ctx()), p = pi.prev;
   const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), p.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), p.essentials], [`💳 ${esc(dName())}`, p.debt], [L('📈 استثمار', '📈 Investing'), p.invest], [L('🛟 الأمان', '🛟 Safety'), p.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), p.goal || 0], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), p.reward]].filter(([, v]) => v > 0.5);
@@ -4690,13 +4720,48 @@ async function flowPay() {
   if (pi.due && S.autoSalary) await bot(L('القبض الحالي مستحق من قبل ما تفعّل الأوتوماتيك، فسجّله إنت المرة دي من زرار "قبضت المرتب".', 'The current payday was already due before you turned on automatic, so record this one yourself with the "Got my salary" button.'));
 }
 
+/* "my salary is off: I left the company" (owner, 2026-12-15). The last day of work decides the last salary
+   (only the days worked), the app reminds you of it on payday, and after it's in the salary stops: the job moves
+   to S.jobHist and everything runs on the income you log. */
+async function flowLeft() {
+  if (!S.job) return bot(L('مفيش شغل متسجل أصلًا، فالتطبيق ماشي على الدخل اللي بتسجّله بس 👍', "There's no job set up, so the app already runs only on the income you log 👍"));
+  const co = S.job.company ? `<b>${esc(S.job.company)}</b>` : L('الشغل', 'the job');
+  const ok = await ask(L(`سبت ${co}؟ 🚪 المرتب هيقف بعد آخر قبض.`, `You left ${co}? 🚪 The salary stops after your last payday.`), [{ l: L('🚪 أيوه سبته', '🚪 Yes, I left'), v: 'y' }, BACK]); if (ok === null) return;
+  let end = null;
+  for (let q = L('آخر يوم شغل كان إمتى؟ 📆', 'What was your last day of work? 📆'); ;) {
+    const v = await askCal('date', q, [{ l: L('النهارده', 'Today'), v: 'النهارده' }, { l: L('إمبارح', 'Yesterday'), v: 'إمبارح' }, BACK]); if (v === null) return;
+    end = parseDay(v); if (end) break;
+    sfx.err(); q = L('مش فاهم التاريخ 😅 اكتبه كده: 18/11', "I couldn't read that date 😅 Type it like this: 18/11");
+  }
+  S.job.end = end;
+  const pd = paydayOf(S), en = new Date(end + 'T00:00:00'), owed = [];
+  for (let i = 0; i <= 2; i++) {
+    const P = new Date(en.getFullYear(), en.getMonth() + i, pd), sf = salaryFor(P), key = periodOf(iso(P), pd);
+    if (sf.amount > 0.5 && !S.tx.some(x => x.type === 'income' && x.kind === 'salary' && periodOf(x.date, pd) === key)) owed.push({ P, sf });
+  }
+  if (owed.length) {
+    const lines = owed.map(o => `<li><span>${dayName(o.P)} · ${L(`شغل ${workMonth(o.P)}`, `work in ${workMonth(o.P)}`)}${o.sf.full ? '' : L(` (${o.sf.worked} يوم من ${o.sf.days})`, ` (${o.sf.worked} of ${o.sf.days} days)`)}</span><b dir="ltr">${fmt(o.sf.amount)}</b></li>`).join('');
+    const w = await ask(`${L('على حسب آخر يوم، لسه ليك:', 'Going by your last day, you are still owed:')}<ul class="alloc">${lines}</ul>${L('هيدفعوهولك؟', 'Will they pay it?')}`,
+      [{ l: L('✅ أيوه، فكّرني يومها', '✅ Yes, remind me that day'), v: 'y' }, { l: L('❌ لأ، خلاص كده', '❌ No, that\'s it'), v: 'n' }, BACK]);
+    if (w === null) { delete S.job.end; return; }
+    if (w === 'n') jobArchive();
+  } else jobArchive();
+  S.autoSalary = false; save(); render();
+  const R = ctx().R, mo = R.E > 0.5 ? R.stabilityAED / R.E : 0;
+  await bot(`${S.job ? L(`اتسجل 🚪 آخر مرتب ${money(salaryFor(owed[owed.length - 1].P).amount)} يوم ${dayName(owed[owed.length - 1].P)}، وهفكّرك يومها تسجّله. بعده المرتب بيقف لوحده.`, `Saved 🚪 Your last salary is ${money(salaryFor(owed[owed.length - 1].P).amount)} on ${dayName(owed[owed.length - 1].P)}; I'll remind you that day to log it. After that the salary stops on its own.`)
+    : L('اتسجل 🚪 المرتب وقف.', 'Saved 🚪 The salary is off.')}
+    <br>${L('من دلوقتي كل الحسابات ماشية على الدخل اللي بتسجّله (بيزنس، فريلانس)، وبيتقسم بنسب البيزنس.', 'From now on everything runs on the income you log (business, freelance), split by the business ratios.')}
+    ${R.E > 0.5 ? `<br>🛟 ${L(`الأمان عندك ${money(R.stabilityAED)} = حوالي <b>${fmt(mo, 1)} شهر</b> أساسيات.`, `Your Safety has ${money(R.stabilityAED)} = about <b>${fmt(mo, 1)} months</b> of Essentials.`)}` : ''}
+    <br>${L('لو اشتغلت تاني، دوس "📅 يوم القبض" وسجّل الشغل الجديد.', 'If you start a new job, tap "📅 Payday" and add it.')}`);
+}
+
 const MENU = [
   { get l() { return L('💰 قبضت المرتب', '💰 Got my salary'); }, v: 'salary' }, { get l() { return L('🤑 جالي دخل جانبي', '🤑 Got side income'); }, v: 'side' }, { get l() { return L('💸 صرفت', '💸 I spent'); }, v: 'spend' },
-  { get l() { return L('🥇 الدهب', '🥇 Gold'); }, v: 'gold' }, { get l() { return L('🎯 هدف خروج', '🎯 Outing goal'); }, v: 'fun' }, { get l() { return L('📅 يوم القبض', '📅 Payday'); }, v: 'pay' }, { get l() { return L('🧭 أعمل إيه دلوقتي؟', '🧭 What should I do now?'); }, v: 'cta' },
+  { get l() { return L('🥇 الدهب', '🥇 Gold'); }, v: 'gold' }, { get l() { return L('🎯 هدف خروج', '🎯 Outing goal'); }, v: 'fun' }, { get l() { return L('📅 يوم القبض', '📅 Payday'); }, v: 'pay' }, { get l() { return L('🚪 سبت الشغل', '🚪 I left my job'); }, v: 'left' }, { get l() { return L('🧭 أعمل إيه دلوقتي؟', '🧭 What should I do now?'); }, v: 'cta' },
   { get l() { return L('🧠 هدف كبير جديد', '🧠 New big goal'); }, v: 'goal' }, { get l() { return L('💳 الديون', '💳 Debts'); }, v: 'debt' }, { get l() { return L('🔁 تحويل', '🔁 Transfer'); }, v: 'transfer' }, { get l() { return L('📍 أنا فين', '📍 Where am I'); }, v: 'where' },
   { get l() { return L('🧮 رتّب فلوسي', '🧮 Sort my money'); }, v: 'rebal' }, { get l() { return L('🧭 أستثمر في إيه؟', '🧭 What to invest in?'); }, v: 'invest' }, { get l() { return L('💼 سجّلت استثمار', '💼 I invested'); }, v: 'invested' },
 ];
-const FLOWS = { rebal: async () => { rebalance(); }, unsort: async () => { undoSort(); }, cardSetup: async () => { const d = debts().filter(isCard).find(x => x.id === UI.cardPick) || debts().filter(isCard).find(x => !(x.card?.stmtDay >= 1)) || debts().filter(isCard)[0]; UI.cardPick = null; if (d) await cardSetup(d); }, salary: () => flowIncome('salary'), side: () => flowIncome('side'), spend: () => flowSpend(), gold: flowGold, fun: flowFun, cta: flowCTA, pay: flowPay, goal: flowGoal, debt: flowDebt, transfer: flowTransfer, where: flowWhere, invest: flowInvest, invested: flowInvested };
+const FLOWS = { rebal: async () => { rebalance(); }, unsort: async () => { undoSort(); }, cardSetup: async () => { const d = debts().filter(isCard).find(x => x.id === UI.cardPick) || debts().filter(isCard).find(x => !(x.card?.stmtDay >= 1)) || debts().filter(isCard)[0]; UI.cardPick = null; if (d) await cardSetup(d); }, salary: () => flowIncome('salary'), side: () => flowIncome('side'), spend: () => flowSpend(), gold: flowGold, fun: flowFun, cta: flowCTA, pay: flowPay, left: flowLeft, goal: flowGoal, debt: flowDebt, transfer: flowTransfer, where: flowWhere, invest: flowInvest, invested: flowInvested };
 /* ───────────── اسأل أي حاجة: أي كلام مش أمر بيروح لـ Gemini مع ملخص بياناتك والشات ───────────── */
 /** ملخص البيانات للذكاء الاصطناعي: من غير الرقم السري، وآخر 15 معاملة بس */
 function aiData() {
