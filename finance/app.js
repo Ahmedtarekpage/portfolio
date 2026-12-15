@@ -1,6 +1,6 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
 import { howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
-  allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
+  allocate, replay, essTrip, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
 import { JOKES, GREET, RISK, VIDEO } from './content.js';
@@ -3511,29 +3511,35 @@ async function flowIncome(kind, preset, opt = {}) {
     }
   }
   // 🍞 (owner, 2026-12-15) "when I add money and I'm moving, ask, so the Essentials go to Egypt's": here, or the country you're moving to
-  let essTo = null;
+  let essTo = null, essFrom = null;
   if (!opt.auto) {
     const w0 = here(), fut = (S.stays || []).find(x => x.from > today() && x.where && x.where !== w0);
     const e0 = await ask(L('🍞 فلوس الأساسيات من الدخل ده هتصرفها فين؟', '🍞 Where will you spend the Essentials part of this money?'),
       [{ l: `${CUR[w0].f} ${L('هنا', 'Here')} · ${PLACE_N[w0]}`, v: w0 }, ...places().filter(x => x !== w0).map(x => ({ l: `✈️ ${CUR[x].f} ${PLACE_N[x]} ${fut && fut.where === x ? L(`(مسافر ${dayName(new Date(fut.from + 'T00:00:00'))})`, `(moving ${dayName(new Date(fut.from + 'T00:00:00'))})`) : L('(هسافر)', "(I'm moving)")}`, v: x })), BACK]);
     if (e0 === null) return;
     if (e0 !== w0) {
-      essTo = e0;
-      if (!(fut && fut.where === e0)) {
+      essTo = e0; essFrom = fut && fut.where === e0 ? fut.from : null;
+      if (!essFrom) {
         let d;
         for (let q = L(`مسافر ${PLACE_N[e0]} إمتى؟ ✈️`, `When are you moving to ${PLACE_N[e0]}? ✈️`); ;) {
           const v = await askCal('date', q, [{ l: L('النهارده', 'Today'), v: 'النهارده' }, { l: L('بكرة', 'Tomorrow'), v: iso(new Date(Date.now() + 864e5)) }, BACK]); if (v === null) return;
           d = parseDay(v); if (d) break;
           sfx.err(); q = L('مش فاهم التاريخ 😅 اكتبه كده: 25/12', "I couldn't read that date 😅 Type it like this: 25/12");
         }
-        moveTo(e0, d); save();
+        moveTo(e0, d); save(); essFrom = d;
       }
     }
   }
-  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
+  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo, essFrom } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
   // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
   if (!opt.auto) {
     const R0 = ctx().R; // الديون قبل الدخل ده
+    if (essTo && essFrom) { // ✈️ how the other country's essentials were worked out (owner, 2026-12-15): from zero, arrival → payday + 10 days
+      const t = essTrip(S, rate, essTo, essFrom > tx.date ? essFrom : tx.date), sd = x => new Date(x + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'short' });
+      const lines = Object.entries(t.items).filter(([, v]) => v >= 0.5).sort((a, b) => b[1] - a[1]).map(([n, v]) => `• ${esc(n)}: <b dir="ltr">${fmt(v)} ${CUR[essTo].s}</b>`).join('<br>');
+      await bot(L(`${CUR[essTo].f} أساسيات ${PLACE_N[essTo]} من الصفر:<br>📅 من ${sd(t.from)} لـ ${sd(t.end)} (${t.toPay} يوم لحد القبض) + ${t.spare} أيام احتياطي = <b>${t.days} يوم</b><br>${lines}<br>= <b dir="ltr">${fmt(t.nat)} ${CUR[essTo].s}</b> (حوالي <b dir="ltr">${fmt(t.aed / rate(cur))} ${CUR[cur].s}</b>)`,
+        `${CUR[essTo].f} ${PLACE_N[essTo]} Essentials from zero:<br>📅 ${sd(t.from)} to ${sd(t.end)} (${t.toPay} days to payday) + ${t.spare} spare days = <b>${t.days} days</b><br>${lines}<br>= <b dir="ltr">${fmt(t.nat)} ${CUR[essTo].s}</b> (about <b dir="ltr">${fmt(t.aed / rate(cur))} ${CUR[cur].s}</b>)`));
+    }
     // كل حاجة تانية بتتحسب والمرتب متسجّل: لو جه بدري هو اللي بيفتح الدورة الجديدة (2026-12-02)
     let ym, nx, m0, pv, f0, CB, NB, items, held;
     S.tx.push(tx);
