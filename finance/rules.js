@@ -146,12 +146,19 @@ export function allocate3(I, E, how = 'business') {
   return { essentials: E, goal: I * p.goal, reward: I * p.reward, growth: I * p.growth + (I * 0.5 - E) };
 }   // وقت الدين: الأساسيات بتغطي كام يوم من الدورة الجاية
 /** أساسيات أول NEXT_DAYS يوم من الدورة اللي بعد ym (بالدرهم) */
-export const essNextDays = (s, rate, ym, days = NEXT_DAYS) => {
-  // more days than one cycle (owner, 2026-12-16: "I wrote 60 days, it has to be 2 cycles"): walk the cycles after ym, each with its own items
-  let p = nextPeriod(ym), left = days, t = 0;
-  for (let g = 0; left > 0.005 && g < 24; g++) { const n = cycleBounds(s, p).normal || 30; t += essFor(s, rate, p).total * Math.min(1, left / n); left -= n; p = nextPeriod(p); }
-  return t;
-}; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
+export const essNextParts = (s, rate, ym, days = NEXT_DAYS) => {
+  // more days than one cycle (owner, 2026-12-16: "I wrote 60 days, it has to be 2 cycles"): walk the cycles after ym, each with its own items.
+  // One part per cycle: the days it covers, its dates and its money (so the sheet can show "next cycle 1, cycle 2, + 10 days")
+  let p = nextPeriod(ym), left = days; const out = [];
+  for (let g = 0; left > 0.005 && g < 24; g++) {
+    const b = cycleBounds(s, p), n = b.normal || 30, use = Math.min(left, n), full = use >= n - 0.005;
+    const end = full ? new Date(b.end.getTime() - 864e5) : new Date(b.start.getFullYear(), b.start.getMonth(), b.start.getDate() + Math.round(use) - 1);
+    out.push({ ym: p, days: Math.round(use), n, full, start: isoDay(b.start), end: isoDay(end), amt: essFor(s, rate, p).total * Math.min(1, use / n) });
+    left -= n; p = nextPeriod(p);
+  }
+  return out;
+};
+export const essNextDays = (s, rate, ym, days = NEXT_DAYS) => essNextParts(s, rate, ym, days).reduce((a, x) => a + x.amt, 0); // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
 /** الدورة اللي بعد ym */
 export const nextPeriod = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 /** أغلى شهر أساسيات (بالدرهم) من كل أوضاع إنت ومراتك الممكنة، بالقيمة الكاملة (حتى المدفوع مقدّم) */
@@ -506,7 +513,7 @@ function replayOne(s, rate, home) {
       // owner, 2026-12-16: each income can choose how many days of the next cycle to hold (10, a whole month, any number, or none): tx.extraDays
       const xd = tx.extraDays != null ? Math.max(0, +tx.extraDays || 0) : debtOn ? NEXT_DAYS : 0;
       const Enext = xd > 0 ? essNextDays(s, rate, ym, xd) : 0, target = Etx + Enext, held = mo.essAlloc, stabBefore = stabAED(), debtBefore = debt;
-      const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, xd, nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
+      const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, xd, nextParts: xd > 0 ? essNextParts(s, rate, ym, xd) : [], nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
       const sp = splitIncome({ net, need: target - mo.essAlloc, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare, date: tx.date, debt, how: howOf(tx) });
       const toEss = sp.essentials, capped = sp.capped;
       const shown = allocate(mo.income + net, Etx); // الوضع (A/B/C) بالدخل الحقيقي، للشرح

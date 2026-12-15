@@ -694,6 +694,7 @@ button.sw-line { cursor: pointer; }
 .sw-sh-top small { color: var(--mute); } .sw-sh-top .big { margin-inline-start: auto; font-size: 1.2rem; color: #fcd34d; }
 .sw-t.sheet tr.hd td { color: var(--mute); font-size: .75rem; }
 .sw-t.sheet tr.zero td { opacity: .45; }
+.sw-t.sheet tr.sub td { font-size: .8rem; color: var(--mute); padding-inline-start: 18px; }
 .sw-t.sheet tr:not(.hd):not(.ft) { animation: sw-pop .35s both; }
 @media (prefers-reduced-motion: reduce) { .sw-more { transition: none; } .sw-sheet, .sw-t.sheet tr { animation: none; } }
 .sw-f { direction: ltr; unicode-bidi: isolate; justify-self: start; }

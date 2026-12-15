@@ -298,6 +298,17 @@ export function splitWizard(deps) {
     if (rest > 0.005 || !out.length) out.push(['debt', '💳', out.length ? L('الباقي للديون بالترتيب', 'The rest, to the debts in order') : esc(debtName), out.length ? rest : tot]);
     return out;
   };
+  // the final sheet: what this income puts into each cycle (owner, 2026-12-16: "I have to see essentials this cycle, next cycle 1,
+  // cycle 2… and if it is not a whole cycle, the days"). The money fills this cycle first (after what was already in), then the next ones in order.
+  const essRows = () => {
+    const parts = resOn ? (r.nextParts || []) : [], dm = iso => { const [, m, d] = iso.split('-').map(Number); return `${d}/${m}`; };
+    if (!parts.length || val.essentials < 0.005) return [];
+    const segs = [{ nm: L('الدورة دي', 'This cycle'), amt: r.E || 0 }, ...parts.map((x, j) => ({ nm: `${x.full ? L(`الدورة الجاية ${j + 1}`, `Next cycle ${j + 1}`) : L(`${x.days} يوم من الدورة الجاية ${j + 1}`, `${x.days} days of next cycle ${j + 1}`)} <small dir="ltr">(${dm(x.start)} → ${dm(x.end)})</small>`, amt: x.amt }))];
+    let a = r.held || 0, b = a + val.essentials, at = 0; const out = [];
+    for (const g of segs) { const y = Math.max(0, Math.min(b, at + g.amt) - Math.max(a, at)); at += g.amt; out.push(['essSub', '↳', g.nm, y]); }
+    if (b > at + 0.5) out.push(['essSub', '↳', L('زيادة', 'Extra'), b - Math.max(a, at)]);
+    return out;
+  };
   const setCnt = (id, c) => { delete amt[id]; cnt[id] = c; if (c > 0 && !sel.includes(id)) sel = [...sel, id]; if (c === 0) { sel = sel.filter(q => q !== id); delete cnt[id]; } };
   steps.push({ key: 'debt', icon: '💳', get title() { return esc(pickName()); }, amt: () => split().debt, skip: () => split().debt < 0.005 && !debtOn,
     calc: () => [[L('الباقي للدين', 'Left for the debt'), n(sink()), 0, `${d0(r.net)} − ${d0(val.essentials)} − ${d0(val.reward)} − ${d0(val.stability)} = ${d0(sink())}`, ''], [L('الدين قبل الدخل ده', 'Debt before this income'), `${fmt(r.debtBefore, 2)} Đ`, 0, '', debtsL.length ? `<p>${L('بيتسدّ بالترتيب، الأول في القايمة الأول:', 'Paid in order, first in the list first:')}</p>${tbl(debtsL.map((x, j) => [`${j + 1}. ${esc(x.name)}`, `${fmt(x.left, 2)} Đ`]))}` : ''], [L('للدين', 'To the debt'), n(split().debt), 1], [L('الدين بعده', 'Debt after'), `${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, 1, `${fmt(r.debtBefore, 2)} − ${fmt(split().debt, 2)}`, '']],
@@ -319,13 +330,13 @@ export function splitWizard(deps) {
     const sheet = () => {
       const why = { sadaqa: r.sadPaused ? L('واقفة (عليك دين)', 'Paused (debt)') : L('من الأول', 'Off the top'), essentials: resOn ? L(`الدورة دي + ${XD} يوم`, `This cycle + ${XD} days`) : L('الدورة دي', 'This cycle'), moved: L('زيادة الأساسيات', 'Extra essentials'),
         reward: debtOn ? '2.5%' : L('نسب الفيديو', "Video's ratios"), stability: debtOn ? L('صفر وقت الدين', 'Zero while in debt') : L('نسب الفيديو', "Video's ratios"), debt: L('كل الباقي', 'Everything left'), invest: L('اللي بعد الدين', 'After the debt') };
-      const list = [['sadaqa', '🤲', L('الصدقة', 'Sadaqa'), r.sadaqa], ['essentials', '🍞', L('الأساسيات', 'Essentials'), val.essentials], ...(r.moved > 0.5 ? [['moved', '🛟', L('زيادة ← الأمان', 'Extra → Safety'), r.moved]] : []), ['reward', '🎉', L('الفلوس الحرّة', 'Fun free money'), val.reward], ['stability', '🛟', L('الأمان', 'Safety'), val.stability], ...debtRows(), ['invest', '📈', L('الاستثمار', 'Investing'), split().invest]];
+      const list = [['sadaqa', '🤲', L('الصدقة', 'Sadaqa'), r.sadaqa], ['essentials', '🍞', L('الأساسيات', 'Essentials'), val.essentials], ...essRows(), ...(r.moved > 0.5 ? [['moved', '🛟', L('زيادة ← الأمان', 'Extra → Safety'), r.moved]] : []), ['reward', '🎉', L('الفلوس الحرّة', 'Fun free money'), val.reward], ['stability', '🛟', L('الأمان', 'Safety'), val.stability], ...debtRows(), ['invest', '📈', L('الاستثمار', 'Investing'), split().invest]];
       const ed = ov();
-      why.debtPick = L('إنت اخترته', 'You picked it');
+      why.debtPick = L('إنت اخترته', 'You picked it'); why.essSub = '';
       return `<div class="sw-sheet"><div class="sw-sh-top"><b>🧾 ${esc(deps.tx.note || L('دخل', 'Income'))}</b><small>${deps.tx.date}</small><b dir="ltr" class="big">${n(r.aed)}</b></div>
         <table class="sw-t sheet"><tr class="hd"><td>${L('البند', 'Bucket')}</td><td>${L('المبلغ', 'Amount')}</td><td>%</td>${det ? `<td>${L('ليه', 'Why')}</td>` : ''}</tr>
-        ${list.map(([kk, ic, nm, x]) => `<tr class="${x > 0.005 ? '' : 'zero'}"><td>${ic} ${nm}${ed[kk] != null ? ' ✏️' : ''}</td><td dir="ltr">${d0(x)}</td><td dir="ltr">${fmt(r.aed ? x / r.aed * 100 : 0, 1)}%</td>${det ? `<td class="mu">${why[kk]}</td>` : ''}</tr>`).join('')}
-        <tr class="ft"><td>${L('المجموع', 'Total')}</td><td dir="ltr">${d0(list.reduce((a, x) => a + x[3], 0))}</td><td dir="ltr">100%</td>${det ? '<td></td>' : ''}</tr></table>
+        ${list.map(([kk, ic, nm, x]) => `<tr class="${x > 0.005 ? '' : 'zero'}${kk === 'essSub' ? ' sub' : ''}"><td>${ic} ${nm}${ed[kk] != null ? ' ✏️' : ''}</td><td dir="ltr">${d0(x)}</td><td dir="ltr">${fmt(r.aed ? x / r.aed * 100 : 0, 1)}%</td>${det ? `<td class="mu">${why[kk]}</td>` : ''}</tr>`).join('')}
+        <tr class="ft"><td>${L('المجموع', 'Total')}</td><td dir="ltr">${d0(list.reduce((a, x) => a + (x[0] === 'essSub' ? 0 : x[3]), 0))}</td><td dir="ltr">100%</td>${det ? '<td></td>' : ''}</tr></table>
         ${det ? `<p class="mu">${L(`الدين بعد الدخل ده: ${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, `Debt after this income: ${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`)}</p>` : ''}</div>`;
     };
     const live = () => steps.filter(s => !s.skip?.());
