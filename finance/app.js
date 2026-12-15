@@ -252,7 +252,7 @@ async function openEss(id) {
     preview: it => { const month = itemFor(S, it, ym); return { month, perDay: month / days }; },
     // paid up to an exact day → the last month it covers in full; the days after that come from paidDays (2026-12-02)
     payday: paydayOf(S),
-    paidToOf: d => { const pd = paydayOf(S), n = new Date(new Date(d + 'T12:00:00').getTime() + 864e5); let y = n.getFullYear(), m = n.getMonth() + 1; if (n.getDate() < pd) m--; m--; while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; },
+    paidToOf,
     countryTotal: (cur, ex) => others(cur, ex).reduce((a, e) => a + itemFor(S, e, ym), 0),
     toAED: (v, cur) => v * rate(cur),
     // إنت شخص واحد: الـ50% على كل دخلك وكل أساسياتك (البلدين)، بعملة البند
@@ -290,6 +290,8 @@ const here = () => whereOn(S, today());
 /** من يوم d: إنت (me) و/أو مراتك (wife) فين. أي حاجة متسجلة بعد d بتتمسح عشان القايمة تفضل بالترتيب. */
 /** مواقف مش بتحصل (زي "إنت في مصر ومراتك في الإمارات") — S.noSit = ['EGP+AED'] */
 const impossible = (me, w) => (S.noSit || []).includes(`${me}+${w}`);
+// paid up to an exact day → the last month it covers in full; the days after that come from paidDays (2026-12-02)
+function paidToOf(d) { const pd = paydayOf(S), n = new Date(new Date(d + 'T12:00:00').getTime() + 864e5); let y = n.getFullYear(), m = n.getMonth() + 1; if (n.getDate() < pd) m--; m--; while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; }
 function setSit(patch, d) {
   const want = { ...sitOn(S, d), ...patch };
   if (impossible(want.me, want.wife)) { // اتنقلت لموقف مش بيحصل: يبقى مراتك معاك (أو إنت معاها)
@@ -3555,17 +3557,21 @@ async function flowIncome(kind, preset, opt = {}) {
       const keyOf = e => e.whereMode === 'both' ? `${e0}+${wifeAt}` : e0;
       const pEnd = e => e.paidUntil || (e.paidTo ? (([y, m]) => iso(new Date(y, m, paydayOf(S) - 1)))(e.paidTo.split('-').map(Number)) : '');
       const mine = S.essentials.filter(e => e.where || cOf(e) === e0); // fixed items of the other country aren't paid there
-      const withAmt = (e, v) => { const x = { ...e }; if (e.where) x.where = { ...e.where, [keyOf(e)]: v }; else x.amount = v; return x; };
+      // the popup works in that country's currency (owner, 2026-12-15: rent showed Đ); an item kept in another currency is converted
+      const toNat = (e, v) => v * rate(e0) / rate(cOf(e));
+      const withAmt = (e, v) => { const x = { ...e }, n = toNat(e, v); if (e.where) x.where = { ...e.where, [keyOf(e)]: n }; else x.amount = n; return x; };
       const newItem = (a, j) => ({ id: 'new' + j, icon: a.icon, name: a.name, cur: e0, amount: a.amt, where: Object.fromEntries(places().map(c => [c, c === e0 ? a.amt : 0])) });
       const planOf = (rows, added) => ({ ...Object.fromEntries(rows.map(r => [r.id, r.paid || ''])), ...Object.fromEntries(added.map((a, j) => ['new' + j, a.paid || ''])) });
-      const tw = await tripWizard({ L, fmt, esc, parseNum, sfx, CUR, place: P, to: e0, from, stop, sd, guessIcon,
-        items: mine.map(e => ({ id: e.id ?? e.name, icon: e.icon, name: e.name, cur: cOf(e), amt: amtAt(e, { me: e0, wife: wifeAt }), paid: pEnd(e), orig: pEnd(e) })),
+      const tw = await tripWizard({ L, fmt, esc, parseNum, sfx, CUR, place: P, to: e0, from, stop, sd, guessIcon, rateOf: rate,
+        items: mine.map(e => { const v = amtAt(e, { me: e0, wife: wifeAt }); return { id: e.id ?? e.name, icon: e.icon, name: e.name, cur: e0, amt: Math.round(v * rate(cOf(e)) / rate(e0) * 100) / 100, ncur: cOf(e), nv: v, kind: e.where ? (e.whereMode === 'both' ? 'both' : 'me') : 'fixed', paid: pEnd(e), orig: pEnd(e) }; }),
         calc: (rows, added) => essTrip({ ...S, essentials: [...mine.map((e, k) => withAmt(e, +rows[k].amt || 0)), ...added.map(newItem)] }, rate, e0, from, { end: stop, plan: planOf(rows, added) }) });
       if (!tw) return;
       // the amounts are that country's real prices: saved on the items; new items are added (📍 only there); paid or not is for this trip
-      mine.forEach((e, k) => { const v = +tw.rows[k].amt || 0; if (Math.abs(v - amtAt(e, { me: e0, wife: wifeAt })) > 0.005) Object.assign(e, withAmt(e, v)); });
+      // …and paid or not is saved on the item too (owner, 2026-12-15: "what's paid, when I edit it I find it back")
+      const setPaid = (e, p) => { if (p) { e.paidUntil = p; e.paidTo = paidToOf(p); } else { delete e.paidUntil; delete e.paidTo; } };
+      mine.forEach((e, k) => { const r = tw.rows[k], v = +r.amt || 0; if (Math.abs(toNat(e, v) - amtAt(e, { me: e0, wife: wifeAt })) > 0.005) Object.assign(e, withAmt(e, v)); if ((r.paid || '') !== (r.orig || '')) setPaid(e, r.paid || ''); });
       const plan = planOf(tw.rows, []);
-      tw.added.forEach((a, j) => { const it = { ...newItem(a, j), id: uid() }; S.essentials.push(it); plan[it.id] = a.paid || ''; });
+      tw.added.forEach((a, j) => { const it = { ...newItem(a, j), id: uid() }; setPaid(it, a.paid || ''); S.essentials.push(it); plan[it.id] = a.paid || ''; });
       essPlan = plan; save(); render();
       const t = essTrip(S, rate, e0, from, { end: stop, plan }), sy = CUR[e0].s;
       const lines = Object.entries(t.items).filter(([, v]) => v >= 0.5).sort((a, b) => b[1] - a[1]).map(([n, v]) => `• ${esc(n)}: <b dir="ltr">${fmt(v)} ${sy}</b>`).join('<br>');

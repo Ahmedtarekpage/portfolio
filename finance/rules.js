@@ -94,24 +94,35 @@ export function itemFor(s, e, ym) {
 export function essTrip(s, rate, to, from, opt = {}) {
   const pd = paydayOf(s), f = new Date(from + 'T00:00:00');
   const end = opt.end ? new Date(opt.end + 'T00:00:00') : cycleBounds(s, periodOf(from, pd)).end;
-  const toPay = Math.max(0, Math.round((end - f) / 864e5)), days = toPay + NEXT_DAYS;
+  const toPay = Math.max(0, Math.round((end - f) / 864e5)), days = toPay + NEXT_DAYS, stop = isoDay(end);
   // opt.plan = { [item id]: '' | paid-up-to day } confirmed item by item in the ✈️ popup (wins over the item's own prepaid marks)
   const paidEnd = e => opt.plan && (e.id ?? e.name) in opt.plan ? opt.plan[e.id ?? e.name] : opt.paid === false ? '' : e.paidUntil || (e.paidTo ? (([y, m]) => isoDay(new Date(y, m, pd - 1)))(e.paidTo.split('-').map(Number)) : '');
   let aed = 0, nat = 0;
-  const items = {}, byId = {};
-  for (let i = 0; i < days; i++) {
-    const d = isoDay(new Date(f.getFullYear(), f.getMonth(), f.getDate() + i)), sit = { me: to, wife: sitOn(s, d).wife };
-    const n = cycleBounds(s, periodOf(d, pd)).normal;
-    for (const e of s.essentials) {
-      if (!e.where && curOf(e) !== to) continue; // a fixed UAE item (no place amount) isn't paid in Egypt
-      const pe = paidEnd(e); if (pe && d <= pe) continue;
-      const a = amtAt(e, sit) / n; if (!(a > 0)) continue;
-      aed += a * rate(curOf(e)); nat += a * rate(curOf(e)) / rate(to);
-      items[e.name] = (items[e.name] || 0) + a * rate(curOf(e)) / rate(to);
-      byId[e.id ?? e.name] = (byId[e.id ?? e.name] || 0) + a * rate(curOf(e)) / rate(to);
+  const items = {}, byId = {}, pays = {};
+  const add = (e, v) => { const a = v * rate(curOf(e)); aed += a; nat += a / rate(to); items[e.name] = (items[e.name] || 0) + a / rate(to); byId[e.id ?? e.name] = (byId[e.id ?? e.name] || 0) + a / rate(to); };
+  for (const e of s.essentials) {
+    if (!e.where && curOf(e) !== to) continue; // a fixed UAE item (no place amount) isn't paid in Egypt
+    const pe = paidEnd(e);
+    if (pe) {
+      // 📅 paid up to a day (owner, 2026-12-15: "paid until 30 Dec → the next payment is on its date, so one payment in Jan = 6500 only"):
+      // a full month's amount on each due date (the day after, then monthly) whose month overlaps [from, stop). The spare days add none.
+      const p0 = new Date(pe + 'T00:00:00'), day = p0.getDate() + 1;
+      for (let k = 0; k < 36; k++) {
+        const due = new Date(p0.getFullYear(), p0.getMonth() + k, day), nx = new Date(p0.getFullYear(), p0.getMonth() + k + 1, day), d = isoDay(due);
+        if (d >= stop) break;
+        if (isoDay(nx) <= from) continue; // that month ended before you arrive
+        const v = amtAt(e, { me: to, wife: sitOn(s, d).wife }); if (!(v > 0)) continue;
+        add(e, v); (pays[e.id ?? e.name] ||= []).push(d < from ? from : d);
+      }
+      continue;
+    }
+    // not paid: by the day, for the whole stay + the spare days
+    for (let i = 0; i < days; i++) {
+      const d = isoDay(new Date(f.getFullYear(), f.getMonth(), f.getDate() + i));
+      const a = amtAt(e, { me: to, wife: sitOn(s, d).wife }) / cycleBounds(s, periodOf(d, pd)).normal; if (a > 0) add(e, a);
     }
   }
-  return { aed, nat, days, toPay, spare: NEXT_DAYS, from, end: isoDay(new Date(end.getTime() - 864e5)), stop: isoDay(end), items, byId };
+  return { aed, nat, days, toPay, spare: NEXT_DAYS, from, end: isoDay(new Date(end.getTime() - 864e5)), stop, items, byId, pays };
 }
 
 /** الدهب بيتبع دولة (home)، والباقي بيتبع عملته */

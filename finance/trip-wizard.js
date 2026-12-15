@@ -20,8 +20,10 @@ export function tripWizard(deps) {
     ...rows.map((r, k) => ({
       head: () => `${r.icon || '🧾'} ${esc(r.name)}`,
       q: () => L(`${r.icon || '🧾'} ${esc(r.name)} في ${place}`, `${r.icon || '🧾'} ${esc(r.name)} in ${place}`),
-      help: () => L(`بند ${k + 1} من ${rows.length}. كام بيتكلف في الشهر هناك، وهل مدفوع؟ اكتب 0 لو مش هتدفعه.`, `Item ${k + 1} of ${rows.length}. How much a month there, and is it paid? Type 0 if you won't pay it.`),
+      help: () => `${{ fixed: L('📌 ثابت', '📌 Fixed'), me: L('📍 حسب إنت فين', '📍 By where you are'), both: L('👫 حسب إنت ومراتك فين', '👫 By where you and your wife are') }[r.kind] || ''} · ${L(`بند ${k + 1} من ${rows.length}. كام بيتكلف في الشهر هناك، وهل مدفوع؟ اكتب 0 لو مش هتدفعه.`, `Item ${k + 1} of ${rows.length}. How much a month there, and is it paid? Type 0 if you won't pay it.`)}`,
       body: () => `<label class="wiz-amt"><small>${L('كام في الشهر؟', 'How much a month?')}</small><span class="in"><input class="wiz-in num" data-amt="${k}" inputmode="decimal" dir="ltr" value="${r.amt ?? ''}" placeholder="0"><span dir="ltr">${sy(r.cur)}</span></span></label>
+        ${r.ncur && r.ncur !== to ? `<p class="wiz-help">⚠️ ${L(`البند ده متسجّل بال${CUR[r.ncur]?.n || r.ncur}: ${money(r.nv, r.ncur)} = ${money(r.nv * deps.rateOf(r.ncur) / deps.rateOf(to))}.`, `This item is kept in ${CUR[r.ncur]?.n || r.ncur}: ${money(r.nv, r.ncur)} = ${money(r.nv * deps.rateOf(r.ncur) / deps.rateOf(to))}.`)}</p>
+          <div class="wiz-chips"><button type="button" class="wiz-chip" data-mean="${k}">💡 ${L(`أقصد ${fmt(r.nv)} ${sy(to)}`, `I mean ${fmt(r.nv)} ${sy(to)}`)}</button></div>` : ''}
         <p class="wiz-or">${L('💸 مدفوع؟', '💸 Paid?')}</p>
         <div class="wiz-chips">
           <button type="button" class="wiz-chip ${!r.paid ? 'on' : ''}" data-paid="${k}" data-v="">❌ ${L('مش مدفوع: يتحسب كله', 'Not paid: count it all')}</button>
@@ -32,8 +34,8 @@ export function tripWizard(deps) {
       ok: () => r.amt !== null && r.amt !== '' && isFinite(+r.amt) && +r.amt >= 0,
       fb: () => {
         if (!(+r.amt >= 0)) return '';
-        const t = res(), v = t.byId[r.id] || 0;
-        return `${r.paid ? `✅ ${L(`مدفوع لحد ${sd(r.paid)}، فبيتحسب بعدها بس.`, `Paid up to ${sd(r.paid)}, so only the days after count.`)}<br>` : ''}${L(`في الـ${t.days} يوم: ${money(v)}`, `Over the ${t.days} days: ${money(v)}`)}${r.cur !== to ? '' : ''} · ${L('الإجمالي لحد دلوقتي', 'Total so far')} ${money(t.nat)}`;
+        const t = res(), v = t.byId[r.id] || 0, ps = t.pays[r.id] || [], one = r.amt * 1;
+        return `${r.paid ? `✅ ${L(`مدفوع لحد ${sd(r.paid)}.`, `Paid up to ${sd(r.paid)}.`)} ${ps.length ? L(`💳 ${ps.length === 1 ? 'دفعة واحدة' : ps.length + ' دفعات'} في الفترة: ${ps.map(d => `${sd(d)} (${money(one)})`).join('، ')}`, `💳 ${ps.length} payment${ps.length > 1 ? 's' : ''} in this stretch: ${ps.map(d => `${sd(d)} (${money(one)})`).join(', ')}`) : L('💳 مفيش دفعة قبل القبض.', '💳 No payment before payday.')}<br>` : L(`❌ مش مدفوع: بيتحسب بالأيام (${t.days} يوم).`, `❌ Not paid: counted by the day (${t.days} days).`) + '<br>'}${r.paid ? L(`البند ده: ${money(v)}`, `This item: ${money(v)}`) : L(`في الـ${t.days} يوم: ${money(v)}`, `Over the ${t.days} days: ${money(v)}`)} · ${L('الإجمالي لحد دلوقتي', 'Total so far')} ${money(t.nat)}`;
       },
     })),
     { // ＋ new essentials, one by one
@@ -111,6 +113,7 @@ export function tripWizard(deps) {
       if ('next' in d) return next();
       if ('back' in d) { i--; return draw(-1); }
       if ('add' in d) return addOne();
+      if ('mean' in d) { const r = rows[+d.mean]; r.amt = r.nv; const a = o.querySelector(`[data-amt="${d.mean}"]`); if (a) a.value = r.nv; sfx?.select?.(); return refreshFb(); }
       if ('rm' in d) { added.splice(+d.rm, 1); return draw(0); }
       if ('paid' in d) { const r = rows[+d.paid]; r.paid = d.v; o.querySelectorAll(`[data-paid="${d.paid}"]`).forEach(x => x.classList.toggle('on', x === b)); const pi = o.querySelector(`[data-pd="${d.paid}"]`); if (pi) pi.value = r.paid; sfx?.select?.(); return refreshFb(); }
     });
