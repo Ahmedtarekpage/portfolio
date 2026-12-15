@@ -136,8 +136,6 @@ function ensure(sql) {
         data JSONB NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
-      // 📌 a copy kept for good (never rolled off), e.g. before wiping every transaction (owner, 2026-12-15)
-      await sql`ALTER TABLE finance_backups ADD COLUMN IF NOT EXISTS keep BOOLEAN NOT NULL DEFAULT false`;
     })().catch((err) => { _ready = null; throw err; });
   }
   return _ready;
@@ -305,7 +303,7 @@ export async function finance(req, res, sql) {
     const rows = await sql`SELECT id, created_at,
         jsonb_array_length(COALESCE(data->'tx', '[]'::jsonb)) AS tx,
         COALESCE(data->'debts', '[]'::jsonb) AS debts, data->'debt' AS debt
-      FROM finance_backups WHERE keep OR id IN (SELECT id FROM finance_backups ORDER BY id DESC LIMIT 40) ORDER BY id DESC`;
+      FROM finance_backups ORDER BY id DESC LIMIT 40`;
     const [cur] = await sql`SELECT updated_at, jsonb_array_length(COALESCE(data->'tx', '[]'::jsonb)) AS tx,
         COALESCE(data->'debts', '[]'::jsonb) AS debts, data->'debt' AS debt FROM finance_state WHERE id = 1`;
     const shape = (r) => ({
@@ -317,14 +315,6 @@ export async function finance(req, res, sql) {
       now: cur ? { at: cur.updated_at, ...shape(cur) } : null,
       backups: rows.map((r) => ({ id: r.id, at: r.created_at, ...shape(r) })),
     });
-  }
-  // 📌 keep a copy of the data as it is now, for good (before a big change like wiping every transaction)
-  if (what === "pin") {
-    await ensure(sql);
-    if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-    const [row] = await sql`INSERT INTO finance_backups (data, keep) SELECT data, true FROM finance_state WHERE id = 1 RETURNING id`;
-    if (!row) return json(res, 404, { error: "No data yet" });
-    return json(res, 200, { ok: true, id: row.id });
   }
   if (what === "restore") {
     await ensure(sql);
@@ -338,7 +328,7 @@ export async function finance(req, res, sql) {
     if (!bk) return json(res, 404, { error: "That copy was not found" });
     await sql`INSERT INTO finance_backups (data) SELECT data FROM finance_state WHERE id = 1`;
     const [saved] = await sql`UPDATE finance_state SET data = ${JSON.stringify(bk.data)}::jsonb, rev = rev + 1, updated_at = now() WHERE id = 1 RETURNING rev`;
-    await sql`DELETE FROM finance_backups WHERE NOT keep AND id NOT IN (SELECT id FROM finance_backups WHERE NOT keep ORDER BY id DESC LIMIT ${BACKUPS_KEPT + 1})`;
+    await sql`DELETE FROM finance_backups WHERE id NOT IN (SELECT id FROM finance_backups ORDER BY id DESC LIMIT ${BACKUPS_KEPT + 1})`;
     return json(res, 200, { ok: true, rev: saved ? saved.rev : null });
   }
 
@@ -382,7 +372,7 @@ export async function finance(req, res, sql) {
     const [last] = await sql`SELECT created_at FROM finance_backups ORDER BY id DESC LIMIT 1`;
     if (!last || Date.now() - new Date(last.created_at).getTime() > BACKUP_EVERY_MS) {
       await sql`INSERT INTO finance_backups (data) SELECT data FROM finance_state WHERE id = 1`;
-      await sql`DELETE FROM finance_backups WHERE NOT keep AND id NOT IN (SELECT id FROM finance_backups WHERE NOT keep ORDER BY id DESC LIMIT ${BACKUPS_KEPT})`;
+      await sql`DELETE FROM finance_backups WHERE id NOT IN (SELECT id FROM finance_backups ORDER BY id DESC LIMIT ${BACKUPS_KEPT})`;
     }
 
     // The rev in the WHERE is what makes this safe: if another tab saved

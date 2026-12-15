@@ -68,8 +68,8 @@
   }
   /* the hours a day of each phase, from the plan page when this browser has it (khatet), else the agreed ones */
   function phaseHours(p) {
-    var D = { p1: { biz: 2.5, brand: 3, job: 4, learn: 1 }, p2: { biz: 1, brand: 1, job: 8, learn: 0.5 }, p3: { biz: 5, brand: 3.5, job: 0, learn: 2 } };   // owner, 2026-12-15: 10.5 h a day (an hour after Isha); the job stays 4 / 8, the rest keeps its balance
-    try { var k = JSON.parse(localStorage.getItem("khatet") || "null"); if (k && k.v >= 7 && k.hours && k.hours[p]) return k.hours[p]; /* an older plan copy (11 h) waits for the plan page */ } catch (e) {}
+    var D = { p1: { biz: 2, brand: 3, job: 3.5, learn: 1 }, p2: { biz: 1, brand: 1, job: 7, learn: 0.5 }, p3: { biz: 5, brand: 3, job: 0, learn: 1.5 } };   // owner, 2026-12-15: 9.5 h a day, same balance
+    try { var k = JSON.parse(localStorage.getItem("khatet") || "null"); if (k && k.v >= 5 && k.hours && k.hours[p]) return k.hours[p]; /* an older plan copy (11 h) waits for the plan page */ } catch (e) {}
     return D[p];
   }
   function uid() { return "w" + Math.random().toString(36).slice(2, 9); }
@@ -991,7 +991,7 @@
   // work stops when the Isha block starts (7 PM in a Dubai winter, later in summer)
   // what counts as work for the three parts of the day: it never sits in Morning routine or Free time
   var WORK_PART = /^(office|fulljob|job|client|udacity|product|system|content|agents|biz|plan|learn)$/;
-    function workEnd(dow) { var p = prayers(dow)[4]; return p ? p.to + 60 : 1200; }   // owner, 2026-12-15: work goes on one hour after Isha, then free time until sleep
+    function workEnd(dow) { var p = prayers(dow)[4]; return p ? p.from : 1140; }   // free time starts at Isha (owner, 2026-12-07)
   function clashes(dow) {
     var M = meetings(dow).filter(function (p) { return p.kind === "meet"; }), out = [];
     rowsOf(dow).forEach(function (x) {
@@ -1008,7 +1008,7 @@
       if (!x.from || !x.to) return;
       var a = mins(x.from), b = mins(x.to);
       if (mIds[x.id] && b > mEnd) rules.push({ x: x, a: a, b: b, at: mEnd, morn: 1, why: T("Morning routine runs past " + ap(mEnd) + ", when work starts", "روتين الصبح داخل في وقت الشغل (بعد " + ap(mEnd) + ")") });
-      else if (WORKC.test(catOf(x)) && b > wEnd) rules.push({ x: x, a: a, b: b, at: wEnd, why: T("Work later than an hour after Isha (" + ap(wEnd) + ")", "شغل بعد العشا بأكتر من ساعة (" + ap(wEnd) + ")") });
+      else if (WORKC.test(catOf(x)) && b > wEnd) rules.push({ x: x, a: a, b: b, at: wEnd, why: T("Work after Isha", "شغل بعد العشا") });
     });
     M.forEach(function (p) { if (p.to > wEnd && WORKC.test(catOf(p))) rules.push({ p: p, a: p.from, b: p.to, why: T("A meeting after Isha", "ميعاد بعد العشا") }); });
     /* owner, 2026-12-15: "in masjid times no work or anything, even client work". A block may hold a prayer whole

@@ -52,12 +52,9 @@ export async function mountShark3D(box) {
 
   let state = 'idle', t0 = performance.now(), raf = 0, blinkAt = 2;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let last = 0;
   const tick = now => {
     raf = requestAnimationFrame(tick);
     if (document.hidden || !c.isConnected || !c.offsetParent) return;
-    if (now - last < (state === 'idle' ? 66 : 33)) return; // ⚡ 30 frames a second while talking, 15 while just swimming (was 60)
-    last = now;
     const t = (now - t0) / 1000, sp = state === 'think' ? 2.2 : state === 'talk' ? 1.4 : 1;
     if (!reduce) {
       shark.position.y = Math.sin(t * 1.6) * .12;

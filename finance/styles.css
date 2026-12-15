@@ -1726,7 +1726,3 @@ body[data-page="flow"] #stage, body[data-page="flow"] #cards, body[data-page="fl
   .fl-grid > div:empty { display: none; }
   .fl-yes { position: static; transform: none; text-align: center; margin-top: 4px; }
 }
-/* ✏️ (2026-12-16) per-item choices in the split screen: 📆 by days / 💯 one payment, paid or not */
-.sw-ich { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.sw-ich .pill { font-size: .68rem; padding: 3px 8px; min-height: 0; opacity: .7; }
-.sw-ich .pill.on { opacity: 1; }

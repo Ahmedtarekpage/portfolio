@@ -13,11 +13,9 @@ export const essOf = (s, c) => s.essentials.filter(e => curOf(e) === c).reduce((
  * أساسيات الدورة = الثابت + متوسط البنود المتغيرة على أيام الدورة (لو اتنقلت في نص الشهر، الأيام بتتقسم).
  */
 /** إنت ومراتك فين يوم d. كل "stay" فيه where (إنت) و wife (لو اتسجّل؛ غير كده زي اللي قبله). */
-export function sitOn(s, d, ess = false) {
+export function sitOn(s, d) {
   let me = s.home || 'AED', wife = s.wifeHome || 'EGP'; // صاحب الحساب في الإمارات ومراته في مصر لحد ما يتسجل غير كده
-  // ess: for the essentials sums. A move can be marked essAfter (owner, 2026-12-15: "keep the UAE essentials as they are, Egypt is
-  // its own new cycle"): this cycle's essentials don't see it; they change from essAfter (the next cycle) on.
-  for (const st of s.stays || []) if (st.from <= d && !(ess && st.essAfter && d < st.essAfter)) { me = st.where || me; if (st.wife) wife = st.wife; }
+  for (const st of s.stays || []) if (st.from <= d) { me = st.where || me; if (st.wife) wife = st.wife; }
   return { me, wife };
 }
 export const whereOn = (s, d) => sitOn(s, d).me;
@@ -48,7 +46,7 @@ export function essFor(s, rate, ym) {
     // "مدفوع لحد" من غير مكان (Bills، Internet)، فكانت بتتحسب ~3 درهم بدل مبلغها الكامل
     let locSum = 0;
     for (let i = 0; i < days; i++) {
-      const sit = sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)), true);
+      const sit = sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
       for (const e of loc) locSum += amtAt(e, sit) * rate(curOf(e));
     }
     dyn += locSum / days;
@@ -83,46 +81,8 @@ export function itemFor(s, e, ym) {
   if (!e.where) return +e.amount || 0;
   const { start, days } = cycleBounds(s, ym);
   let t = 0;
-  for (let i = 0; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)), true));
+  for (let i = 0; i < days; i++) t += amtAt(e, sitOn(s, isoDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))));
   return t / days;
-}
-
-/** 🍞✈️ (owner, 2026-12-15) "income in AED but I travel to Egypt, essentials in EGP: calc from zero, from the day I arrive to
- *  payday (5 Jan) + 10 days spare, only Egypt's essentials, never the UAE ones". Day by day: items by place (📍) at that country's
- *  amount, fixed items only in that country's currency. opt.end = the day the count stops (not counted; default the next payday);
- *  opt.paid = false: count as if nothing is paid there yet (prepaid marks ignored). Returns AED + the breakdown for the chat. */
-export function essTrip(s, rate, to, from, opt = {}) {
-  const pd = paydayOf(s), f = new Date(from + 'T00:00:00');
-  const end = opt.end ? new Date(opt.end + 'T00:00:00') : cycleBounds(s, periodOf(from, pd)).end;
-  const toPay = Math.max(0, Math.round((end - f) / 864e5)), days = toPay + NEXT_DAYS, stop = isoDay(end);
-  // opt.plan = { [item id]: '' | paid-up-to day } confirmed item by item in the ✈️ popup (wins over the item's own prepaid marks)
-  const paidEnd = e => opt.plan && (e.id ?? e.name) in opt.plan ? opt.plan[e.id ?? e.name] : opt.paid === false ? '' : e.paidUntil || (e.paidTo ? (([y, m]) => isoDay(new Date(y, m, pd - 1)))(e.paidTo.split('-').map(Number)) : '');
-  let aed = 0, nat = 0;
-  const items = {}, byId = {}, pays = {};
-  const add = (e, v) => { const a = v * rate(curOf(e)); aed += a; nat += a / rate(to); items[e.name] = (items[e.name] || 0) + a / rate(to); byId[e.id ?? e.name] = (byId[e.id ?? e.name] || 0) + a / rate(to); };
-  for (const e of s.essentials) {
-    if (!e.where && curOf(e) !== to) continue; // a fixed UAE item (no place amount) isn't paid in Egypt
-    const pe = paidEnd(e);
-    if (pe) {
-      // 📅 paid up to a day (owner, 2026-12-15: "paid until 30 Dec → the next payment is on its date, so one payment in Jan = 6500 only"):
-      // a full month's amount on each due date (the day after, then monthly) whose month overlaps [from, stop). The spare days add none.
-      const p0 = new Date(pe + 'T00:00:00'), day = p0.getDate() + 1;
-      for (let k = 0; k < 36; k++) {
-        const due = new Date(p0.getFullYear(), p0.getMonth() + k, day), nx = new Date(p0.getFullYear(), p0.getMonth() + k + 1, day), d = isoDay(due);
-        if (d >= stop) break;
-        if (isoDay(nx) <= from) continue; // that month ended before you arrive
-        const v = amtAt(e, { me: to, wife: sitOn(s, d).wife }); if (!(v > 0)) continue;
-        add(e, v); (pays[e.id ?? e.name] ||= []).push(d < from ? from : d);
-      }
-      continue;
-    }
-    // not paid: by the day, for the whole stay + the spare days
-    for (let i = 0; i < days; i++) {
-      const d = isoDay(new Date(f.getFullYear(), f.getMonth(), f.getDate() + i));
-      const a = amtAt(e, { me: to, wife: sitOn(s, d).wife }) / cycleBounds(s, periodOf(d, pd)).normal; if (a > 0) add(e, a);
-    }
-  }
-  return { aed, nat, days, toPay, spare: NEXT_DAYS, from, end: isoDay(new Date(end.getTime() - 864e5)), stop, items, byId, pays };
 }
 
 /** الدهب بيتبع دولة (home)، والباقي بيتبع عملته */
@@ -180,9 +140,8 @@ export function allocate3(I, E, how = 'business') {
   return { essentials: E, goal: I * p.goal, reward: I * p.reward, growth: I * p.growth + (I * 0.5 - E) };
 }   // وقت الدين: الأساسيات بتغطي كام يوم من الدورة الجاية
 /** أساسيات أول NEXT_DAYS يوم من الدورة اللي بعد ym (بالدرهم) */
-export const essNextDays = (s, rate, ym) => { const n = nextPeriod(ym); return essFor(s, rate, n).total * Math.min(1, NEXT_DAYS / cycleBounds(s, n).normal); }; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
+export const essNextDays = (s, rate, ym, days = NEXT_DAYS) => { const n = nextPeriod(ym); return essFor(s, rate, n).total * Math.min(1, days / cycleBounds(s, n).normal); }; // نصيب اليوم في شهر عادي × 10  // هدف الأمان من غير دين: كام شهر من أغلى وضع
 /** الدورة اللي بعد ym */
-export const prevPeriod = ym => { let [y, m] = ym.split('-').map(Number); m--; if (m < 1) { m = 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; };
 export const nextPeriod = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 /** أغلى شهر أساسيات (بالدرهم) من كل أوضاع إنت ومراتك الممكنة، بالقيمة الكاملة (حتى المدفوع مقدّم) */
 export function worstMonth(s, rate) {
@@ -245,7 +204,7 @@ function rawPeriod(d, payday = 1) {
    EARLY_DAYS أيام قبل يوم القبض بيفتح الدورة الجديدة من يومها، فالمرتب وكل اللي بعده يتحسبوا على الشهر
    الجديد، مش سلفة أو دخل زيادة في الشهر اللي خلص. tx.opens = false يلغي ده (مرتب متأخر من الشهر اللي فات). */
 export const EARLY_DAYS = 10;
-let EARLY = {}, earlyTx = null, earlyLen = -1, earlyPd = -1, earlySig = '', earlyCs = '';
+let EARLY = {}, earlyTx = null, earlyLen = -1, earlyPd = -1, earlySig = '';
 export function earlyStarts(s, pd) {
   const out = {};
   for (const t of (s.full || s).tx || []) {
@@ -258,21 +217,15 @@ export function earlyStarts(s, pd) {
 }
 function syncEarly(s, pd) {
   const tx = (s.full || s).tx; if (!Array.isArray(tx)) return;
-  // 📅 s.cycStart = { 'YYYY-MM': 'YYYY-MM-DD' }: the day a cycle starts, set by hand (owner, 2026-12-15: "edit the cycle days from / to").
-  // Wins over the salary's early start. A cycle's "to" is the day before the next one starts.
-  const cs = JSON.stringify((s.full || s).cycStart || {});
   // cheap check first; the salary dates themselves catch an edited date
-  if (tx === earlyTx && tx.length === earlyLen && pd === earlyPd && cs === earlyCs) return;
-  const sig = pd + '|' + cs + '|' + tx.filter(t => t.kind === 'salary').map(t => t.date + (t.opens === false ? '!' : t.opens ? '+' : '')).join(',');
-  earlyTx = tx; earlyLen = tx.length; earlyPd = pd; earlyCs = cs;
-  if (sig !== earlySig) { earlySig = sig; EARLY = { ...earlyStarts(s, pd), ...((s.full || s).cycStart || {}) }; }
+  if (tx === earlyTx && tx.length === earlyLen && pd === earlyPd) return;
+  const sig = pd + '|' + tx.filter(t => t.kind === 'salary').map(t => t.date + (t.opens === false ? '!' : t.opens ? '+' : '')).join(',');
+  earlyTx = tx; earlyLen = tx.length; earlyPd = pd;
+  if (sig !== earlySig) { earlySig = sig; EARLY = earlyStarts(s, pd); }
 }
 export function periodOf(d, payday = 1) {
   const p = rawPeriod(d, payday), nx = nextPeriod(p);
-  if (earlyPd !== payday) return p;
-  if (EARLY[nx] && d >= EARLY[nx]) return nx; // the next cycle started early
-  if (EARLY[p] && d < EARLY[p]) return prevPeriod(p); // this cycle starts late (set by hand): still the one before
-  return p;
+  return EARLY[nx] && d >= EARLY[nx] && earlyPd === payday ? nx : p;
 }
 export const paydayOf = s => { const pd = Math.min(28, Math.max(1, Math.round(+s.payday) || 1)); if (s && s.tx) syncEarly(s, pd); return pd; };
 /** أول وآخر يوم في دورة ym (end = أول يوم في الدورة اللي بعدها)، بعد حساب المرتب اللي جه بدري */
@@ -423,7 +376,7 @@ function replayOne(s, rate, home) {
   };
   const month = (ym, date) => {
     if (months[ym]) return months[ym];
-    const carry = lastMo ? Math.max(0, lastMo.essAlloc - lastMo.E) : 0, ahead = lastMo ? Math.min(carry, lastMo.ahead || 0) : 0;
+    const carry = lastMo ? Math.max(0, lastMo.essAlloc - lastMo.E) : 0, ahead = Math.min(carry, lastMo?.ahead || 0);
     // فلوس الأساسيات اللي معاك بتقل بأساسيات الدورة اللي خلصت (اتصرفت)، بنفس نسبة كل عملة
     const tot = essAED(), keep = tot > 0.005 ? Math.min(1, carry / tot) : 0;
     for (const c of Object.keys(essCur)) essCur[c] *= keep;
@@ -431,7 +384,7 @@ function replayOne(s, rate, home) {
       income: 0, gross: 0, sadaqa: 0, sadGiven: 0, essAlloc: carry, carry, essSpent: 0, rewardSpent: 0, items: {}, mode: 'A', E: essCycle(s, rate, ym), f: cycleInfo(s, ym).f,
       alloc: { growth: 0, stability: 0, reward: 0, debt: 0, goal: 0 },
     };
-    // 📅📅 money an income kept for this cycle (tx.span 2) is this cycle's essentials, not extra
+    // the extra days an income asked to keep (tx.extraDays) stay for the new cycle; only the rest goes to Safety (owner, 2026-12-16)
     if (debt <= 0.5) toSafety(lastMo, ym, carry - ahead, date); // من غير دين: اللي اترحّل كله زيادة، يروح للأمان
     return lastMo;
   };
@@ -457,7 +410,7 @@ function replayOne(s, rate, home) {
     moves.push({ ym, date, cur, aed: x, nat: x / r, kind: 'spread', debtPay, invest, stability: sp.stability, reward: sp.reward, goal: sp.goal });
     return { aed: x, debtPay, invest, stability: sp.stability, reward: sp.reward, goal: sp.goal, paidTo };
   };
-  const essCap = ym => essCycle(s, rate, ym) + (debt > 0.5 ? essNextDays(s, rate, ym) : 0); // سقف الأساسيات
+  const essCap = ym => essCycle(s, rate, ym) + (debt > 0.5 ? essNextDays(s, rate, ym) : 0) + (months[ym]?.ahead || 0); // سقف الأساسيات
 
   // كل دين بيتحسب من يوم ما اتضاف (since)، عشان الدخل اللي قبله ما يتحسبش إنه سدّده.
   // والسداد من نصيب النمو بيروح للديون بترتيب القايمة: الأول يخلص الأول.
@@ -481,7 +434,7 @@ function replayOne(s, rate, home) {
       if (curOf(tx) === 'XAU') { /* بيع دهب: الحتة نفسها اتنقصت */ } else if (tx.bucket === 'essentials') { mo.essAlloc -= aed; essCur[curOf(tx)] = (essCur[curOf(tx)] || 0) - (+tx.amount || 0); } else wallet(curOf(tx))[tx.bucket] -= tx.amount;
       if (tx.to === 'XAU') { /* شراء دهب: الحتة اتزوّدت */ } else if (tb === 'essentials') { mo.essAlloc += inAED; essCur[tx.to] = (essCur[tx.to] || 0) + (+tx.toAmount || 0); } else wallet(tx.to)[tb] += +tx.toAmount || 0;
       let sprd = null;
-      if (tb === 'essentials' && tx.to !== 'XAU' && tx.date >= SPREAD_FROM) { const ym = periodOf(tx.date, paydayOf(s)); sprd = spread(mo, ym, tx.to, Math.min(inAED, mo.essAlloc - (mo.trip || 0) - (mo.ahead || 0) - essCap(ym)), tx.date); }
+      if (tb === 'essentials' && tx.to !== 'XAU' && tx.date >= SPREAD_FROM) { const ym = periodOf(tx.date, paydayOf(s)); sprd = spread(mo, ym, tx.to, Math.min(inAED, mo.essAlloc - essCap(ym)), tx.date); }
       rows[tx.id] = { aed, r, transfer: true, inAED, spread: sprd };
       continue;
     }
@@ -538,14 +491,11 @@ function replayOne(s, rate, home) {
       // مش ناقص الدخل بس (طلب صاحب الحساب، 2026-11-20: كانت بتاخد تاني وهي مليانة من تحويل).
       // الباقي بيتقسم بنفس نسب الفيديو بالظبط، كأن الأساسيات اتملت.
       // وقت الدين: الأساسيات تغطي الدورة دي + 10 أيام من الجاية عشان ما ترجعش تستلف (طلب صاحب الحساب، 2026-11-20). من غير دين: الدورة دي بس.
-      // ✈️ trip essentials (tx.essTo + tx.essFrom): worked out from zero for the other country, apart from this cycle's local essentials
-      const trip = tx.essTo && tx.essFrom && tx.essTo !== curOf(tx) ? essTrip(s, rate, tx.essTo, tx.essFrom, { end: tx.essEnd, paid: tx.essPaid, plan: tx.essPlan }) : null;
-      if (trip && tx.essAmt != null) trip.aed = Math.max(0, +tx.essAmt || 0); // ✏️ the amount the owner confirmed to convert
-      // 📅📅 (owner, 2026-12-15) an income can be for 2 cycles: its essentials cover this cycle and the whole next one
-      const span2 = !trip && tx.span === 2, Enx2 = span2 ? essCycle(s, rate, nextPeriod(ym)) : 0;
-      const Enext = span2 ? Enx2 : debtOn ? essNextDays(s, rate, ym) : 0, target = trip ? trip.aed : Etx + Enext, held = trip ? 0 : mo.essAlloc - (mo.trip || 0) - (span2 ? 0 : mo.ahead || 0), stabBefore = stabAED(), debtBefore = debt;
-      const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
-      const sp = splitIncome({ net, need: target - held, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare, date: tx.date, debt, how: howOf(tx) });
+      // owner, 2026-12-16: each income can choose how many days of the next cycle to hold (10, a whole month, any number, or none): tx.extraDays
+      const xd = tx.extraDays != null ? Math.max(0, +tx.extraDays || 0) : debtOn ? NEXT_DAYS : 0;
+      const Enext = xd > 0 ? essNextDays(s, rate, ym, xd) : 0, target = Etx + Enext, held = mo.essAlloc, stabBefore = stabAED(), debtBefore = debt;
+      const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, xd, nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
+      const sp = splitIncome({ net, need: target - mo.essAlloc, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare, date: tx.date, debt, how: howOf(tx) });
       const toEss = sp.essentials, capped = sp.capped;
       const shown = allocate(mo.income + net, Etx); // الوضع (A/B/C) بالدخل الحقيقي، للشرح
       const d = { essentials: toEss, growth: sp.growth, stability: sp.stability, reward: sp.reward, goal: sp.goal };
@@ -567,16 +517,13 @@ function replayOne(s, rate, home) {
       const w = wallet(curOf(tx));
       w.growth += invest / r; w.stability += d.stability / r; w.reward += d.reward / r; w.goal += d.goal / r; w.sadaqa += sad / r;
       mo.income += net; mo.gross += aed; mo.sadaqa += sad; mo.essAlloc += d.essentials; mo.mode = shown.mode; mo.E = Etx;
-      // 🍞 the Essentials of this income can be for the country you're moving to (tx.essTo, owner 2026-12-15): AED in, Egypt's essentials filled
-      const ec = tx.essTo && tx.essTo !== curOf(tx) ? tx.essTo : curOf(tx);
-      essCur[ec] = (essCur[ec] || 0) + d.essentials / (ec === curOf(tx) ? r : rate(ec));
-      if (trip) mo.trip = (mo.trip || 0) + d.essentials;
-      if (span2) mo.ahead = Math.max(mo.ahead || 0, Math.min(Enx2, mo.essAlloc - (mo.trip || 0) - Etx));
-      const moved = debtOn || trip ? 0 : toSafety(mo, ym, mo.essAlloc - (mo.trip || 0) - (span2 ? 0 : mo.ahead || 0) - target, tx.date); // من غير دين: الزيادة في الأساسيات للأمان
+      essCur[curOf(tx)] = (essCur[curOf(tx)] || 0) + d.essentials / r;
+      if (xd > 0) mo.ahead = Math.max(mo.ahead || 0, Math.min(Enext, mo.essAlloc - Etx));
+      const moved = debtOn ? 0 : toSafety(mo, ym, mo.essAlloc - target, tx.date); // من غير دين: الزيادة في الأساسيات للأمان
       mo.alloc.growth += invest; mo.alloc.debt += debtPay; mo.alloc.stability += d.stability; mo.alloc.reward += d.reward; mo.alloc.goal += d.goal;
       rows[tx.id] = {
         aed, net, sadaqa: sad, sadPaused, r, d, debtPay, paidTo, invest, capped, mode: shown.mode, modeBefore: allocate(mo.income - net, Etx).mode, essCovered: toEss < Math.min(net, Math.max(0, target - (mo.income - net))) - 0.5, debtOn, target, starter, moved, // الأساسيات كانت متغطية (من تحويل) فخدت أقل من العادي
-        trip, span: span2 ? 2 : 1, ahead: span2 ? mo.ahead : 0, Enx2, incomeAfter: mo.income, E: Etx, debtAfter: debt, deficit: Math.max(0, Etx - mo.essAlloc), ...why, video: sp.video, rest: sp.rest, ov: !!tx.ov, how: sp.how,
+        incomeAfter: mo.income, E: Etx, debtAfter: debt, deficit: Math.max(0, Etx - mo.essAlloc), ...why, video: sp.video, rest: sp.rest, ov: !!tx.ov, how: sp.how,
       };
     } else {
       if (tx.bucket === 'essentials') {

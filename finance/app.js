@@ -1,6 +1,6 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
 import { howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
-  allocate, replay, essTrip, prevPeriod, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
+  allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
 import { JOKES, GREET, RISK, VIDEO } from './content.js';
@@ -8,8 +8,7 @@ import { sfx, VOLS, haptic } from './sfx.js';
 import { renderAnalytics } from './analytics.js';
 import { renderFlow } from './flow.js';
 import { evaluate, plan, factsFor, run as runGoals } from './goals.js';
-import { essWizard, guessIcon } from './ess-wizard.js';
-import { tripWizard } from './trip-wizard.js';
+import { essWizard } from './ess-wizard.js';
 import { xferWizard } from './xfer-wizard.js';
 import { renderLog, logCSV, LOG_F, txOrder, txTime, hereTz } from './logpage.js';
 
@@ -150,7 +149,7 @@ function setSaveInfo(ok) {
   const el = $('#saveInfo'); el.title = t; el.textContent = t.replace(/ على الموقع| to the site| في data\.json| to data\.json/, '').replace(/ \(شغّل server\.py\)| \(run server\.py\)/, '')
 }
 /** what is really left on every debt (the ledger replayed), for the estate statement the server builds */
-function estateSnap() { const R = replayS(); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); }
+function estateSnap() { const R = replay(S, rate); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); }
 // owner, 2026-12-03: the statement must always carry today's "left" — if the saved snapshot is missing or old, save it now
 setTimeout(() => { try { if (FILE.ok && JSON.stringify(estateSnap()) !== JSON.stringify(S.estateDebts || null)) save(); } catch {} }, 4000);
 function pushFile() {
@@ -198,10 +197,6 @@ const save = () => {
   clearTimeout(FILE.t); FILE.t = setTimeout(pushFile, 250);
 };
 const rate = c => S.rates[c] ?? 1;
-// ⚡ speed (owner, 2026-12-15: "web speed low"): the whole history was recalculated dozens of times per screen. Same data + same day
-// → the same answer, so keep the last one. The fingerprint (the data as text) is ~50× cheaper than the recalculation.
-let _rpSig = '', _rpR = null;
-function replayS() { const sig = today() + '|' + JSON.stringify(S); if (sig !== _rpSig || !_rpR) { _rpR = replay(S, rate); _rpSig = sig; } return _rpR; }
 const UI = { open: new Set(['v-growth']), goldLive: false, prevTotal: 0 };
 
 /* ───────────── الحسابات المشتقة ───────────── */
@@ -256,13 +251,13 @@ async function openEss(id) {
     preview: it => { const month = itemFor(S, it, ym); return { month, perDay: month / days }; },
     // paid up to an exact day → the last month it covers in full; the days after that come from paidDays (2026-12-02)
     payday: paydayOf(S),
-    paidToOf,
+    paidToOf: d => { const pd = paydayOf(S), n = new Date(new Date(d + 'T12:00:00').getTime() + 864e5); let y = n.getFullYear(), m = n.getMonth() + 1; if (n.getDate() < pd) m--; m--; while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; },
     countryTotal: (cur, ex) => others(cur, ex).reduce((a, e) => a + itemFor(S, e, ym), 0),
     toAED: (v, cur) => v * rate(cur),
     // إنت شخص واحد: الـ50% على كل دخلك وكل أساسياتك (البلدين)، بعملة البند
     otherEss: (cur, ex) => S.essentials.filter(e => cOf(e) !== cur && e.id !== ex).reduce((a, e) => a + itemFor(S, e, ym) * rate(cOf(e)), 0) / rate(cur),
     countryIncome: cur => {
-      const P = replayS();
+      const P = replay(S, rate);
       const past = Object.keys(P.months).filter(k => k < ym && P.months[k].income > 0).sort().slice(-3);
       const aed = past.length ? past.reduce((a, k) => a + P.months[k].income, 0) / past.length : Math.max(P.months[ym]?.income || 0, (+S.salary || 0) * (1 - (+S.sadaqa || 0) / 100));
       return aed / rate(cur);
@@ -294,8 +289,6 @@ const here = () => whereOn(S, today());
 /** من يوم d: إنت (me) و/أو مراتك (wife) فين. أي حاجة متسجلة بعد d بتتمسح عشان القايمة تفضل بالترتيب. */
 /** مواقف مش بتحصل (زي "إنت في مصر ومراتك في الإمارات") — S.noSit = ['EGP+AED'] */
 const impossible = (me, w) => (S.noSit || []).includes(`${me}+${w}`);
-// paid up to an exact day → the last month it covers in full; the days after that come from paidDays (2026-12-02)
-function paidToOf(d) { const pd = paydayOf(S), n = new Date(new Date(d + 'T12:00:00').getTime() + 864e5); let y = n.getFullYear(), m = n.getMonth() + 1; if (n.getDate() < pd) m--; m--; while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; }
 function setSit(patch, d) {
   const want = { ...sitOn(S, d), ...patch };
   if (impossible(want.me, want.wife)) { // اتنقلت لموقف مش بيحصل: يبقى مراتك معاك (أو إنت معاها)
@@ -321,7 +314,7 @@ function whereHTML() {
 
 /** أساسيات الدورة دي لكل دولة (بعملتها) + اللي اتصرف منها */
 function essNow() {
-  const R = replayS(), ym = periodOf(today(), paydayOf(S)), out = {};
+  const R = replay(S, rate), ym = periodOf(today(), paydayOf(S)), out = {};
   const by = { AED: R }; // إنت شخص واحد: أساسيات الكل مع بعض
   for (const [c, P] of Object.entries(by)) {
     if (!MONEY.includes(c)) continue;
@@ -440,14 +433,14 @@ const dPaid = (R, d) => (R.debts[d.id]?.paid || 0) / rate(cOf(d));
 function setDebtLeft(id, v, why = 'correction', note = '') {
   const d = debts().find(x => x.id === id); if (!d) return;
   // من 2026-11-25: تعديل الباقي بيتسجل سطر "تصحيح" في السجل (تقدر تمسحه)، بدل ما يغيّر الرقم الأصلي من غير أثر
-  const R0 = replayS();
+  const R0 = replay(S, rate);
   if (R0.debts[d.id]?.on) {
     const diff = v - dLeft(R0, d);
     if (Math.abs(diff) >= 0.005) S.tx.push({ id: uid(), date: today(), type: 'debtadj', debt: d.id, amount: +Math.abs(diff).toFixed(2), cur: cOf(d), rate: rate(cOf(d)), dir: diff < 0 ? -1 : 1, why, note: note || (why === 'correction' ? L(`تصحيح الباقي لـ ${fmt(v, 2)}`, `Corrected what's left to ${fmt(v, 2)}`) : '') });
     return;
   }
   for (let k = 0; k < 6; k++) { // السداد بيتوزّع بالترتيب، فتعديل دين ممكن يحرّك اللي بعده: بنظبط كذا مرة
-    const left = dLeft(replayS(), d);
+    const left = dLeft(replay(S, rate), d);
     if (Math.abs(left - v) < 0.5) break;
     d.balance = Math.max(0, (+d.balance || 0) + v - left);
   }
@@ -671,28 +664,12 @@ function cardExplain(id) {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-cardsetup]')) return; const b = e.target.closest('[data-cardexplain]'); if (b) { e.stopPropagation(); cardExplain(b.dataset.cardexplain); } });
 
-document.addEventListener('click', e => { if (!e.target.closest('[data-jobundo]') || !S.job) return; delete S.job.end; save(); render(); toast(L('تمام، لسه شغال 👍', 'OK, still working there 👍')); });
-
 document.addEventListener('click', e => { const b = e.target.closest('[data-cardsetup]'); if (!b) return; UI.cardPick = b.dataset.cardsetup; if (atMenu) answer('cardSetup', L('💳 بيانات الكارت', '💳 Card details')); else toast(L('خلّص اللي قرش بيسأله الأول', 'Finish what Shark is asking first')); });
 
-function jobSweep() {
-  const j = S.job; if (!j?.end) return;
-  const pd = paydayOf(S), en = new Date(j.end + 'T00:00:00'), last = new Date(en.getFullYear(), en.getMonth() + 1, pd);
-  const owed = salaryFor(last).amount > 0.5, key = periodOf(iso(last), pd);
-  const paid = S.tx.some(x => x.type === 'income' && x.kind === 'salary' && periodOf(x.date, pd) === key);
-  if (owed && !paid) return;
-  jobArchive();
-}
-function jobArchive() {
-  if (!S.job) return;
-  (S.jobHist = S.jobHist || []).push({ ...S.job, end: S.job.end || today(), salary: +S.salary || 0, salaryNat: +S.salaryNat || 0, payday: S.payday });
-  S.job = null; S.salary = 0; S.salaryNat = 0; S.autoSalary = false; S.autoFrom = null; save();
-}
 function ctx() {
-  jobSweep();
   if (+S.salaryNat > 0 && S.job?.cur && S.job.cur !== 'AED') S.salary = +S.salaryNat * rate(S.job.cur); // مرتب بالجنيه مثلًا: قيمته بالدرهم ماشية مع السعر
   debts();
-  const R = replayS(); UI.R = R;
+  const R = replay(S, rate); UI.R = R;
   const ym = periodOf(today(), paydayOf(S));
   const cyc = cycleInfo(S, ym), Ec = essCycle(S, rate, ym); // أساسيات الدورة دي (أول دورة: كل بند بالأيام أو كامل)
   const mo = R.months[ym] || { E: Ec, f: cyc.f, income: 0, gross: 0, sadaqa: 0, sadGiven: 0, essAlloc: 0, essSpent: 0, rewardSpent: 0, items: {}, mode: 'A', alloc: { growth: 0, stability: 0, reward: 0, debt: 0 } };
@@ -870,7 +847,7 @@ function expView(c) {
   const k = shift(c.ym, off), f = fOf(k), mth = sum(ess.filter(x => periodOf(x.date, pd) === k)), budget = R.E * f;
   const daysLeft = k === c.ym ? Math.max(1, Math.round((endOf(k) - t0) / 864e5)) : 0, left = budget - mth.paid;
   return { mode, label: `${off === 0 ? L('الشهر ده', 'This month') + ' · ' : ''}${periodLabel(k)}`, budget, ...mth, share: e => itemFor(S, e, k) * rate(cOf(e)) * f, bT: L('📦 ميزانية الشهر', "📦 Month's budget"), pT: L('اتدفع لحد دلوقتي', 'Paid so far'),
-    note: f === 0 ? L('الشهر ده قبل ما تبدأ تسجّل.', 'This month is before you started logging.') : daysLeft ? `${L(`فاضل <b>${plural(daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')}</b> لآخر الشهر`, `<b>${EN_N(daysLeft, 'day')}</b> left until the end of the month`)} (${dayName(endOf(k))}) <button class="pill" data-act="cyc">✏️ ${L('عدّل أيام الدورة', 'Edit cycle days')}</button>. ${left > 0.5 ? L(`يعني تقدر تصرف لحد <b dir="ltr">${fmt(left / daysLeft)} Đ</b> في اليوم.`, `So you can spend up to <b dir="ltr">${fmt(left / daysLeft)} Đ</b> a day.`) : L('الميزانية خلصت، أي مصروف دلوقتي زيادة.', 'The budget is used up; anything you spend now is over.')}${f < 1 ? L(` الميزانية محسوبة على ${plural(cycleInfo(S, k).left, 'يوم', 'يومين', 'أيام', 'يوم')} بس عشان دي أول دورة.`, ` The budget is counted for only ${EN_N(cycleInfo(S, k).left, 'day')} because this is the first cycle.`) : ''}` : L('شهر خلص.', 'Month ended.') };
+    note: f === 0 ? L('الشهر ده قبل ما تبدأ تسجّل.', 'This month is before you started logging.') : daysLeft ? `${L(`فاضل <b>${plural(daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')}</b> لآخر الشهر`, `<b>${EN_N(daysLeft, 'day')}</b> left until the end of the month`)} (${dayName(endOf(k))}). ${left > 0.5 ? L(`يعني تقدر تصرف لحد <b dir="ltr">${fmt(left / daysLeft)} Đ</b> في اليوم.`, `So you can spend up to <b dir="ltr">${fmt(left / daysLeft)} Đ</b> a day.`) : L('الميزانية خلصت، أي مصروف دلوقتي زيادة.', 'The budget is used up; anything you spend now is over.')}${f < 1 ? L(` الميزانية محسوبة على ${plural(cycleInfo(S, k).left, 'يوم', 'يومين', 'أيام', 'يوم')} بس عشان دي أول دورة.`, ` The budget is counted for only ${EN_N(cycleInfo(S, k).left, 'day')} because this is the first cycle.`) : ''}` : L('شهر خلص.', 'Month ended.') };
 }
 $('#cards').addEventListener('click', e => {
   const b = e.target.closest('[data-ev],[data-en]'); if (!b) return;
@@ -1363,8 +1340,7 @@ function periodLabel(ym) {
   return `${dayName(CB.start)} – ${dayName(new Date(CB.end.getTime() - 864e5))}`;
 }
 /** المرتب المستحق يوم القبض P: كامل، أو بنسبة أيام الشغل لو الشغلانة بدأت في نص المدة */
-function salaryFor(P) { return salaryEnded(P, salaryBase(P)); }
-function salaryBase(P) {
+function salaryFor(P) {
   const full = +S.salary || 0, j = S.job;
   if (!j?.start) return { amount: full, full: true };
   const st = new Date(j.start + 'T00:00:00');
@@ -1375,15 +1351,6 @@ function salaryBase(P) {
   if (st > b) return { amount: 0, days, worked: 0 };
   const worked = Math.round((b - st) / 864e5) + 1;
   return { amount: Math.round(full * worked / days), days, worked, from: st, to: b };
-}
-/** آخر يوم شغل (سبت الشغلانة): المرتب بيقف بعده، وآخر قبض بيبقى بالأيام اللي اشتغلتها (2026-12-15) */
-function salaryEnded(P, base) {
-  const en = S.job?.end ? new Date(S.job.end + 'T00:00:00') : null; if (!en) return base;
-  const a = new Date(P.getFullYear(), P.getMonth() - 1, 1), b = new Date(P.getFullYear(), P.getMonth(), 0), days = Math.round((b - a) / 864e5) + 1;
-  if (en < a) return { amount: 0, days, worked: 0, ended: true };
-  if (en >= b) return base;
-  const st = S.job?.start ? new Date(S.job.start + 'T00:00:00') : a, from = st > a ? st : a, worked = Math.max(0, Math.round((en - from) / 864e5) + 1);
-  return { amount: Math.round((+S.salary || 0) * worked / days), days, worked, from, to: en, last: true };
 }
 const workMonth = P => new Date(P.getFullYear(), P.getMonth() - 1, 1).toLocaleDateString(LOC(), { month: 'long' });
 /** تفصيل أول مرتب: من إمتى لإمتى، كام يوم، اليوم بكام، والإجمالي */
@@ -1402,8 +1369,6 @@ function payInfo(c) {
   if (got || sf.amount <= 0) { // اتقبض خلاص، أو الشغل ما كانش بدأ: استنى القبض اللي بعده
     due = false; next = new Date(y, m, pd); sf = salaryFor(next);
     for (let i = 0; i < 3 && sf.amount <= 0; i++) { next = new Date(next.getFullYear(), next.getMonth() + 1, pd); sf = salaryFor(next); }
-    // سبت الشغلانة وآخر مرتب اتقبض: مفيش قبض جاي
-    if (sf.amount <= 0 && S.job?.end) return { none: true, ended: true, got, due: false, next: null, days: 0, amount: 0, sf: { amount: 0, full: true }, prev: { sadaqa: 0, essentials: 0, debt: 0, invest: 0, stability: 0, reward: 0 } };
   }
   const days = Math.round((next - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
   // المرتب الجاي هيتوزع إزاي
@@ -1464,8 +1429,7 @@ function cardPay(c) {
   return card('c-pay', L('📅 القبض الجاي', '📅 Next payday'), `
     <div class="big-num" style="--c:${pi.due ? '#fbbf24' : '#94A5CA'}"><small>${when}</small><b>${dayName(pi.next)}</b><small>${L(`ده مرتب شغل شهر ${workMonth(pi.next)}، بينزل في جيبك يوم ${paydayOf(S)}`, `This is the salary for your work in ${workMonth(pi.next)}; it reaches you on day ${paydayOf(S)}`)}</small>
       <small>${L(`بتقبض يوم ${ed('S::payday', paydayOf(S), { n: true })} من كل شهر · المرتب الكامل ${ed('S::salary', S.salary, { n: true })} Đ`, `You get paid on day ${ed('S::payday', paydayOf(S), { n: true })} of every month · Full salary ${ed('S::salary', S.salary, { n: true })} Đ`)}</small></div>
-    <div class="kv"><span>🏢 ${S.job?.company ? esc(S.job.company) : L('الشغل لسه مش متسجل', 'No job added yet')}</span>${S.job?.start ? `<small>${L('بدأت', 'Started')} ${dayName(new Date(S.job.start + 'T00:00:00'))}</small>` : ''}<button class="pill" data-act="pay">${S.job ? L('غيّر', 'Change') : L('سجّل شغلك', 'Add your job')}</button>${S.job && !S.job.end ? `<button class="pill" data-act="left">🚪 ${L('سبت الشغل', 'I left')}</button>` : ''}</div>
-    ${S.job?.end ? `<p class="note">🚪 ${L(`سبت الشغل، آخر يوم ${dayName(new Date(S.job.end + 'T00:00:00'))}. ده آخر مرتب، وبعده المرتب بيقف.`, `You left. Last day ${dayName(new Date(S.job.end + 'T00:00:00'))}. This is your last salary; after it, the salary stops.`)} <button class="pill" data-jobundo>↩️ ${L('لسه شغال', 'Still working there')}</button></p>` : ''}
+    <div class="kv"><span>🏢 ${S.job?.company ? esc(S.job.company) : L('الشغل لسه مش متسجل', 'No job added yet')}</span>${S.job?.start ? `<small>${L('بدأت', 'Started')} ${dayName(new Date(S.job.start + 'T00:00:00'))}</small>` : ''}<button class="pill" data-act="pay">${S.job ? L('غيّر', 'Change') : L('سجّل شغلك', 'Add your job')}</button></div>
     ${pi.sf.full ? '' : `<h3>${L('⚖️ أول مرتب مش كامل عشان لسه بادئ', '⚖️ Your first salary is partial because you just started')}</h3>${payBreak(pi.sf)}`}
     ${forecast}
     <h3>${L('هيتوزع كده أول ما ييجي', "Here's how it will be split when it arrives")}</h3>
@@ -3501,7 +3465,7 @@ async function flowIncome(kind, preset, opt = {}) {
   }
   const m = preset || await askMoney(kind === 'salary' ? L('قبضت كام؟ 💰', 'How much did you get paid? 💰') : L(`جالك كام من ${esc(sub || cat)}؟ 🤑`, `How much came in from ${esc(sub || cat)}? 🤑`), kind === 'salary' ? [...new Set([payInfo(ctx()).amount, +S.salary].filter(v => v > 0).map(v => Math.round(v / rate(cOf(S.job || {})))))] : [500, 1000, 2000], kind === 'salary');
   if (!m) return;
-  const cur = m.cur || await askCur(kind === 'salary' ? L('قبضت بأنهي عملة؟ 💱', 'Which currency were you paid in? 💱') : undefined, kind === 'salary' ? cOf(S.job || {}) : here()); if (!cur) return; // (owner, 2026-12-15) the salary asks too: the job's currency first
+  const cur = m.cur || (kind === 'salary' ? cOf(S.job || {}) : await askCur()); if (!cur) return; // المرتب بعملة الشغل
   const note = kind === 'salary' ? 'المرتب' : (sub ? `${cat} · ${sub}` : cat);
   if (opt.auto) await bot(L(`📅 يوم القبض (${dayName(new Date(opt.date))}) جه، فسجّلت المرتب ووزّعته أوتوماتيك زي ما اتفقنا.`, `📅 Payday (${dayName(new Date(opt.date))}) is here, so I recorded your salary and split it automatically, just like we agreed.`));
   const before = snap(ctx());
@@ -3517,102 +3481,23 @@ async function flowIncome(kind, preset, opt = {}) {
       opens = a === 'y';
     }
   }
-  // 📅📅 (owner, 2026-12-15) "ask: this cycle, or add and calculate 2 cycles": the Essentials of this income cover this cycle only,
-  // or this one and the whole next one (kept for it, not moved to Safety)
-  let span = 1;
+  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
+  // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
   if (!opt.auto) {
-    const pd0 = paydayOf(S), y0 = periodOf(opt.date || today(), pd0), b1 = cycleBounds(S, y0), b2 = cycleBounds(S, nextPeriod(y0));
-    const dm = d => `${d.getDate()}/${d.getMonth() + 1}`, last = b => new Date(b.end.getTime() - 864e5);
-    const sp = await ask(L('📅 الدخل ده للدورة دي بس، ولا للدورتين؟', '📅 Is this income for this cycle only, or for 2 cycles?'), [
-      { l: L(`📅 الدورة دي بس (${dm(b1.start)} ← ${dm(last(b1))})`, `📅 This cycle only (${dm(b1.start)} → ${dm(last(b1))})`), v: '1' },
-      { l: L(`📅📅 الدورة دي والجاية (لحد ${dm(last(b2))})`, `📅📅 This cycle and the next (to ${dm(last(b2))})`), v: '2' }, BACK]);
-    if (sp === null) return;
-    span = +sp;
-  }
-  // 🍞✈️ (owner, 2026-12-15) the Essentials of this income can be for the country you're moving to. The flow he asked for:
-  //  where → sure about the travel day? → keep this cycle's UAE essentials as they are (Egypt its own cycle) or Egypt from today →
-  //  from zero (nothing paid there) with dates, or as already paid → only that country's essentials, in its currency → confirm the conversion
-  let essTo = null, essFrom = null, essEnd = null, essPlan = null, essAmt = null;
-  if (!opt.auto) {
-    const sd = x => new Date(x + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long' });
-    const askDay = async (q, chips) => { for (let qq = q; ;) { const v = await askCal('date', qq, [...chips, BACK]); if (v === null) return null; const d = parseDay(v); if (d) return d; sfx.err(); qq = L('مش فاهم التاريخ 😅 اكتبه كده: 25/12', "I couldn't read that date 😅 Type it like this: 25/12"); } };
-    const w0 = here(), fut = (S.stays || []).find(x => x.from > today() && x.where && x.where !== w0);
-    const e0 = await ask(L('🍞 فلوس الأساسيات من الدخل ده هتصرفها فين؟', '🍞 Where will you spend the Essentials part of this money?'),
-      [{ l: `${CUR[w0].f} ${L('هنا', 'Here')} · ${PLACE_N[w0]}`, v: w0 }, ...places().filter(x => x !== w0).map(x => ({ l: `✈️ ${CUR[x].f} ${PLACE_N[x]}`, v: x })), BACK]);
-    if (e0 === null) return;
-    if (e0 !== w0) {
-      const P = PLACE_N[e0];
-      // 1) the travel day: confirm the saved one or pick another
-      let arr = fut && fut.where === e0 ? fut.from : null;
-      if (arr) {
-        const a = await ask(L(`✈️ متأكد إنك واصل ${P} ${sd(arr)}؟`, `✈️ Sure you arrive in ${P} on ${sd(arr)}?`), [{ l: L('✅ أيوه', '✅ Yes'), v: 'y' }, { l: L('📅 يوم تاني', '📅 Another day'), v: 'n' }, BACK]);
-        if (a === null) return;
-        if (a === 'n') arr = null;
-      }
-      if (!arr) {
-        arr = await askDay(L(`✈️ هتوصل ${P} إمتى؟`, `✈️ When do you arrive in ${P}?`), fut && fut.where === e0 ? [{ l: sd(fut.from), v: fut.from }] : [{ l: L('بكرة', 'Tomorrow'), v: iso(new Date(Date.now() + 864e5)) }]);
-        if (!arr) return;
-      }
-      // 2) this cycle: UAE essentials as they are + a new Egypt count, or Egypt from today
-      const how = await ask(L(`🍞 أساسيات ${PLACE_N[w0]} الدورة دي:`, `🍞 ${PLACE_N[w0]}'s Essentials this cycle:`), [
-        { l: L(`${CUR[w0].f} سيبها زي ما هي، و${CUR[e0].f} ${P} حساب جديد من يوم الوصول`, `${CUR[w0].f} Keep them as they are, ${CUR[e0].f} ${P} counted fresh from the day you arrive`), v: 'keep' },
-        { l: L(`${CUR[e0].f} ${P} من النهارده`, `${CUR[e0].f} ${P} from today`), v: 'now' }, BACK]);
-      if (how === null) return;
-      // 3) the dates: default arrival (or today) → payday, both can change
-      let from = how === 'now' ? today() : arr;
-      let stop = iso(cycleBounds(S, periodOf(from, paydayOf(S))).end); // the next payday
-      { const f = await askDay(L(`📅 أحسب من يوم إيه؟`, '📅 Count from which day?'), [{ l: `✅ ${sd(from)}`, v: from }]); if (!f) return; from = f; }
-      { const t = await askDay(L(`📅 لحد يوم إيه؟ (يوم القبض)`, '📅 Until which day? (payday)'), [{ l: `✅ ${sd(stop)}`, v: stop }]); if (!t) return; stop = t > from ? t : stop; }
-      // the move itself (another day picked: the old one goes)
-      if (!(fut && fut.where === e0 && fut.from === arr)) { if (fut && fut.where === e0) S.stays = S.stays.filter(x => x !== fut); moveTo(e0, arr); }
-      const st = (S.stays || []).find(x => x.from === arr);
-      if (st) { if (how === 'keep') st.essAfter = iso(cycleBounds(S, periodOf(arr, paydayOf(S))).end); else delete st.essAfter; }
-      save();
-      // 4) ✈️ popup: every essential of that country one by one (how much, paid or not), add new ones, confirm (owner, 2026-12-15)
-      const wifeAt = sitOn(S, from).wife;
-      const keyOf = e => e.whereMode === 'both' ? `${e0}+${wifeAt}` : e0;
-      const pEnd = e => e.paidUntil || (e.paidTo ? (([y, m]) => iso(new Date(y, m, paydayOf(S) - 1)))(e.paidTo.split('-').map(Number)) : '');
-      const mine = S.essentials.filter(e => e.where || cOf(e) === e0); // fixed items of the other country aren't paid there
-      // the popup works in that country's currency (owner, 2026-12-15: rent showed Đ); an item kept in another currency is converted
-      const toNat = (e, v) => v * rate(e0) / rate(cOf(e));
-      const withAmt = (e, v) => { const x = { ...e }, n = toNat(e, v); if (e.where) x.where = { ...e.where, [keyOf(e)]: n }; else x.amount = n; return x; };
-      const newItem = (a, j) => ({ id: 'new' + j, icon: a.icon, name: a.name, cur: e0, amount: a.amt, where: Object.fromEntries(places().map(c => [c, c === e0 ? a.amt : 0])) });
-      const planOf = (rows, added) => ({ ...Object.fromEntries(rows.map(r => [r.id, r.paid || ''])), ...Object.fromEntries(added.map((a, j) => ['new' + j, a.paid || ''])) });
-      const tw = await tripWizard({ L, fmt, esc, parseNum, sfx, CUR, place: P, to: e0, from, stop, sd, guessIcon, rateOf: rate,
-        items: mine.map(e => { const v = amtAt(e, { me: e0, wife: wifeAt }); return { id: e.id ?? e.name, icon: e.icon, name: e.name, cur: e0, amt: Math.round(v * rate(cOf(e)) / rate(e0) * 100) / 100, ncur: cOf(e), nv: v, kind: e.where ? (e.whereMode === 'both' ? 'both' : 'me') : 'fixed', paid: pEnd(e), orig: pEnd(e) }; }),
-        calc: (rows, added) => essTrip({ ...S, essentials: [...mine.map((e, k) => withAmt(e, +rows[k].amt || 0)), ...added.map(newItem)] }, rate, e0, from, { end: stop, plan: planOf(rows, added) }) });
-      if (!tw) return;
-      // the amounts are that country's real prices: saved on the items; new items are added (📍 only there); paid or not is for this trip
-      // …and paid or not is saved on the item too (owner, 2026-12-15: "what's paid, when I edit it I find it back")
-      const setPaid = (e, p) => { if (p) { e.paidUntil = p; e.paidTo = paidToOf(p); } else { delete e.paidUntil; delete e.paidTo; } };
-      mine.forEach((e, k) => { const r = tw.rows[k], v = +r.amt || 0; if (Math.abs(toNat(e, v) - amtAt(e, { me: e0, wife: wifeAt })) > 0.005) Object.assign(e, withAmt(e, v)); if ((r.paid || '') !== (r.orig || '')) setPaid(e, r.paid || ''); });
-      const plan = planOf(tw.rows, []);
-      tw.added.forEach((a, j) => { const it = { ...newItem(a, j), id: uid() }; setPaid(it, a.paid || ''); S.essentials.push(it); plan[it.id] = a.paid || ''; });
-      essPlan = plan; save(); render();
-      const t = essTrip(S, rate, e0, from, { end: stop, plan }), sy = CUR[e0].s;
-      const lines = Object.entries(t.items).filter(([, v]) => v >= 0.5).sort((a, b) => b[1] - a[1]).map(([n, v]) => `• ${esc(n)}: <b dir="ltr">${fmt(v)} ${sy}</b>`).join('<br>');
-      await bot(L(`${CUR[e0].f} أساسيات ${P} (بأسعار ${P} بس، من غير أساسيات ${PLACE_N[w0]}):<br>📅 ${sd(t.from)} ← ${sd(t.end)} = ${t.toPay} يوم + ${t.spare} أيام احتياطي = <b>${t.days} يوم</b><br>${lines || L('ما فيش بنود ليها سعر في ' + P + ' — حط السعر من 📌 في كارت الأساسيات', 'No item has a price in ' + P + ' yet — set it with 📌 on the Essentials card')}<br>= <b dir="ltr">${fmt(t.nat)} ${sy}</b>`,
-        `${CUR[e0].f} ${P} Essentials (${P} prices only, none of ${PLACE_N[w0]}'s):<br>📅 ${sd(t.from)} → ${sd(t.end)} = ${t.toPay} days + ${t.spare} spare days = <b>${t.days} days</b><br>${lines || L('', 'No item has a price in ' + P + ' yet — set it with 📌 on the Essentials card')}<br>= <b dir="ltr">${fmt(t.nat)} ${sy}</b>`));
-      let amtA = t.aed;
+    const R0 = ctx().R; // الديون قبل الدخل ده
+    // owner, 2026-12-16: "ask: essentials + 10 days? (or a month, or a number of days), for this income only"
+    {
+      const nDays = cycleBounds(S, nextPeriod(periodOf(tx.date, paydayOf(S)))).normal;
       for (;;) {
-        const inCur = amtA / rate(cur), nat = amtA / rate(e0);
-        const c = e0 === cur ? 'y' : await ask(L(`💱 الأساسيات هتكلف <b dir="ltr">${fmt(nat)} ${sy}</b> = <b dir="ltr">${fmt(inCur)} ${CUR[cur].s}</b>. أحوّل <b dir="ltr">${fmt(inCur)} ${CUR[cur].s}</b> من الدخل ده لـ${sy} لأساسيات ${P}؟`,
-          `💱 The Essentials will cost <b dir="ltr">${fmt(nat)} ${sy}</b> = <b dir="ltr">${fmt(inCur)} ${CUR[cur].s}</b>. Convert <b dir="ltr">${fmt(inCur)} ${CUR[cur].s}</b> of this income to ${sy} for ${P}'s Essentials?`),
-          [{ l: L(`✅ أيوه، حوّل ${fmt(inCur)} ${CUR[cur].s}`, `✅ Yes, convert ${fmt(inCur)} ${CUR[cur].s}`), v: 'y' }, { l: L('✏️ مبلغ تاني', '✏️ Another amount'), v: 'e' }, { l: L(`❌ لا، سيبها في ${PLACE_N[w0]}`, `❌ No, keep it in ${PLACE_N[w0]}`), v: 'n' }, BACK]);
-        if (c === null) return;
-        if (c === 'n') break;
-        if (c === 'y') { essTo = e0; essFrom = from; essEnd = stop; essAmt = Math.abs(amtA - t.aed) > 0.005 ? amtA : null; break; }
-        const m2 = await askMoney(L(`كام ${sy} لأساسيات ${P}؟`, `How much ${sy} for ${P}'s Essentials?`), [Math.round(nat)]); if (!m2) continue;
-        amtA = m2.amount * rate(m2.cur || e0);
+        const xa = await ask(L('🍞 الأساسيات: أحسب الدورة دي + كام يوم من الدورة الجاية؟ (للدخل ده بس)', '🍞 Essentials: this cycle + how many days of the next cycle? (this income only)'),
+          [{ l: L('➕ 10 أيام', '➕ 10 days'), v: '10' }, { l: L(`📅 شهر كامل (${nDays} يوم)`, `📅 A whole month (${nDays} days)`), v: String(nDays) }, { l: L('✏️ عدد أيام', '✏️ A number of days'), v: 'n' }, { l: L('0️⃣ الدورة دي بس', '0️⃣ This cycle only'), v: '0' }]);
+        if (xa == null) return;
+        if (xa !== 'n') { tx.extraDays = +xa; break; }
+        const nd = await askNum(L('كام يوم من الدورة الجاية؟', 'How many days of the next cycle?'), [5, 15, 20], true);
+        if (nd == null) continue;
+        tx.extraDays = Math.min(nDays, Math.max(0, Math.round(nd))); break;
       }
     }
-  }
-  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...(essTo ? { essTo, essFrom, essEnd, essPlan, ...(essAmt != null ? { essAmt } : {}) } : {}), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}), ...(span === 2 ? { span } : {}) };
-  // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
-  // ✏️ an item changed from the split screen (📆 by days / 💯 one payment, paid or not): saved, and the screen opens again with the new numbers
-  let swAt = 0, swFlash = '';
-  if (!opt.auto) for (;;) {
-    const R0 = ctx().R; // الديون قبل الدخل ده
     // كل حاجة تانية بتتحسب والمرتب متسجّل: لو جه بدري هو اللي بيفتح الدورة الجديدة (2026-12-02)
     let ym, nx, m0, pv, f0, CB, NB, items, held;
     S.tx.push(tx);
@@ -3626,7 +3511,7 @@ async function flowIncome(kind, preset, opt = {}) {
       const whyOf = (e, p) => prepaid(e, p) ? L(`مدفوع مقدّم لحد ${paidEnd(e)}`, `prepaid until ${paidEnd(e)}`)
         : e.where ? (e.whereMode === 'both' ? L(`حسب مكانكم: إنت في ${PL[sit.me] || sit.me} ومراتك في ${PL[sit.wife] || sit.wife}`, `by where you are: you in ${PL[sit.me] || sit.me}, your wife in ${PL[sit.wife] || sit.wife}`) : L(`حسب مكانك: ${PL[sit.me] || sit.me}`, `by where you are: ${PL[sit.me] || sit.me}`)) : L('ثابت كل شهر', 'fixed every month');
       items = S.essentials.map(e => { const c = cOf(e), nowNat = itemFor(S, e, ym), nextNat = itemFor(S, e, nx), pdy = paidDays(S, e, ym), why0 = whyOf(e, ym);
-        return { id: e.id, icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * Math.max(0, (e.full1 ? 1 : f0) * CB.k - pdy / CB.normal), days: (f0 < 1 ? cycleInfo(S, ym).left : CB.days) - pdy, paidDays: pdy, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
+        return { icon: e.icon, name: e.name, full1: !!e.full1, f: f0, nowEff: nowNat * rate(c) * Math.max(0, (e.full1 ? 1 : f0) * CB.k - pdy / CB.normal), days: (f0 < 1 ? cycleInfo(S, ym).left : CB.days) - pdy, paidDays: pdy, now: nowNat * rate(c), next: nextNat * rate(c), nowPre: prepaid(e, ym), nextPre: prepaid(e, nx), loc: !!e.where,
           cur: c, sym: CUR[c]?.s || c, flag: FLAG[c] || '🌍', nowNat, nextNat, whyNext: whyOf(e, nx),
         why: pdy > 0 ? `${why0} · ${L(`مدفوع لحد ${paidEnd(e)}، فبيتحسب من بعدها: ${CB.days - pdy} يوم بس`, `paid until ${paidEnd(e)}, so it counts from the day after: only ${CB.days - pdy} days`)}` : why0 }; });
       held = [];
@@ -3645,31 +3530,15 @@ async function flowIncome(kind, preset, opt = {}) {
     const debtsPick = debts().filter(d => dLeft(R0, d) > 0.5).map(d => ({ d, nx: dNext(R0, d) })).sort((a, b) => (a.nx ? a.nx.date : '9999') < (b.nx ? b.nx.date : '9999') ? -1 : 1)
       .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), insts: dInsts(R0, d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
     const dd = d => `${d.getDate()}/${d.getMonth() + 1}`, lastOf = b => new Date(b.end.getTime() - 864e5);
-    const cyc = { startMs: CB.start.getTime(), nStartMs: NB.start.getTime(), from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + NEXT_DAYS - 1)), nMonthDays: NB.normal };
-    const res = await splitWizard({ startAt: swAt, flash: swFlash, L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, cyc, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
-    if (res && res.item) { // (owner, 2026-12-16) "tell it: not daily, one payment; paid or not this cycle / the next"
-      const e = S.essentials.find(x => x.id === res.item.id), { kind, v } = res.item;
-      if (e && kind === 'full') { if (v === '1') e.full1 = true; else delete e.full1; }
-      if (e && kind === 'paid') {
-        const endOf = b => iso(new Date(b.end.getTime() - 864e5));
-        if (!v) { delete e.paidUntil; delete e.paidTo; } else { e.paidUntil = endOf(v === 'next' ? NB : CB); e.paidTo = paidToOf(e.paidUntil); }
-      }
-      swAt = res.at || 0; swFlash = e ? `✏️ ${esc(e.name)}: ${kind === 'full' ? (v === '1' ? L('💯 مرة واحدة', '💯 one payment') : L('📆 بالأيام', '📆 by days')) : !v ? L('❌ مش مدفوع', '❌ not paid') : v === 'next' ? L('✅ مدفوع لحد الدورة الجاية', '✅ paid through next cycle') : L('✅ مدفوع الدورة دي', '✅ paid this cycle')}` : '';
-      save(); render(); continue;
-    }
+    const cyc = { startMs: CB.start.getTime(), nStartMs: NB.start.getTime(), from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + Math.max(1, Math.min(pv.xd || NEXT_DAYS, NB.normal)) - 1)), nMonthDays: NB.normal };
+    const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[cur].s, k: 1 / pv.r, r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, cyc, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
     if (!res) return bot(L('تمام، ما سجّلتش الدخل ده 👍 لما تحب ابدأ تاني.', "Okay, I didn't save that income 👍 Start again whenever you like."));
     if (Object.keys(res.ov).length) tx.ov = res.ov;
     // which debts this income pays, and how much each (the rest follows the list order)
     if (Array.isArray(res.debtPlan) && res.debtPlan.length) tx.debtPlan = res.debtPlan;
-    break;
   }
   S.tx.push(tx); save(); render();
   const c = ctx(), r = c.R.rows[tx.id], k = 1 / r.r, pct = fmt(r.E / r.incomeAfter * 100);
-  if (r.span === 2) { const nb = cycleBounds(S, nextPeriod(periodOf(tx.date, paydayOf(S)))), dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
-    await bot(L(`📅📅 الأساسيات من الدخل ده: <b dir="ltr">${fmt(Math.max(0, r.d.essentials - r.ahead) * k)} ${CUR[cur].s}</b> للدورة دي + <b dir="ltr">${fmt(r.ahead * k)} ${CUR[cur].s}</b> محجوزين للدورة الجاية (${dm(nb.start)} ← ${dm(new Date(nb.end.getTime() - 864e5))}). مش هيروحوا للأمان.`,
-      `📅📅 Essentials from this income: <b dir="ltr">${fmt(Math.max(0, r.d.essentials - r.ahead) * k)} ${CUR[cur].s}</b> for this cycle + <b dir="ltr">${fmt(r.ahead * k)} ${CUR[cur].s}</b> kept for the next one (${dm(nb.start)} → ${dm(new Date(nb.end.getTime() - 864e5))}). It won't go to Safety.`)); }
-  if (essTo && r.d.essentials > 0.5) await bot(L(`${CUR[essTo].f} أساسيات ${PLACE_N[essTo]}: ابعت <b dir="ltr">${fmt(r.d.essentials / rate(cur))} ${CUR[cur].s}</b> (حوالي <b dir="ltr">${fmt(r.d.essentials / rate(essTo))} ${CUR[essTo].s}</b>) لحسابك في ${PLACE_N[essTo]}. اتحسبت في محفظة ${PLACE_N[essTo]} مش هنا.`,
-    `${CUR[essTo].f} ${PLACE_N[essTo]} Essentials: send <b dir="ltr">${fmt(r.d.essentials / rate(cur))} ${CUR[cur].s}</b> (about <b dir="ltr">${fmt(r.d.essentials / rate(essTo))} ${CUR[essTo].s}</b>) to your account in ${PLACE_N[essTo]}. It's counted in the ${PLACE_N[essTo]} wallet, not here.`));
   const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), r.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), r.d.essentials], [`💳 ${esc(dName())}`, r.debtPay], [L('📈 استثمار', '📈 Investing'), r.invest], [L('🛟 الأمان', '🛟 Safety'), r.d.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), r.d.goal || 0], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), r.d.reward]].filter(([, v]) => v > 0.5);
   const why = [];
   if (r.sadPaused) why.push(L(`🤲 الصدقة واقفة لأن عليك دين: سداد الدين أولى من صدقة التطوّع. هترجع لوحدها (${fmt(tx.sad, 2)}%) أول ما الدين يخلص.`, `🤲 Sadaqa is paused because you have debt: paying a debt comes before voluntary charity. It comes back by itself (${fmt(tx.sad, 2)}%) as soon as the debt is paid.`));
@@ -4802,37 +4671,6 @@ function parseDay(t) { // "النهارده" / "18" / "18/11" / "2026-11-18"
   const d = new Date(m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : n.getFullYear(), m[2] ? +m[2] - 1 : n.getMonth(), +m[1]);
   return isNaN(d) ? null : iso(d);
 }
-/* 🗓️ edit the cycle's days, from / to (owner, 2026-12-15). A cycle starts on payday (or when an early salary opened it);
-   here you can set its first day and its last day by hand. The last day = the day before the next cycle starts. */
-async function flowCycle() {
-  const pd = paydayOf(S), ym = periodOf(today(), pd), nx = nextPeriod(ym);
-  const fmtD = d => new Date(d + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long' });
-  const addD = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return iso(x); };
-  const show = () => { const b = cycleBounds(S, ym), f = iso(b.start), t = addD(iso(b.end), -1); return { f, t, n: b.days }; };
-  const askDay = async (q, chips) => { for (let qq = q; ;) { const v = await askCal('date', qq, [...chips, BACK]); if (v === null) return null; const d = parseDay(v); if (d) return d; sfx.err(); qq = L('مش فاهم التاريخ 😅 اكتبه كده: 25/12', "I couldn't read that date 😅 Type it like this: 25/12"); } };
-  for (;;) {
-    const c = show(), manual = !!(S.cycStart && (S.cycStart[ym] || S.cycStart[nx]));
-    const a = await ask(L(`🗓️ الدورة دي: من <b>${fmtD(c.f)}</b> لحد <b>${fmtD(c.t)}</b> (${plural(c.n, 'يوم', 'يومين', 'أيام', 'يوم')}). عايز تغيّر إيه؟`, `🗓️ This cycle: from <b>${fmtD(c.f)}</b> to <b>${fmtD(c.t)}</b> (${EN_N(c.n, 'day')}). What do you want to change?`),
-      [{ l: L('📅 من (أول يوم)', '📅 From (first day)'), v: 'f' }, { l: L('📅 لحد (آخر يوم)', '📅 To (last day)'), v: 't' }, ...(manual ? [{ l: L('↩️ رجّعها على يوم القبض', '↩️ Back to payday'), v: 'r' }] : []), { l: L('✅ تمام كده', '✅ Done'), v: 'ok' }, BACK]);
-    if (a === null || a === 'ok') return;
-    S.cycStart = S.cycStart || {};
-    const lo = addD(iso(cycleBounds(S, prevPeriod(ym)).start), 1); // can't start before the last cycle did
-    if (a === 'r') { delete S.cycStart[ym]; delete S.cycStart[nx]; }
-    if (a === 'f') {
-      const d = await askDay(L('📅 الدورة تبدأ من يوم إيه؟', '📅 Which day does the cycle start?'), [{ l: `✅ ${fmtD(c.f)}`, v: c.f }]); if (!d) continue;
-      if (d <= lo || d > c.t) { sfx.err(); await bot(L(`⚠️ لازم يكون بعد ${fmtD(addD(lo, -1))} وقبل آخر يوم (${fmtD(c.t)}).`, `⚠️ It must be after ${fmtD(addD(lo, -1))} and not after the last day (${fmtD(c.t)}).`)); continue; }
-      S.cycStart[ym] = d;
-    }
-    if (a === 't') {
-      const d = await askDay(L('📅 آخر يوم في الدورة؟', "📅 The cycle's last day?"), [{ l: `✅ ${fmtD(c.t)}`, v: c.t }]); if (!d) continue;
-      if (d < c.f || d > addD(c.f, 60)) { sfx.err(); await bot(L(`⚠️ لازم يكون من ${fmtD(c.f)} ولحد شهرين بالكتير.`, `⚠️ It must be from ${fmtD(c.f)} and at most two months.`)); continue; }
-      S.cycStart[nx] = addD(d, 1);
-    }
-    if (!Object.keys(S.cycStart).length) delete S.cycStart;
-    save(); render(); sfx.ok?.();
-    const n2 = show(); await bot(L(`✅ الدورة دلوقتي من <b>${fmtD(n2.f)}</b> لحد <b>${fmtD(n2.t)}</b> (${plural(n2.n, 'يوم', 'يومين', 'أيام', 'يوم')}). الأساسيات وميزانية اليوم اتحسبوا على الأيام دي.`, `✅ The cycle is now from <b>${fmtD(n2.f)}</b> to <b>${fmtD(n2.t)}</b> (${EN_N(n2.n, 'day')}). Essentials and the daily budget now use these days.`));
-  }
-}
 async function flowPay() {
   const co = await ask(L('بتشتغل في شركة إيه؟ 🏢 (اكتب الاسم)', 'Which company do you work for? 🏢 (type the name)'), [...(S.job?.company ? [{ l: S.job.company, v: S.job.company }] : []), { l: L('تخطّي', 'Skip'), v: '' }, BACK]); if (co === null) return;
   const isNew = await ask(L('دي شغلانة جديدة ولا شغال فيها من قبل كده؟', 'Is this a new job, or have you been there a while?'), [{ l: L('🆕 جديدة', '🆕 New'), v: 'new' }, { l: L('👍 شغال فيها من زمان', '👍 Been there a while'), v: 'old' }, BACK]); if (isNew === null) return;
@@ -4853,8 +4691,7 @@ async function flowPay() {
   const m = { amount: m0.amount, cur: m0.cur || scur };
   const a = await ask(L('ويوم القبض تحب أعمل إيه؟', 'And on payday, what should I do?'), [{ l: L('✅ سجّله ووزّعه أوتوماتيك', '✅ Record and split it automatically'), v: 'auto' }, { l: L('🔔 فكّرني وأنا أسجّله', '🔔 Remind me and I\'ll record it'), v: 'man' }, BACK]); if (a === null) return;
   S.job = { company: String(co).trim(), start, covers, cur: m.cur };
-  S.payday = day; S.salaryNat = m.amount; S.salary = m.amount * rate(m.cur); // S.salary بالدرهم للحسابات، و salaryNat بعملة المرتب
-  S.autoSalary = a === 'auto'; S.autoFrom = S.autoSalary ? today() : null;
+  S.payday = day; S.salaryNat = m.amount; S.salary = m.amount * rate(m.cur); // S.salary بالدرهم للحسابات، و salaryNat بعملة المرتب S.autoSalary = a === 'auto'; S.autoFrom = S.autoSalary ? today() : null;
   save(); render();
   const pi = payInfo(ctx()), p = pi.prev;
   const parts = [[L('🤲 الصدقة', '🤲 Sadaqa'), p.sadaqa], [L('🍞 الأساسيات', '🍞 Essentials'), p.essentials], [`💳 ${esc(dName())}`, p.debt], [L('📈 استثمار', '📈 Investing'), p.invest], [L('🛟 الأمان', '🛟 Safety'), p.stability], [L('🏠🚗 الهدف', '🏠🚗 Goal'), p.goal || 0], [L('🎉 الفلوس الحرّة', '🎉 Fun free money'), p.reward]].filter(([, v]) => v > 0.5);
@@ -4866,48 +4703,13 @@ async function flowPay() {
   if (pi.due && S.autoSalary) await bot(L('القبض الحالي مستحق من قبل ما تفعّل الأوتوماتيك، فسجّله إنت المرة دي من زرار "قبضت المرتب".', 'The current payday was already due before you turned on automatic, so record this one yourself with the "Got my salary" button.'));
 }
 
-/* "my salary is off: I left the company" (owner, 2026-12-15). The last day of work decides the last salary
-   (only the days worked), the app reminds you of it on payday, and after it's in the salary stops: the job moves
-   to S.jobHist and everything runs on the income you log. */
-async function flowLeft() {
-  if (!S.job) return bot(L('مفيش شغل متسجل أصلًا، فالتطبيق ماشي على الدخل اللي بتسجّله بس 👍', "There's no job set up, so the app already runs only on the income you log 👍"));
-  const co = S.job.company ? `<b>${esc(S.job.company)}</b>` : L('الشغل', 'the job');
-  const ok = await ask(L(`سبت ${co}؟ 🚪 المرتب هيقف بعد آخر قبض.`, `You left ${co}? 🚪 The salary stops after your last payday.`), [{ l: L('🚪 أيوه سبته', '🚪 Yes, I left'), v: 'y' }, BACK]); if (ok === null) return;
-  let end = null;
-  for (let q = L('آخر يوم شغل كان إمتى؟ 📆', 'What was your last day of work? 📆'); ;) {
-    const v = await askCal('date', q, [{ l: L('النهارده', 'Today'), v: 'النهارده' }, { l: L('إمبارح', 'Yesterday'), v: 'إمبارح' }, BACK]); if (v === null) return;
-    end = parseDay(v); if (end) break;
-    sfx.err(); q = L('مش فاهم التاريخ 😅 اكتبه كده: 18/11', "I couldn't read that date 😅 Type it like this: 18/11");
-  }
-  S.job.end = end;
-  const pd = paydayOf(S), en = new Date(end + 'T00:00:00'), owed = [];
-  for (let i = 0; i <= 2; i++) {
-    const P = new Date(en.getFullYear(), en.getMonth() + i, pd), sf = salaryFor(P), key = periodOf(iso(P), pd);
-    if (sf.amount > 0.5 && !S.tx.some(x => x.type === 'income' && x.kind === 'salary' && periodOf(x.date, pd) === key)) owed.push({ P, sf });
-  }
-  if (owed.length) {
-    const lines = owed.map(o => `<li><span>${dayName(o.P)} · ${L(`شغل ${workMonth(o.P)}`, `work in ${workMonth(o.P)}`)}${o.sf.full ? '' : L(` (${o.sf.worked} يوم من ${o.sf.days})`, ` (${o.sf.worked} of ${o.sf.days} days)`)}</span><b dir="ltr">${fmt(o.sf.amount)}</b></li>`).join('');
-    const w = await ask(`${L('على حسب آخر يوم، لسه ليك:', 'Going by your last day, you are still owed:')}<ul class="alloc">${lines}</ul>${L('هيدفعوهولك؟', 'Will they pay it?')}`,
-      [{ l: L('✅ أيوه، فكّرني يومها', '✅ Yes, remind me that day'), v: 'y' }, { l: L('❌ لأ، خلاص كده', '❌ No, that\'s it'), v: 'n' }, BACK]);
-    if (w === null) { delete S.job.end; return; }
-    if (w === 'n') jobArchive();
-  } else jobArchive();
-  S.autoSalary = false; save(); render();
-  const R = ctx().R, mo = R.E > 0.5 ? R.stabilityAED / R.E : 0;
-  await bot(`${S.job ? L(`اتسجل 🚪 آخر مرتب ${money(salaryFor(owed[owed.length - 1].P).amount)} يوم ${dayName(owed[owed.length - 1].P)}، وهفكّرك يومها تسجّله. بعده المرتب بيقف لوحده.`, `Saved 🚪 Your last salary is ${money(salaryFor(owed[owed.length - 1].P).amount)} on ${dayName(owed[owed.length - 1].P)}; I'll remind you that day to log it. After that the salary stops on its own.`)
-    : L('اتسجل 🚪 المرتب وقف.', 'Saved 🚪 The salary is off.')}
-    <br>${L('من دلوقتي كل الحسابات ماشية على الدخل اللي بتسجّله (بيزنس، فريلانس)، وبيتقسم بنسب البيزنس.', 'From now on everything runs on the income you log (business, freelance), split by the business ratios.')}
-    ${R.E > 0.5 ? `<br>🛟 ${L(`الأمان عندك ${money(R.stabilityAED)} = حوالي <b>${fmt(mo, 1)} شهر</b> أساسيات.`, `Your Safety has ${money(R.stabilityAED)} = about <b>${fmt(mo, 1)} months</b> of Essentials.`)}` : ''}
-    <br>${L('لو اشتغلت تاني، دوس "📅 يوم القبض" وسجّل الشغل الجديد.', 'If you start a new job, tap "📅 Payday" and add it.')}`);
-}
-
 const MENU = [
   { get l() { return L('💰 قبضت المرتب', '💰 Got my salary'); }, v: 'salary' }, { get l() { return L('🤑 جالي دخل جانبي', '🤑 Got side income'); }, v: 'side' }, { get l() { return L('💸 صرفت', '💸 I spent'); }, v: 'spend' },
-  { get l() { return L('🥇 الدهب', '🥇 Gold'); }, v: 'gold' }, { get l() { return L('🎯 هدف خروج', '🎯 Outing goal'); }, v: 'fun' }, { get l() { return L('📅 يوم القبض', '📅 Payday'); }, v: 'pay' }, { get l() { return L('🗓️ أيام الدورة', '🗓️ Cycle days'); }, v: 'cyc' }, { get l() { return L('🚪 سبت الشغل', '🚪 I left my job'); }, v: 'left' }, { get l() { return L('🧭 أعمل إيه دلوقتي؟', '🧭 What should I do now?'); }, v: 'cta' },
+  { get l() { return L('🥇 الدهب', '🥇 Gold'); }, v: 'gold' }, { get l() { return L('🎯 هدف خروج', '🎯 Outing goal'); }, v: 'fun' }, { get l() { return L('📅 يوم القبض', '📅 Payday'); }, v: 'pay' }, { get l() { return L('🧭 أعمل إيه دلوقتي؟', '🧭 What should I do now?'); }, v: 'cta' },
   { get l() { return L('🧠 هدف كبير جديد', '🧠 New big goal'); }, v: 'goal' }, { get l() { return L('💳 الديون', '💳 Debts'); }, v: 'debt' }, { get l() { return L('🔁 تحويل', '🔁 Transfer'); }, v: 'transfer' }, { get l() { return L('📍 أنا فين', '📍 Where am I'); }, v: 'where' },
   { get l() { return L('🧮 رتّب فلوسي', '🧮 Sort my money'); }, v: 'rebal' }, { get l() { return L('🧭 أستثمر في إيه؟', '🧭 What to invest in?'); }, v: 'invest' }, { get l() { return L('💼 سجّلت استثمار', '💼 I invested'); }, v: 'invested' },
 ];
-const FLOWS = { rebal: async () => { rebalance(); }, unsort: async () => { undoSort(); }, cardSetup: async () => { const d = debts().filter(isCard).find(x => x.id === UI.cardPick) || debts().filter(isCard).find(x => !(x.card?.stmtDay >= 1)) || debts().filter(isCard)[0]; UI.cardPick = null; if (d) await cardSetup(d); }, salary: () => flowIncome('salary'), side: () => flowIncome('side'), spend: () => flowSpend(), gold: flowGold, fun: flowFun, cta: flowCTA, pay: flowPay, left: flowLeft, cyc: flowCycle, goal: flowGoal, debt: flowDebt, transfer: flowTransfer, where: flowWhere, invest: flowInvest, invested: flowInvested };
+const FLOWS = { rebal: async () => { rebalance(); }, unsort: async () => { undoSort(); }, cardSetup: async () => { const d = debts().filter(isCard).find(x => x.id === UI.cardPick) || debts().filter(isCard).find(x => !(x.card?.stmtDay >= 1)) || debts().filter(isCard)[0]; UI.cardPick = null; if (d) await cardSetup(d); }, salary: () => flowIncome('salary'), side: () => flowIncome('side'), spend: () => flowSpend(), gold: flowGold, fun: flowFun, cta: flowCTA, pay: flowPay, goal: flowGoal, debt: flowDebt, transfer: flowTransfer, where: flowWhere, invest: flowInvest, invested: flowInvested };
 /* ───────────── اسأل أي حاجة: أي كلام مش أمر بيروح لـ Gemini مع ملخص بياناتك والشات ───────────── */
 /** ملخص البيانات للذكاء الاصطناعي: من غير الرقم السري، وآخر 15 معاملة بس */
 function aiData() {
@@ -5345,24 +5147,6 @@ if (Array.isArray(S.essentials) && S.essentials.length && !S.paid1130 && !(HOSTE
   for (const e of hit) { e.paidUntil = '2026-11-30'; e.paidTo = '2026-10'; }
   S.paid1130 = today(); save();
   if (hit.length) setTimeout(() => toast(L(`📅 ${hit.length} بنود بقت مدفوعة لحد 30 نوفمبر: ${hit.map(e => esc(e.name)).join('، ')}`, `📅 ${hit.length} items are now paid up to 30 November: ${hit.map(e => esc(e.name)).join(', ')}`)), 800);
-}
-/* 🧹 delete every transaction, keep the essentials, debts and settings (owner, 2026-12-15: "remove all" → "Every transaction") — one time.
-   First a copy of everything is kept on the server for good (📌 never rolled off; ⏪ copies can put it back). Only then:
-   each debt keeps what's left on it now (and a plan counts what's paid so far), the month starts from today,
-   and the automatic salary waits for the next payday (no backfilled salary for this month). */
-if (Array.isArray(S.tx) && !S.txWipe1215 && HOSTED && !FILE.missing) {
-  (async () => {
-    try {
-      const r = await fetch('/api/ideas?finance=pin', { method: 'POST' }), j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.ok) throw new Error(j.error || r.status);
-      const R = replayS(), n = S.tx.length;
-      for (const d of debts()) { const paid = dPaid(R, d), left = dLeft(R, d); d.balance = +left.toFixed(2); if (d.plan) d.plan.pre = +((+d.plan.pre || 0) + paid).toFixed(2); }
-      if (S.autoSalary) S.autoFrom = iso(cycleBounds(S, periodOf(today(), paydayOf(S))).end);
-      S.tx = []; S.since = today(); S.txWipe1215 = today(); S.txWipeCopy = j.id;
-      save(); render();
-      setTimeout(() => toast(L(`🧹 اتمسحت كل المعاملات (${n}). الأساسيات والديون والإعدادات زي ما هي. نسخة محفوظة على الموقع (⏪ رقم ${j.id}).`, `🧹 Every transaction (${n}) was deleted. Essentials, debts and settings are unchanged. A copy is kept on the site (⏪ #${j.id}).`)), 600);
-    } catch (e) { console.warn('wipe', e); }
-  })();
 }
 render();
 if (HOSTED && FILE.missing) $('#saveInfo').textContent = L('☁️ لسه مفيش بيانات على الموقع', '☁️ No data on the site yet'); // أول مرة على الموقع: ما نحفظش بيانات فاضية، استنى الاستيراد أو أول معاملة
