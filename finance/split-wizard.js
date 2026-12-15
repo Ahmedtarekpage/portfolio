@@ -232,9 +232,10 @@ export function splitWizard(deps) {
   const isFull = x => (deps.isFull ? deps.isFull(x.id) : x.full);
   // owner, 2026-12-01: tap a debt with instalments (Tabby) → a popup lists them all; pick 1, 2 or all (in order).
   // cnt[id] = how many of its unpaid instalments this income pays (none set = the next one)
-  const cnt = {}; let ipop = null, shown = 0;
+  // amt[id] = an exact amount typed for that debt, in its own currency (owner, 2026-12-16: "I have to be able to write the exact number")
+  const cnt = {}, amt = {}; let ipop = null, shown = 0;
   const unpaid = x => (x.insts || []).filter(q => q.due > 0.005);
-  const needOf = x => cnt[x.id] != null && x.insts ? Math.min(x.leftAED, unpaid(x).slice(0, cnt[x.id]).reduce((a, q) => a + q.due, 0) * (x.drate || 1)) : Math.min(x.needAED, x.leftAED);
+  const needOf = x => amt[x.id] != null ? Math.min(x.leftAED, amt[x.id] * (x.drate || 1)) : cnt[x.id] != null && x.insts ? Math.min(x.leftAED, unpaid(x).slice(0, cnt[x.id]).reduce((a, q) => a + q.due, 0) * (x.drate || 1)) : Math.min(x.needAED, x.leftAED);
   const alloc = () => {
     let avail = split().debt; const res = {};
     for (const id of sel) { const x = picks.find(q => q.id === id); if (!x) continue; const need = needOf(x);
@@ -275,17 +276,18 @@ export function splitWizard(deps) {
   const ipopHTML = () => {
     const x = picks.find(q => q.id === ipop); if (!x) return '';
     const up = unpaid(x), c = cnt[x.id] ?? (sel.includes(x.id) ? 1 : 0), ds = x.dsym || '', r = x.drate || 1;
-    const sum = up.slice(0, c).reduce((a, q) => a + q.due, 0), have = (alloc().res[x.id] || 0) / r;
+    const ex = amt[x.id], sum = ex != null ? ex : up.slice(0, c).reduce((a, q) => a + q.due, 0), have = (alloc().res[x.id] || 0) / r;
     return `<div class="sw-ipop" role="dialog" aria-label="${L('الأقساط', 'Instalments')}"><div class="sw-ipop-c">
       <div class="sw-ipop-h"><b>${x.ico || ''} ${esc(x.name)}</b><button type="button" class="wiz-x" data-iclose aria-label="${L('اقفل', 'Close')}">✕</button></div>
       <p class="sw-recnote">${L('اختار تدفع كام قسط من الدخل ده. الأقساط بتتدفع بالترتيب، فلو اخترت التالت التاني بيتختار معاه.', 'Choose how many instalments this income pays. They are paid in order, so picking the 3rd also picks the 2nd.')}</p>
-      <div class="sw-ilist">${(x.insts || []).map(q => { const j = up.indexOf(q), done = q.due <= 0.005, onI = j >= 0 && j < c;
+      <div class="sw-ilist">${(x.insts || []).map(q => { const j = up.indexOf(q), done = q.due <= 0.005, onI = ex == null && j >= 0 && j < c;
         return `<button type="button" class="sw-irow${done ? ' done' : ''}${onI ? ' on' : ''}" ${done ? 'disabled' : `data-dinst="${j}"`}><span>${done ? '✅' : onI ? '☑️' : '⬜'} ${L(`قسط ${q.k} من ${x.n}`, `Instalment ${q.k} of ${x.n}`)}<small>${q.dateTxt}</small></span><b dir="ltr">${done ? L('اتدفع', 'paid') : `${fmt(q.due, 2)} ${ds}`}</b></button>`; }).join('')}</div>
       <div class="sw-selbtns"><button type="button" class="sw-recbtn" data-iall>${L('كلهم', 'All of them')}</button><button type="button" class="sw-recbtn" data-inone>${L('ولا قسط', 'None')}</button></div>
+      <div class="sw-iamt" style="display:flex;gap:8px;align-items:center;margin:10px 0"><label style="flex:1"><small>✏️ ${L('أو اكتب مبلغ بالظبط', 'Or type an exact amount')} (${ds})</small><input type="number" inputmode="decimal" min="0" step="any" data-iamtin value="${ex != null ? ex : ''}" placeholder="${fmt(sum, 2)}" dir="ltr" style="width:100%"></label><button type="button" class="sw-recbtn${ex != null ? ' on' : ''}" data-iamt>👍 ${L('استخدمه', 'Use it')}</button></div>
       <p class="sw-isum">${L('اخترت', 'Picked')} <b dir="ltr">${fmt(sum, 2)} ${ds}</b>${c && have + 0.005 < sum ? ` · ⚠️ ${L(`الفلوس تكفّي ${fmt(have, 2)} بس`, `the money covers only ${fmt(have, 2)}`)}` : ''} · ${L('الباقي على الدين بعدها', 'debt left after')} <b dir="ltr">${fmt(Math.max(0, x.leftAED / r - Math.min(sum, have)), 2)} ${ds}</b></p>
       <button type="button" class="btn primary" data-iclose style="width:100%">👍 ${L('تمام', 'Done')}</button></div></div>`;
   };
-  const setCnt = (id, c) => { cnt[id] = c; if (c > 0 && !sel.includes(id)) sel = [...sel, id]; if (c === 0) { sel = sel.filter(q => q !== id); delete cnt[id]; } };
+  const setCnt = (id, c) => { delete amt[id]; cnt[id] = c; if (c > 0 && !sel.includes(id)) sel = [...sel, id]; if (c === 0) { sel = sel.filter(q => q !== id); delete cnt[id]; } };
   steps.push({ key: 'debt', icon: '💳', get title() { return esc(pickName()); }, amt: () => split().debt, skip: () => split().debt < 0.005 && !debtOn,
     calc: () => [[L('الباقي للدين', 'Left for the debt'), n(sink()), 0, `${d0(r.net)} − ${d0(val.essentials)} − ${d0(val.reward)} − ${d0(val.stability)} = ${d0(sink())}`, ''], [L('الدين قبل الدخل ده', 'Debt before this income'), `${fmt(r.debtBefore, 2)} Đ`, 0, '', debtsL.length ? `<p>${L('بيتسدّ بالترتيب، الأول في القايمة الأول:', 'Paid in order, first in the list first:')}</p>${tbl(debtsL.map((x, j) => [`${j + 1}. ${esc(x.name)}`, `${fmt(x.left, 2)} Đ`]))}` : ''], [L('للدين', 'To the debt'), n(split().debt), 1], [L('الدين بعده', 'Debt after'), `${fmt(Math.max(0, r.debtBefore - split().debt), 2)} Đ`, 1, `${fmt(r.debtBefore, 2)} − ${fmt(split().debt, 2)}`, '']],
     why: () => L('كل اللي فاضل بيسدّ الدين.', 'Everything left pays off the debt.') });
@@ -319,7 +321,7 @@ export function splitWizard(deps) {
     o.className = 'wiz sw'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
     document.body.appendChild(o); sfx?.open?.();
     const close = res => { o.classList.add('out'); setTimeout(() => o.remove(), 220); document.removeEventListener('keydown', onKey); resolve(res); };
-    const onKey = e => { if (e.key === 'Escape') close(null); else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); saveEdit(); } };
+    const onKey = e => { if (e.key === 'Escape') close(null); else if (e.key === 'Enter' && e.target.matches?.('[data-iamtin]')) { e.preventDefault(); o.querySelector('[data-iamt]')?.click(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); saveEdit(); } };
     document.addEventListener('keydown', onKey);
     const countUp = (el, to, from = 0) => {
       const t0 = performance.now(), dur = 650, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -373,11 +375,14 @@ export function splitWizard(deps) {
       const b = e.target.closest('button'); if (!b) { if (e.target === o) close(null); return; }
       const d = b.dataset;
       if ('close' in d) return close(null);
-      if ('dprec' in d) { sel = rec.slice(); for (const q in cnt) delete cnt[q]; sfx?.select?.(); return draw(0); }
-      if ('dnone' in d) { sel = []; for (const q in cnt) delete cnt[q]; sfx?.select?.(); return draw(0); }
+      if ('dprec' in d) { sel = rec.slice(); for (const q in cnt) delete cnt[q]; for (const q in amt) delete amt[q]; sfx?.select?.(); return draw(0); }
+      if ('dnone' in d) { sel = []; for (const q in cnt) delete cnt[q]; for (const q in amt) delete amt[q]; sfx?.select?.(); return draw(0); }
       if ('iclose' in d) { ipop = null; sfx?.select?.(); return draw(0); }
       if (d.dinst != null && ipop) { const j = +d.dinst, c = cnt[ipop] ?? (sel.includes(ipop) ? 1 : 0); setCnt(ipop, j < c ? j : j + 1); sfx?.select?.(); return draw(0); }
       if ('iall' in d && ipop) { setCnt(ipop, unpaid(picks.find(q => q.id === ipop)).length); sfx?.select?.(); return draw(0); }
+      if ('iamt' in d && ipop) { const inp = o.querySelector('[data-iamtin]'), val = parseNum ? parseNum(inp?.value) : +inp?.value;
+        if (!(val > 0)) { sfx?.err?.(); inp?.focus(); return; }
+        delete cnt[ipop]; amt[ipop] = +val; if (!sel.includes(ipop)) sel = [...sel, ipop]; sfx?.select?.(); return draw(0); }
       if ('inone' in d && ipop) { setCnt(ipop, 0); sfx?.select?.(); return draw(0); }
       if (d.dpick) { if (b.getAttribute('aria-disabled') === 'true') { sfx?.err?.(); return; } const px = picks.find(q => q.id === d.dpick); if (px?.insts && unpaid(px).length > 1) { ipop = px.id; sfx?.open?.(); return draw(0); } sel = sel.includes(d.dpick) ? sel.filter(x => x !== d.dpick) : [...sel, d.dpick]; sfx?.select?.(); return draw(0); }
       if (d.mode) { det = d.mode === 'det'; try { localStorage.setItem('floosy.swmode', det ? 'det' : 'q'); } catch {} sfx?.select?.(); return draw(0); }
