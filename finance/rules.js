@@ -29,7 +29,8 @@ export function amtAt(e, sit) {
   return +(both ?? e.where[sit.me] ?? fixed);
 }
 /** البند ده مدفوع مقدّم لحد دورة paidTo ('YYYY-MM')؟ ساعتها بيتحسب 0 في الدورات دي. */
-export const prepaid = (e, ym) => !!e.paidTo && ym <= e.paidTo;
+// paidFrom (2026-12-20): the first cycle the payment covers, so marking an item paid today does not rewrite the cycles before it
+export const prepaid = (e, ym) => !!e.paidTo && ym <= e.paidTo && (!e.paidFrom || ym >= e.paidFrom);
 /** بند بيتحسب كل دورة لوحده (حسب المكان، أو ليه دفع مقدّم) — مش جزء من الثابت اللي بيتسجّل مع الدخل */
 export const isDynamic = e => !!(e.where || e.paidTo);
 /** أساسيات دورة ym بعملة الأساس: { fixed, dyn, total } (رخيصة: من غير كاش عشان التعديلات تبان على طول) */
@@ -152,8 +153,9 @@ export const essNextParts = (s, rate, ym, days = NEXT_DAYS) => {
   let p = nextPeriod(ym), left = days; const out = [];
   for (let g = 0; left > 0.005 && g < 24; g++) {
     const b = cycleBounds(s, p), n = b.normal || 30, use = Math.min(left, n), full = use >= n - 0.005;
+    const paid = s.essentials.reduce((a, e) => { const d = Math.min(use, paidDays(s, e, p)); return d > 0 ? a + itemFor(s, e, p) * rate(curOf(e)) * d / n : a; }, 0); // paid up to a day inside that cycle
     const end = full ? new Date(b.end.getTime() - 864e5) : new Date(b.start.getFullYear(), b.start.getMonth(), b.start.getDate() + Math.round(use) - 1);
-    out.push({ ym: p, days: Math.round(use), n, full, start: isoDay(b.start), end: isoDay(end), amt: essFor(s, rate, p).total * Math.min(1, use / n) });
+    out.push({ ym: p, days: Math.round(use), n, full, start: isoDay(b.start), end: isoDay(end), amt: Math.max(0, essFor(s, rate, p).total * Math.min(1, use / n) - paid) });
     left -= n; p = nextPeriod(p);
   }
   return out;
@@ -302,6 +304,34 @@ export function slice(s, c) {
   };
 }
 
+/*
+ * 🔒 A recorded split stays as it was (owner, 2026-12-20: "a written page is closed"). Without this, a new exchange rate, an item
+ * edited later or moving country re-split old incomes and moved the debts. tx.snap keeps what the engine gave when it was saved
+ * (AED, and each debt in its own currency). It counts only while the transaction itself is unchanged (sig): editing it splits it again.
+ */
+export const txSig = t => JSON.stringify([t.type, t.date, t.amount, t.cur, t.rate, t.kind, t.sad, t.extraDays, t.ov, t.debtPlan, t.bucket, t.toBucket, t.to, t.toAmount, t.toRate, t.debt, t.dir].map(x => x ?? null));
+export const needsSnap = t => t.type === 'income' || t.type === 'essout' || t.type === 'debtpay' || t.type === 'debtadj' || (t.type === 'transfer' && (t.toBucket || t.bucket) === 'essentials');
+export const snapOk = t => !!t.snap && (t.snap.ok === true || t.snap.sig === txSig(t));
+export function snapOf(t, row) {
+  const z = { sig: txSig(t), r: row.r };
+  if (t.type === 'income') return { ...z, d: { ...row.d }, sad: row.sadaqa, sp: row.sadPaused, on: row.debtOn, E: row.E, En: row.Enext, debtPay: row.debtPay, pay: row.payN, moved: row.moved };
+  if (t.type === 'debtpay' || t.type === 'debtadj') return { ...z, pay: row.payN || {}, n: row.nat };
+  return { ...z, spread: row.spread || null };
+}
+/** the same snapshot with its AED numbers in another base currency (k = 1 / its rate), for the country / main-currency views */
+export function snapIn(z, k) {
+  const m = o => o && Object.fromEntries(Object.entries(o).map(([a, v]) => [a, typeof v === 'number' ? v * k : v]));
+  const pay = o => o && Object.fromEntries(Object.entries(o).map(([id, v]) => [id, { a: v.a * k, n: v.n }]));
+  const out = { ...z, ok: true, r: z.r * k };
+  for (const f of ['sad', 'E', 'En', 'debtPay', 'moved']) if (z[f] != null) out[f] = z[f] * k;
+  if (z.d) out.d = m(z.d); if (z.pay) out.pay = pay(z.pay);
+  if (z.spread) out.spread = { ...m(z.spread), paidTo: m(z.spread.paidTo), payN: pay(z.spread.payN) };
+  return out;
+}
+/** From this cycle on, a new cycle starts with what is really left (put in − spent). The cycles before keep the old sum
+ *  (put in − budget), because the balances of December 2026 were already matched to the bank by hand. */
+export const CARRY_FROM = '2027-01';
+
 /** يعيد تشغيل كل المعاملات بالترتيب ويطلع الأرصدة والتوزيعات. rate(cur) = كام درهم للوحدة.
  *  الحساب على كل البيانات مرة واحدة (إنت شخص واحد)؛ s.only لنسخة دولة واحدة لو حد طلبها. */
 export function replay(s, rate) {
@@ -322,7 +352,7 @@ function project(R, v, rate) {
   for (const [ym, m] of Object.entries(R.months)) months[ym] = {
     income: 0, gross: 0, sadaqa: 0, sadGiven: 0, essAlloc: 0, essSpent: 0, rewardSpent: 0, items: {}, mode: m.mode,
     essNat: 0, // فلوس الأساسيات اللي معاك بعملة الدولة نفسها (من غير فرق سعر من يوم الدخل)
-    E: essCycle(v, rate, ym), f: m.f, alloc: { growth: 0, stability: 0, reward: 0, debt: 0, goal: 0 },
+    E: essCycle(v, rate, ym), f: m.f, empty: m.empty, ahead: m.ahead, aheadDays: m.aheadDays, alloc: { growth: 0, stability: 0, reward: 0, debt: 0, goal: 0 },
   };
   for (const t of v.tx) {
     const r = R.rows[t.id], mo = months[periodOf(t.date, pd)];
@@ -347,11 +377,13 @@ function project(R, v, rate) {
     }
   }
   // الترحيل بعملة الدولة: اللي فاضل فوق أساسيات الدورة بيكمّل في اللي بعدها
-  let prev = null;
+  let prev = null, prevYm = '';
+  const movedNat = k => (R.moves || []).reduce((a, mv) => a + (mv.cur === c && mv.ym === k ? mv.nat : 0), 0);
   for (const ym of Object.keys(months).sort()) {
     const m = months[ym];
-    if (prev) { const cn = Math.max(0, prev.essNat - prev.E / rate(c)); m.essNat += cn; m.essAlloc += cn * rate(c); m.carry = cn * rate(c); }
-    prev = m;
+    // essNat already has the spending taken out, so from CARRY_FROM the budget is not taken a second time (only for a cycle with nothing logged)
+    if (prev) { const cn = ym >= CARRY_FROM ? Math.max(0, prev.essNat - movedNat(prevYm) - (prev.empty ? prev.E / rate(c) : 0)) : Math.max(0, prev.essNat - prev.E / rate(c)); m.essNat += cn; m.essAlloc += cn * rate(c); m.carry = cn * rate(c); }
+    prev = m; prevYm = ym;
   }
   for (const mv of R.moves || []) if (mv.cur === c && months[mv.ym]) {
     const m = months[mv.ym]; m.essNat -= mv.nat; m.essAlloc -= mv.aed;
@@ -392,17 +424,24 @@ function replayOne(s, rate, home) {
     const done = amt - left; mo.essAlloc -= done; mo.toSafety = (mo.toSafety || 0) + done; mo.alloc.stability += done;
     return done;
   };
+  let lastYm = '';
   const month = (ym, date) => {
     if (months[ym]) return months[ym];
-    const carry = lastMo ? Math.max(0, lastMo.essAlloc - lastMo.E) : 0, ahead = Math.min(carry, lastMo?.ahead || 0);
+    // cycles with nothing logged in them are opened too, one by one, so their budget is taken out
+    if (lastMo && ym > lastYm) for (let p = nextPeriod(lastYm); p < ym; p = nextPeriod(p)) if (p >= CARRY_FROM) month(p, date);
+    // what the last cycle leaves: from CARRY_FROM the real money (put in − spent); a cycle with nothing logged at all = its budget was spent
+    const real = ym >= CARRY_FROM && lastMo && !lastMo.empty;
+    const carry = lastMo ? Math.max(0, lastMo.essAlloc - (real ? lastMo.essSpent : lastMo.Ec ?? lastMo.E)) : 0, ahead = Math.min(carry, lastMo?.ahead || 0);
+    const prevDays = lastMo?.aheadDays;
     // فلوس الأساسيات اللي معاك بتقل بأساسيات الدورة اللي خلصت (اتصرفت)، بنفس نسبة كل عملة
     const tot = essAED(), keep = tot > 0.005 ? Math.min(1, carry / tot) : 0;
     for (const c of Object.keys(essCur)) essCur[c] *= keep;
     lastMo = months[ym] = {
-      income: 0, gross: 0, sadaqa: 0, sadGiven: 0, essAlloc: carry, carry, essSpent: 0, rewardSpent: 0, items: {}, mode: 'A', E: essCycle(s, rate, ym), f: cycleInfo(s, ym).f,
+      income: 0, gross: 0, sadaqa: 0, sadGiven: 0, essAlloc: carry, carry, empty: true, essSpent: 0, rewardSpent: 0, items: {}, mode: 'A', E: essCycle(s, rate, ym), f: cycleInfo(s, ym).f,
       alloc: { growth: 0, stability: 0, reward: 0, debt: 0, goal: 0 },
     };
     // the extra days an income asked to keep (tx.extraDays) stay for the new cycle; only the rest goes to Safety (owner, 2026-12-16)
+    lastYm = ym; lastMo.aheadDays = Math.max(0, (prevDays || 0) - cycleBounds(s, ym).normal);
     if (ahead > lastMo.E + 0.005) lastMo.ahead = ahead - lastMo.E; // held for more than this cycle: the rest stays for the one after
     if (debt <= 0.5) toSafety(lastMo, ym, carry - ahead, date); // من غير دين: اللي اترحّل كله زيادة، يروح للأمان
     return lastMo;
@@ -414,26 +453,36 @@ function replayOne(s, rate, home) {
   // 🔀 فلوس طالعة من الأساسيات بتتوزّع بنفس قاعدة الدخل بالظبط (طلب صاحب الحساب، 2026-11-25):
   // الأساسيات بس ليها سقف (الدورة دي + 10 أيام وقت الدين)، فأي حاجة فوقه بتتقسم كأنها دخل والأساسيات متغطية:
   // نصيب النمو للدين الأول ثم الاستثمار، والأمان والفلوس الحرّة بنسبهم. المحافظ التانية ما لهاش سقف.
-  const spread = (mo, ym, cur, amt, date) => {
-    const x = Math.min(Math.max(0, amt), Math.max(0, (essCur[cur] || 0) * rate(cur)));
+  const spread = (mo, ym, cur, amt, date, fz) => {
+    const x = fz ? fz.aed : Math.min(Math.max(0, amt), Math.max(0, (essCur[cur] || 0) * rate(cur)));
     if (!(x > 0.5)) return null;
     const r = rate(cur), debtOn = debt > 0.5;
-    const sp = splitIncome({ net: x, need: 0, inc: mo.income, E: mo.E || essCycle(s, rate, ym), debtOn, stab: stabAED(), starter, cap: lastSpare, date, debt });
-    const debtPay = Math.min(sp.growth, debt); let pay = debtPay; const paidTo = {};
-    for (const d of dl) if (d.on && pay > 0) { const y = Math.min(pay, d.left); d.left -= y; pay -= y; if (y > 0) paidTo[d.id] = y; }
+    const sp = fz ? { growth: fz.debtPay + fz.invest, stability: fz.stability, reward: fz.reward, goal: fz.goal || 0 } : splitIncome({ net: x, need: 0, inc: mo.income, E: mo.E || essCycle(s, rate, ym), debtOn, stab: stabAED(), starter, cap: lastSpare, date, debt });
+    const paidTo = {}, payN = {}, debtPay = payDebts(fz ? fz.debtPay : Math.min(sp.growth, debt), paidTo, payN, null, fz?.payN);
     debt = debtLeft();
     const invest = sp.growth - debtPay, w = wallet(cur);
     w.growth += invest / r; w.stability += sp.stability / r; w.reward += sp.reward / r; w.goal += sp.goal / r;
     essCur[cur] -= x / r; mo.essAlloc -= x; mo.spread = (mo.spread || 0) + x;
     mo.alloc.debt += debtPay; mo.alloc.growth += invest; mo.alloc.stability += sp.stability; mo.alloc.reward += sp.reward; mo.alloc.goal += sp.goal;
     moves.push({ ym, date, cur, aed: x, nat: x / r, kind: 'spread', debtPay, invest, stability: sp.stability, reward: sp.reward, goal: sp.goal });
-    return { aed: x, debtPay, invest, stability: sp.stability, reward: sp.reward, goal: sp.goal, paidTo };
+    return { aed: x, debtPay, invest, stability: sp.stability, reward: sp.reward, goal: sp.goal, paidTo, payN };
   };
-  const essCap = ym => essCycle(s, rate, ym) + (debt > 0.5 ? essNextDays(s, rate, ym) : 0) + (months[ym]?.ahead || 0); // سقف الأساسيات
+  const essCap = ym => essCycle(s, rate, ym) + Math.max(debt > 0.5 ? essNextDays(s, rate, ym) : 0, months[ym]?.ahead || 0); // سقف الأساسيات (the held days already include the 10)
 
   // كل دين بيتحسب من يوم ما اتضاف (since)، عشان الدخل اللي قبله ما يتحسبش إنه سدّده.
   // والسداد من نصيب النمو بيروح للديون بترتيب القايمة: الأول يخلص الأول.
-  const dl = debtList(s).map(d => ({ id: d.id, bal: (+d.balance || 0) * rate(curOf(d)), since: d.since || '', left: 0, on: false }));
+  // what is left is kept in the debt's own currency (nat), so a new exchange rate never changes how much of it was paid (2026-12-20)
+  const dl = debtList(s).map(d => { const q = rate(curOf(d)) || 1; return { id: d.id, cur: curOf(d), q, bal: (+d.balance || 0) * q, since: d.since || '', nat: 0, on: false, get left() { return this.nat * q; }, set left(v) { this.nat = v / q; } }; });
+  // pay `amt` (base money) off the debts: frozen = what each one got when it was recorded; plan = the debts picked for this income; then the list order
+  const payDebts = (amt, paidTo, payN, plan, frozen) => {
+    let pay = amt, used = 0;
+    const put = (x, a, n) => { x.nat = Math.max(0, x.nat - n); if (x.nat * x.q < 0.005) x.nat = 0; pay -= a; used += a; paidTo[x.id] = (paidTo[x.id] || 0) + a; const z = payN[x.id] ??= { a: 0, n: 0 }; z.a += a; z.n += n; };
+    if (frozen) for (const [id, z] of Object.entries(frozen)) { const x = dl.find(y => y.on && y.id === id); if (!x || !(z.n > 0) || !(x.nat > 0)) continue; const n = Math.min(x.nat, z.n); put(x, z.a * n / z.n, n); }
+    if (frozen && pay < 0.01) return used;
+    for (const q of Array.isArray(plan) ? plan : []) { const x = dl.find(z => z.on && z.id === q.id); if (!x || pay <= 0) continue; const y = Math.min(pay, x.left, +q.amt > 0 ? +q.amt : Infinity); if (y > 0) put(x, y, y / x.q); }
+    for (const x of dl) if (x.on && pay > 0) { const y = Math.min(pay, x.left); if (y > 0) put(x, y, y / x.q); }
+    return used;
+  };
   const owe = date => { for (const d of dl) if (!d.on && (!d.since || d.since <= date)) { d.on = true; d.left = d.bal; } };
   const debtLeft = () => dl.reduce((a, d) => a + d.left, 0);
   owe('');
@@ -444,7 +493,8 @@ function replayOne(s, rate, home) {
   for (const [tx] of sorted) {
     owe(tx.date); debt = debtLeft();
     const mo = month(periodOf(tx.date, paydayOf(s)), tx.date);
-    const r = tx.rate || rate(curOf(tx));
+    mo.empty = false;
+    const fz = snapOk(tx) ? tx.snap : null, r = fz?.r || tx.rate || rate(curOf(tx)); // 🔒 fz = the split as it was recorded
     const aed = tx.amount * r;
     if (tx.type === 'transfer') { // من بند في عملة لبند (نفسه أو غيره) في عملة تانية
       // الأساسيات مش محفظة: فلوسها هي "اللي اتخصص للأساسيات الشهر ده" (essAlloc)، فالتحويل منها/ليها بيعدّله
@@ -453,7 +503,8 @@ function replayOne(s, rate, home) {
       if (curOf(tx) === 'XAU') { /* بيع دهب: الحتة نفسها اتنقصت */ } else if (tx.bucket === 'essentials') { mo.essAlloc -= aed; essCur[curOf(tx)] = (essCur[curOf(tx)] || 0) - (+tx.amount || 0); } else wallet(curOf(tx))[tx.bucket] -= tx.amount;
       if (tx.to === 'XAU') { /* شراء دهب: الحتة اتزوّدت */ } else if (tb === 'essentials') { mo.essAlloc += inAED; essCur[tx.to] = (essCur[tx.to] || 0) + (+tx.toAmount || 0); } else wallet(tx.to)[tb] += +tx.toAmount || 0;
       let sprd = null;
-      if (tb === 'essentials' && tx.to !== 'XAU' && tx.date >= SPREAD_FROM) { const ym = periodOf(tx.date, paydayOf(s)); sprd = spread(mo, ym, tx.to, Math.min(inAED, mo.essAlloc - essCap(ym)), tx.date); }
+      if (fz && tb === 'essentials') { if (fz.spread) sprd = spread(mo, periodOf(tx.date, paydayOf(s)), tx.to, 0, tx.date, fz.spread); }
+      else if (tb === 'essentials' && tx.to !== 'XAU' && tx.date >= SPREAD_FROM) { const ym = periodOf(tx.date, paydayOf(s)); sprd = spread(mo, ym, tx.to, Math.min(inAED, mo.essAlloc - essCap(ym)), tx.date); }
       rows[tx.id] = { aed, r, transfer: true, inAED, spread: sprd };
       continue;
     }
@@ -464,9 +515,10 @@ function replayOne(s, rate, home) {
     if (tx.type === 'debtadj') {
       owe(tx.date);
       const x = dl.find(y => y.id === tx.debt) || dl[0];
-      if (x) { if (!x.on) { x.on = true; x.left = x.bal; } const delta = (tx.dir === -1 ? -1 : 1) * aed; const nl = Math.max(0, x.left + delta); x.add = (x.add || 0) + (nl - x.left); x.left = nl; }
+      const nat = fz?.n ?? (x ? (curOf(tx) === x.cur ? +tx.amount || 0 : aed / x.q) : 0); // in the debt's own currency
+      if (x) { if (!x.on) { x.on = true; x.left = x.bal; } const was = x.nat; x.nat = Math.max(0, x.nat + (tx.dir === -1 ? -1 : 1) * nat); x.add = (x.add || 0) + (x.nat - was) * x.q; }
       debt = debtLeft();
-      rows[tx.id] = { aed, r, debtadj: true, dir: tx.dir === -1 ? -1 : 1 };
+      rows[tx.id] = { aed, r, nat, debtadj: true, dir: tx.dir === -1 ? -1 : 1 };
       continue;
     }
     if (tx.type === 'essadj') { // 🧮 الأساسيات اتصحّحت على رقم البنك الحقيقي (رتّب فلوسي): بتزوّد أو بتقلّل فلوسها من غير ما تتوزّع
@@ -475,17 +527,21 @@ function replayOne(s, rate, home) {
       continue;
     }
     if (tx.type === 'essout') { // 🔀 وزّعت زيادة الأساسيات بالقاعدة العادية
-      const sprd = spread(mo, periodOf(tx.date, paydayOf(s)), curOf(tx), aed, tx.date);
+      const sprd = fz && !fz.spread ? null : spread(mo, periodOf(tx.date, paydayOf(s)), curOf(tx), aed, tx.date, fz?.spread);
       rows[tx.id] = { aed, r, essout: true, spread: sprd };
       continue;
     }
     if (tx.type === 'debtpay') {
       if (tx.bucket === 'essentials') { mo.essAlloc -= aed; essCur[curOf(tx)] = (essCur[curOf(tx)] || 0) - (+tx.amount || 0); } // سداد من الأساسيات: بيطلع من فلوسها
       else wallet(curOf(tx))[tx.bucket || 'growth'] -= tx.amount;
-      let pay = aed; const paidTo = {};
-      for (const x of dl) if (x.on && pay > 0 && (!tx.debt || x.id === tx.debt)) { const y = Math.min(pay, x.left); x.left -= y; pay -= y; if (y > 0) paidTo[x.id] = y; }
+      let pay = aed; const paidTo = {}, payN = {};
+      for (const x of dl) if (x.on && pay > 0.0001 && (!tx.debt || x.id === tx.debt)) {
+        const z = fz?.pay?.[x.id], k = z && z.n > 0 ? z.a / z.n : curOf(tx) === x.cur ? r : x.q; // paid in the debt's own currency: 1,200 paid is 1,200 off
+        const n = Math.min(x.nat, pay / k), y = n * k; if (!(n > 0)) continue;
+        x.nat -= n; if (x.nat * x.q < 0.005) x.nat = 0; pay -= y; paidTo[x.id] = y; payN[x.id] = { a: y, n };
+      }
       debt = debtLeft();
-      rows[tx.id] = { aed, r, debtpay: true, paidTo };
+      rows[tx.id] = { aed, r, debtpay: true, paidTo, payN };
       continue;
     }
     if (tx.type === 'invest' || tx.type === 'divest') {
@@ -500,48 +556,46 @@ function replayOne(s, rate, home) {
       // الدورات اللي قبل كده فضلت على الصورة اللي اتسجلت وقتها (Ecur/E) عشان التاريخ ما يتغيّرش.
       const ym = periodOf(tx.date, paydayOf(s)), live = ym >= periodOf(LOCATION_FROM, paydayOf(s));
       // (Efix القديم كان أساسيات عملة الدخل بس، فمش بيتحسب في الدورات دي: الأساسيات كلها مع بعض)
-      const Etx = live ? essCycle(s, rate, ym) : (tx.Efix != null ? tx.Efix * rate(curOf(tx)) + essFor(s, rate, ym).dyn
+      const Elive = live ? essCycle(s, rate, ym) : (tx.Efix != null ? tx.Efix * rate(curOf(tx)) + essFor(s, rate, ym).dyn
           : tx.Ecur != null ? tx.Ecur * rate(curOf(tx)) : curOf(tx) === 'AED' && tx.E != null ? tx.E * rate('AED') : E) * mo.f;
       // الصدقة بتطلع الأول من أي دخل، والتوزيع بيتم على الباقي — إلا لو عليك دين:
       // سداد الدين أولى من صدقة التطوّع (طلب صاحب الحساب، 2026-11-19)، فبتقف لحد ما الدين يخلص
-      const sadPaused = debt > SAD_DEBT && +tx.sad > 0, debtOn = debt > 0.5;
-      const sad = sadPaused ? 0 : aed * Math.min(100, Math.max(0, +tx.sad || 0)) / 100, net = aed - sad;
+      const Etx = fz ? fz.E : Elive;
+      const sadPaused = fz ? !!fz.sp : debt > SAD_DEBT * rate('AED') && +tx.sad > 0, debtOn = fz ? !!fz.on : debt > 0.5;
+      const sad = fz ? fz.sad : sadPaused ? 0 : aed * Math.min(100, Math.max(0, +tx.sad || 0)) / 100, net = aed - sad;
       // الأساسيات بتاخد الناقص بس: الهدف ناقص اللي اتخصص لها فعلًا الدورة دي (من دخل أو تحويل ليها، ناقص اللي اتحوّل منها)،
       // مش ناقص الدخل بس (طلب صاحب الحساب، 2026-11-20: كانت بتاخد تاني وهي مليانة من تحويل).
       // الباقي بيتقسم بنفس نسب الفيديو بالظبط، كأن الأساسيات اتملت.
       // وقت الدين: الأساسيات تغطي الدورة دي + 10 أيام من الجاية عشان ما ترجعش تستلف (طلب صاحب الحساب، 2026-11-20). من غير دين: الدورة دي بس.
       // owner, 2026-12-16: each income can choose how many days of the next cycle to hold (10, a whole month, any number, or none): tx.extraDays
       const xd = tx.extraDays != null ? Math.max(0, +tx.extraDays || 0) : debtOn ? NEXT_DAYS : 0;
-      const Enext = xd > 0 ? essNextDays(s, rate, ym, xd) : 0, target = Etx + Enext, held = mo.essAlloc, stabBefore = stabAED(), debtBefore = debt;
+      const Enext = fz ? fz.En : xd > 0 ? essNextDays(s, rate, ym, xd) : 0, target = Etx + Enext, held = mo.essAlloc, stabBefore = stabAED(), debtBefore = debt;
       const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, xd, nextParts: xd > 0 ? essNextParts(s, rate, ym, xd) : [], nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
       const sp = splitIncome({ net, need: target - mo.essAlloc, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare, date: tx.date, debt, how: howOf(tx) });
-      const toEss = sp.essentials, capped = sp.capped;
+      const toEss = fz ? fz.d.essentials : sp.essentials, capped = sp.capped;
       const shown = allocate(mo.income + net, Etx); // الوضع (A/B/C) بالدخل الحقيقي، للشرح
       const d = { essentials: toEss, growth: sp.growth, stability: sp.stability, reward: sp.reward, goal: sp.goal };
       // أرقام عدّلها صاحب الحساب في شاشة التوزيع قبل التسجيل (بالدرهم). الباقي كله بيروح للنمو (الدين ثم الاستثمار)
-      if (tx.ov) {
+      if (fz) Object.assign(d, fz.d); else if (tx.ov) {
         for (const k of ['essentials', 'reward', 'stability', 'goal']) if (tx.ov[k] != null) d[k] = Math.max(0, +tx.ov[k] || 0);
         let over = d.essentials + d.reward + d.stability + d.goal - net;
         if (over > 0) { const cut = Math.min(over, d.stability); d.stability -= cut; over -= cut; const cg = Math.min(over, d.goal); d.goal -= cg; over -= cg; d.reward -= Math.min(over, d.reward); }
         d.growth = Math.max(0, net - d.essentials - d.reward - d.stability - d.goal);
       }
-      const debtPay = Math.min(d.growth, debt);
-      let pay = debtPay;
-      const paidTo = {}; // كل دين خد كام من الدخل ده (لسجل الدين)
       // owner, 2026-11-28: the income can name which debts it pays and how much (tx.debtPlan: [{ id, amt }] in AED), the rest in list order
-      if (Array.isArray(tx.debtPlan)) for (const q of tx.debtPlan) { const x = dl.find(z => z.on && z.id === q.id); if (!x || pay <= 0) continue; const y = Math.min(pay, x.left, +q.amt > 0 ? +q.amt : Infinity); x.left -= y; pay -= y; if (y > 0) paidTo[x.id] = (paidTo[x.id] || 0) + y; }
-      for (const x of dl) if (x.on && pay > 0) { const y = Math.min(pay, x.left); x.left -= y; pay -= y; if (y > 0) paidTo[x.id] = (paidTo[x.id] || 0) + y; }
+      const paidTo = {}, payN = {}, debtPay = payDebts(fz ? fz.debtPay : Math.min(d.growth, debt), paidTo, payN, tx.debtPlan, fz?.pay); // كل دين خد كام من الدخل ده
       debt = debtLeft();
       const invest = d.growth - debtPay;
       const w = wallet(curOf(tx));
       w.growth += invest / r; w.stability += d.stability / r; w.reward += d.reward / r; w.goal += d.goal / r; w.sadaqa += sad / r;
-      mo.income += net; mo.gross += aed; mo.sadaqa += sad; mo.essAlloc += d.essentials; mo.mode = shown.mode; mo.E = Etx;
+      mo.income += net; mo.gross += aed; mo.sadaqa += sad; mo.essAlloc += d.essentials; mo.mode = shown.mode; mo.E = Elive; mo.Ec = Etx;
       essCur[curOf(tx)] = (essCur[curOf(tx)] || 0) + d.essentials / r;
-      if (xd > 0) mo.ahead = Math.max(mo.ahead || 0, Math.min(Enext, mo.essAlloc - Etx));
-      const moved = debtOn ? 0 : toSafety(mo, ym, mo.essAlloc - target, tx.date); // من غير دين: الزيادة في الأساسيات للأمان
+      if (xd > 0) { mo.ahead = Math.max(mo.ahead || 0, Math.min(Enext, mo.essAlloc - Etx)); mo.aheadDays = Math.max(mo.aheadDays || 0, xd); }
+      // the days an earlier income holds are not "extra", even when this income asked for fewer days (2026-12-20)
+      const moved = fz ? toSafety(mo, ym, fz.moved || 0, tx.date) : debtOn ? 0 : toSafety(mo, ym, mo.essAlloc - Etx - Math.max(Enext, mo.ahead || 0), tx.date); // من غير دين: الزيادة في الأساسيات للأمان
       mo.alloc.growth += invest; mo.alloc.debt += debtPay; mo.alloc.stability += d.stability; mo.alloc.reward += d.reward; mo.alloc.goal += d.goal;
       rows[tx.id] = {
-        aed, net, sadaqa: sad, sadPaused, r, d, debtPay, paidTo, invest, capped, mode: shown.mode, modeBefore: allocate(mo.income - net, Etx).mode, essCovered: toEss < Math.min(net, Math.max(0, target - (mo.income - net))) - 0.5, debtOn, target, starter, moved, // الأساسيات كانت متغطية (من تحويل) فخدت أقل من العادي
+        aed, net, sadaqa: sad, sadPaused, r, d, debtPay, paidTo, payN, invest, capped, mode: shown.mode, modeBefore: allocate(mo.income - net, Etx).mode, essCovered: toEss < Math.min(net, Math.max(0, target - (mo.income - net))) - 0.5, debtOn, target, starter, moved, // الأساسيات كانت متغطية (من تحويل) فخدت أقل من العادي
         incomeAfter: mo.income, E: Etx, debtAfter: debt, deficit: Math.max(0, Etx - mo.essAlloc), ...why, video: sp.video, rest: sp.rest, ov: !!tx.ov, how: sp.how,
       };
     } else {
@@ -557,6 +611,8 @@ function replayOne(s, rate, home) {
     }
   }
 
+  // a new cycle starts by itself, even before anything is logged in it
+  if (lastMo && nowYm > lastYm && nowYm >= CARRY_FROM) month(nowYm, isoDay(new Date()));
   owe(isoDay(new Date())); debt = debtLeft();
   const debts = Object.fromEntries(dl.map(d => [d.id, { left: d.left, paid: d.on ? d.bal + (d.add || 0) - d.left : 0, added: d.add || 0, on: d.on }]));
   const sum = k => Object.entries(bal).reduce((a, [c, w]) => a + w[k] * rate(c), 0);
@@ -600,6 +656,7 @@ export function sideHalf(s, R, ym, rate) {
 export function stableStreak(R, ym, need) {
   let n = 0;
   for (const k of Object.keys(R.months).filter(k => k <= ym).sort().reverse()) {
+    if (R.months[k].empty) continue; // nothing logged yet
     if (R.months[k].income >= need) n++; else break;
   }
   return n;

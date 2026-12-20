@@ -38,7 +38,7 @@ export function renderFlow(d) {
 
     <div class="fl-l">${node('debt', L('عليك دين؟', 'Any debt?'), L('كروت، قروض، فلوس لحد', 'cards, loans, money owed'))}<span class="fl-yes">${L('أيوه ←', 'Yes →')}</span></div>
     ${card('debt', null, '💳', L('سدّ الدين الأول', 'Pay the debt first'), L('مرحلة 1 · لحد ما الدين يخلص', 'Stage 1 · until the debt is gone'),
-      barH([['ess', 50, `${ess} ${L('(الدورة دي + 10 أيام)', '(this cycle + 10 days)')}`], ['free', 2.5, free], ['debt', 47.5, L('← للدين', '→ pays the debt')]]) +
+      barH([['ess', 50, `${ess} ${L('(الدورة دي + الاحتياطي)', '(this cycle + the reserve)')}`], ['free', 2.5, free], ['debt', 47.5, L('← للدين', '→ pays the debt')]]) +
       `<small class="fl-n">${L('أمان 0% · استثمار 0% · هدف 0% · الصدقة واقفة', 'Safety 0% · invest 0% · goal 0% · sadaqa paused')}</small>${debtLive}`)}
     <div class="fl-l fl-no">${L('لأ', 'No')} ↓</div><div></div>
 
