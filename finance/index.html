@@ -7,8 +7,9 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- 📱 تطبيق على الشاشة الرئيسية للآيفون (Safari ← مشاركة ← Add to Home Screen): بيفتح شاشة كاملة، والدخول بالـPasskey بتاعك بس -->
+<link rel="icon" type="image/svg+xml" href="/finance/logo.svg">
 <link rel="manifest" href="/finance/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/finance/icon-180.png">
+<link rel="apple-touch-icon" href="/finance/logo-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,6 +20,26 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css?v=tide18">
+<link rel="stylesheet" href="ui2.css?v=6">
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="rules.js">
+<link rel="modulepreload" href="i18n.js">
+<link rel="modulepreload" href="content.js">
+<link rel="modulepreload" href="sfx.js">
+<link rel="modulepreload" href="analytics.js">
+<link rel="modulepreload" href="flow.js">
+<link rel="modulepreload" href="goals.js">
+<link rel="modulepreload" href="logpage.js">
+<link rel="modulepreload" href="shark-mode.js">
+<link rel="modulepreload" href="shark3d.js">
+<link rel="modulepreload" href="voice.js">
+<link rel="modulepreload" href="invest.js">
+<link rel="modulepreload" href="ui2.js">
+<link rel="modulepreload" href="ui2-pages.js">
+<link rel="modulepreload" href="ui2-flow.js">
+<link rel="modulepreload" href="ui2-mm.js">
+<link rel="modulepreload" href="ui2-life.js">
+<link rel="modulepreload" href="offline.js">
   <script src="/js/tools/icons.js?v=2" defer></script>
 </head>
 <body class="first">
@@ -27,7 +48,7 @@
 <main class="app">
   <nav class="nav glass" id="nav" aria-label="التنقل">
     <a class="back" href="/admin" aria-label="رجوع للأدمن" title="رجوع للأدمن · Back to Admin">← 🏠</a>
-    <b class="logo"><img src="icon-192.png" alt="" width="30" height="30"><span>فلوسي</span></b>
+    <b class="logo"><img src="logo.svg" alt="" width="30" height="30"><span>فلوسي</span></b>
     <div class="tabs"><button type="button" data-page="home" class="on">🏠 الرئيسية</button><button type="button" data-page="stats">📊 التحليلات</button><button type="button" data-page="log">📒 السجل</button><button type="button" data-page="flow">🧭 القاعدة</button></div>
     <button type="button" id="lang" class="lang" aria-label="اللغة">English</button>
   </nav>

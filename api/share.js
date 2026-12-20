@@ -8,6 +8,8 @@
 // takes no input and says nothing about anyone: each reminder is claimed in
 // the database before it is sent, so calling it a thousand times sends the
 // same emails as calling it once.
+import { financeAlerts } from "./_lib/finance-alerts.js";
+import { push } from "./_lib/push.js";
 import { db } from "./_lib/db.js";
 import { withErrors, json, safeEqual } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
@@ -36,8 +38,10 @@ export default withErrors(async (req, res) => {
     const r = await portalCron(sql);
     // 🕊 the estate switch rides on this daily run (see _lib/estate.js)
     const estate = await estateCron(sql).catch((e) => { console.error("estate cron", e.message); return { error: true }; });
+    // 💳 Floosy: debts and bills due in the next days, as one notification (only if switched on there)
+    const money = await financeAlerts(sql, push).catch((e) => { console.error("finance alerts", e.message); return { error: true }; });
     res.setHeader("Cache-Control", "no-store");
-    return json(res, 200, { ok: true, ...r, estate });
+    return json(res, 200, { ok: true, ...r, estate, money });
   }
   // 🕊 "I'm here" — from the 30-day warning email or the trusted person's statement
   if (req.query.alive !== undefined && req.method === "GET") return alive(req, res, await db());

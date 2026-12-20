@@ -251,6 +251,19 @@
       ]
     },
     {
+      "source": "/finance/sw.js",
+      "headers": [
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/finance"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
       "source": "/portal-sw.js",
       "headers": [
         {

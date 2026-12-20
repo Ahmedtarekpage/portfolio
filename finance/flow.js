@@ -24,10 +24,10 @@ export function renderFlow(d) {
   const country = (cur, flag, name, line, tot) => `<div class="fl-cty ${d.where === cur ? 'on' : ''}"><b>${flag} ${name}</b><small>${line}</small><b>${tot}</b>${d.where === cur ? `<small>📍 ${L('إنت هنا', 'you live here')}</small>` : ''}</div>`;
 
   const debtLive = d.debt > 0.5
-    ? `<p class="fl-live">💳 ${L(`فاضل <b dir="ltr">${f(d.debt)}</b> Đ · اتسدّد ${f(d.paid)}`, `<b dir="ltr">${f(d.debt)}</b> AED left · ${f(d.paid)} paid`)}</p>${prog(d.paid, d.paid + d.debt, C.debt)}`
+    ? `<p class="fl-live">💳 ${L(`فاضل <b dir="ltr">${f(d.debt)}</b> ${d.sym} · اتسدّد ${f(d.paid)}`, `<b dir="ltr">${f(d.debt)}</b> ${d.sym} left · ${f(d.paid)} paid`)}</p>${prog(d.paid, d.paid + d.debt, C.debt)}`
     : `<p class="fl-live">✅ ${L('مفيش ديون', 'No debt')}</p>`;
-  const safeLive = `<p class="fl-live">🛟 ${L(`معاك <b dir="ltr">${f(d.stab)}</b> من ${f(d.cap)} Đ`, `<b dir="ltr">${f(d.stab)}</b> of ${f(d.cap)} AED`)} (${f(d.cap ? Math.min(100, d.stab / d.cap * 100) : 0, 1)}%)</p>${prog(d.stab, d.cap, C.safe)}`;
-  const goalLive = `<p class="fl-live">🏠🚗 ${L(`معاك <b dir="ltr">${f(d.goalHave)}</b> من ${f(d.goalOf)} Đ`, `<b dir="ltr">${f(d.goalHave)}</b> of ${f(d.goalOf)} AED`)}</p>${prog(d.goalHave, d.goalOf, C.goal)}`;
+  const safeLive = `<p class="fl-live">🛟 ${L(`معاك <b dir="ltr">${f(d.stab)}</b> من ${f(d.cap)} ${d.sym}`, `<b dir="ltr">${f(d.stab)}</b> of ${f(d.cap)} ${d.sym}`)} (${f(d.cap ? Math.min(100, d.stab / d.cap * 100) : 0, 1)}%)</p>${prog(d.stab, d.cap, C.safe)}`;
+  const goalLive = `<p class="fl-live">🏠🚗 ${L(`معاك <b dir="ltr">${f(d.goalHave)}</b> من ${f(d.goalOf)} ${d.sym}`, `<b dir="ltr">${f(d.goalHave)}</b> of ${f(d.goalOf)} ${d.sym}`)}</p>${prog(d.goalHave, d.goalOf, C.goal)}`;
 
   return `<div class="fl glass">
   <div class="fl-top"><div><h2>${L('كل دخل بيروح فين', 'Where every income goes')}</h2>

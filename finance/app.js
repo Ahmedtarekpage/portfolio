@@ -8,9 +8,10 @@ import { sfx, VOLS, haptic } from './sfx.js';
 import { renderAnalytics } from './analytics.js';
 import { renderFlow } from './flow.js';
 import { evaluate, plan, factsFor, run as runGoals } from './goals.js';
-import { essWizard } from './ess-wizard.js';
-import { xferWizard } from './xfer-wizard.js';
-import { renderLog, logCSV, LOG_F, txOrder, txTime, hereTz } from './logpage.js';
+// the step-by-step windows load the first time they open, so the first screen comes up faster (2026-12-20)
+const lazy = (file, name) => async (...a) => (await import(file))[name](...a);
+const essWizard = lazy('./ess-wizard.js', 'essWizard'), xferWizard = lazy('./xfer-wizard.js', 'xferWizard'), splitWizard = lazy('./split-wizard.js', 'splitWizard'), txEditor = lazy('./tx-edit.js', 'txEditor');
+import { renderLog, logCSV, filterTx, LOG_F, txOrder, txTime, hereTz } from './logpage.js';
 
 // 🎛 the owner's switches (S.use, behind the PIN). With the AI off nothing in this file reaches Claude:
 // every AI call goes through this fetch, which answers "off" itself instead of sending the request.
@@ -26,9 +27,9 @@ const fetch = (u, o) => {
 };
 // voice.js is its own module: it reads the switch from here
 Object.defineProperty(window, 'FLOOSY_USE', { configurable: true, get: () => ({ voice: S?.use?.voice !== false, ai: S?.use?.ai !== false }) });
-import { txEditor } from './tx-edit.js';
-import { splitWizard } from './split-wizard.js';
 import { sharkMode } from './shark-mode.js';
+import { ui2 } from './ui2.js';
+import { offline } from './offline.js';
 import { ASSETS, KINDS, mixFor, project, chartInvest, investFacts } from './invest.js';
 
 /* ───────────── أدوات صغيرة ───────────── */
@@ -131,7 +132,9 @@ try {
   if (r.ok && isApi) { const j = await r.json(); if (j && Array.isArray(j.tx)) { S = { ...seed(), ...j }; FILE.ok = true; FILE.rev = r.headers.get('X-Rev') || ''; } }
   else if (r.status === 404 && isApi) { FILE.ok = true; FILE.missing = true; } // السيرفر شغال والملف لسه ما اتعملش
   else if (r.status === 401 && HOSTED) { location.replace('/admin?next=finance'); await new Promise(() => {}); } // مش داخل: روح سجّل دخول
-} catch {}
+} catch { FILE.net = false; }
+// 📴 only when the owner switched "works without internet" on (offline.js): open from this device's copy, or bring back entries made while away
+if (HOSTED) { const o = offline.boot({ S, FILE }); if (o) { S = { ...seed(), ...o.data }; FILE.ok = true; FILE.missing = false; if (o.rev) FILE.rev = o.rev; FILE.resume = o.push; } else if (FILE.ok && !offline.dirty()) offline.keep(S, FILE, false); }
 const PENDING = 'floosy.pending';
 if (HOSTED) try {
   const p = JSON.parse(sessionStorage.getItem(PENDING) || 'null'); sessionStorage.removeItem(PENDING);
@@ -149,25 +152,30 @@ function setSaveInfo(ok) {
   const el = $('#saveInfo'); el.title = t; el.textContent = t.replace(/ على الموقع| to the site| في data\.json| to data\.json/, '').replace(/ \(شغّل server\.py\)| \(run server\.py\)/, '')
 }
 /** what is really left on every debt (the ledger replayed), for the estate statement the server builds */
-function estateSnap() { const R = replay(S, rate); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '' })); }
+function estateSnap() { const R = replay(S, rate); return debts().map(d => ({ id: d.id, name: d.name || '', item: d.item || '', kind: d.kind || 'other', cur: cOf(d), left: +dLeft(R, d).toFixed(2), phone: d.phone || '', email: d.email || '', ...(nx => nx ? { next: { date: nx.date, amt: +nx.amt.toFixed(2) } } : {})(dNext(R, d)) })); }
 // owner, 2026-12-03: the statement must always carry today's "left" — if the saved snapshot is missing or old, save it now
 setTimeout(() => { try { if (FILE.ok && JSON.stringify(estateSnap()) !== JSON.stringify(S.estateDebts || null)) save(); } catch {} }, 4000);
 function pushFile() {
   if (!FILE.ok) return setSaveInfo(false);
   // 🕊 the estate statement (api/_lib/estate.js) can't replay the ledger, so each save carries what is left on every debt
   try { S.estateDebts = estateSnap(); } catch {}
+  offline.keep(S, FILE, true);
   fetch(API.data, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': FILE.rev }, body: JSON.stringify(S) })
     .then(async r => {
       if (r.status === 401 && HOSTED) return expired();
-      if (r.status === 409) return adopt(await r.json(), r.headers.get('X-Rev'), true); // نافذة تانية حفظت قبلنا
-      if (r.ok) { FILE.rev = r.headers.get('X-Rev') || FILE.rev; FILE.missing = false; }
+      if (r.status === 409) { // نافذة تانية حفظت قبلنا
+        const j = await r.json(), m = offline.merge(j, S);
+        if (m) { S = { ...seed(), ...m.data }; FILE.rev = r.headers.get('X-Rev') || ''; seenTx(); render(); pushFile(); return toast(L(`📶 رجع النت: ضفت ${m.n} معاملة سجّلتها من غيره`, `📶 Back online: added ${m.n} entries you logged while away`)); }
+        return adopt(j, r.headers.get('X-Rev'), true);
+      }
+      if (r.ok) { FILE.rev = r.headers.get('X-Rev') || FILE.rev; FILE.missing = false; FILE.net = true; offline.keep(S, FILE, false); }
       setSaveInfo(r.ok);
-    }).catch(() => setSaveInfo(false));
+    }).catch(() => { FILE.net = false; setSaveInfo(false); });
 }
 /** خُد أحدث نسخة من الملف بدل اللي في النافذة دي */
 function adopt(j, rev, lost) {
   if (!j || !Array.isArray(j.tx)) return;
-  S = { ...seed(), ...j }; FILE.rev = rev || ''; seenTx();
+  S = { ...seed(), ...j }; FILE.rev = rev || ''; seenTx(); offline.keep(S, FILE, false);
   keep();
   render(); setSaveInfo(true);
   toast(lost ? L('⚠️ البيانات اتغيّرت من نافذة تانية، فحمّلت الأحدث. كرّر آخر تعديل عملته هنا.', '⚠️ The data changed in another window, so I loaded the latest. Redo the last change you made here.') : L('🔄 حمّلت أحدث بيانات من الملف', '🔄 Loaded the latest data from the file'));
@@ -175,12 +183,14 @@ function adopt(j, rev, lost) {
 /** لما ترجع للنافذة: لو الملف اتغيّر من مكان تاني، حمّله */
 async function syncFile() {
   if (!FILE.ok || document.hidden) return;
+  if (offline.dirty()) return pushFile(); // entries made without internet go up first
   try {
     const r = await fetch(API.data, { cache: 'no-store' });
     if (r.status === 401 && HOSTED) return expired();
     const rev = r.headers.get('X-Rev') || '';
     if (r.ok && rev && rev !== FILE.rev && !document.activeElement?.classList?.contains('ed')) adopt(await r.json(), rev, false);
-  } catch {}
+    if (r.ok) FILE.net = true;
+  } catch { FILE.net = false; }
 }
 // أسعار العملات بتتحفظ في المتصفح بس، عشان تحديثها كل دقيقة ما يكتبش فوق الملف
 const saveLocal = () => { keep(); };
@@ -206,6 +216,9 @@ const save = () => {
   clearTimeout(FILE.t); FILE.t = setTimeout(pushFile, 250);
 };
 const rate = c => S.rates[c] ?? 1;
+// 🆕 the simple layout (ui2.js) is the default; Settings can bring the older one back (floosy.ui = old)
+const NEWUI = (() => { try { return localStorage.getItem('floosy.ui') !== 'old'; } catch { return true; } })();
+let U2 = null;
 const UI = { open: new Set(['v-growth']), goldLive: false, prevTotal: 0 };
 
 /* ───────────── الحسابات المشتقة ───────────── */
@@ -239,6 +252,12 @@ function baseState(c) {
 }
 /** the currency the cards are drawn in: the country picked, or the main currency of where you are */
 const drawCur = () => cardView() !== 'ALL' ? cardView() : mainCur();
+/** everything, all countries together, in the main currency (the log and the charts) */
+function inMain(fn) {
+  if (S.only || S.base || mainCur() === 'AED') return fn(ctx());
+  const real = S, R0 = UI.R;
+  try { S = baseState(mainCur()); return fn(ctx()); } finally { S = real; UI.R = R0; }
+}
 /** draw `fn` with every number in that one currency (no AED next to EGP on the same screen) */
 function inView(fn) {
   if (S.only || S.base) return fn(ctx());
@@ -729,8 +748,13 @@ function todos(c) {
   for (const tx of S.tx.filter(x => x.type === 'income').slice(-6).reverse()) {
     const r = R.rows[tx.id]; if (!r) continue;
     const k = 1 / r.r, src = L(`من ${esc(tx.note || 'دخل')} · ${tx.date}`, `From ${esc(tx.note || 'income')} · ${tx.date}`);
+    // the debts THIS income paid (not the debt that is first in line today), with the amount in the debt's own currency when it differs
+    const payLine = () => {
+      const ds = debts().filter(d => (r.paidTo?.[d.id] || 0) > 0.5), one = d => `${money(r.paidTo[d.id] * k, tx.cur)}${cOf(d) !== cOf(tx) ? ` (${money(r.paidTo[d.id] / rate(cOf(d)), cOf(d))})` : ''}`;
+      return ds.length ? L(`حوّل ${ds.map(d => `${one(d)} لـ${esc(dNm(d))}`).join(' و ')}`, `Send ${ds.map(d => `${one(d)} to ${esc(dNm(d))}`).join(' and ')}`) : L(`حوّل ${money(r.debtPay * k, tx.cur)} لـ${esc(dName())}`, `Send ${money(r.debtPay * k, tx.cur)} to ${esc(dName())}`);
+    };
     [['sad', r.sadaqa, L(`طلّع ${money(r.sadaqa * k, tx.cur)} صدقة`, `Give ${money(r.sadaqa * k, tx.cur)} as sadaqa`), '🤲'],
-     ['debt', r.debtPay, cOf(tx) !== 'AED' ? L(`حوّل ${money(r.debtPay * k, tx.cur)} لدرهم وادفعهم في ${esc(dName())}`, `Convert ${money(r.debtPay * k, tx.cur)} to AED and pay ${esc(dName())}`) : L(`حوّل ${money(r.debtPay * k, tx.cur)} لـ${esc(dName())}`, `Send ${money(r.debtPay * k, tx.cur)} to ${esc(dName())}`), '💳'],
+     ['debt', r.debtPay, payLine(), '💳'],
      ['stab', r.d.stability, L(`حط ${money(r.d.stability * k, tx.cur)} في حساب الأمان`, `Put ${money(r.d.stability * k, tx.cur)} in your safety account`), '🛟'],
      ['goal', r.d.goal || 0, L(`حط ${money((r.d.goal || 0) * k, tx.cur)} في حساب هدف البيت والعربية 🏠🚗`, `Put ${money((r.d.goal || 0) * k, tx.cur)} in the house + car goal account 🏠🚗`), '🏠'],
      ['inv', r.invest, L(`استثمر ${money(r.invest * k, tx.cur)}`, `Invest ${money(r.invest * k, tx.cur)}`), '📈'],
@@ -814,9 +838,11 @@ function cardCTA(c) {
 
 function cardMonth(c) {
   const { R, mo, planned, planI: I } = c, E = c.Ec, p = c.plan;
+  // money carried from the last cycle (and transfers in) is not this month's income, so it gets its own line and the shares add up to 100%
+  const fromInc = S.tx.reduce((a, t) => a + (t.type === 'income' && periodOf(t.date, paydayOf(S)) === c.ym ? R.rows[t.id]?.d?.essentials || 0 : 0), 0), carried = planned ? 0 : mo.essAlloc - fromInc;
   const v = planned
     ? { essentials: p.essentials, debt: p.debt, invest: p.invest, stability: p.stability, reward: p.reward, goal: p.goal || 0 }
-    : { essentials: mo.essAlloc, debt: mo.alloc.debt, invest: mo.alloc.growth, stability: mo.alloc.stability, reward: mo.alloc.reward, goal: mo.alloc.goal || 0 };
+    : { essentials: Math.max(0, mo.essAlloc - carried), debt: mo.alloc.debt, invest: mo.alloc.growth, stability: mo.alloc.stability, reward: mo.alloc.reward, goal: mo.alloc.goal || 0 };
   const mode = planned ? p.mode : mo.mode, left = I - E;
   const seg = [['essentials', v.essentials], ['growth', v.debt + v.invest], ['stability', v.stability], ...(v.goal > 0.5 ? [['goal', v.goal]] : []), ['reward', v.reward]];
   const eq = mode === 'A'
@@ -846,6 +872,7 @@ function cardMonth(c) {
     <div class="buckets">
       ${seg.map(([k, x]) => `<div class="bk" style="--c:${BX[k].c}"><span>${BX[k].i} ${BX[k].n}</span><b dir="ltr">${MCn(x)} <small>${mainK().s}</small></b><small>${I ? fmt(x / I * 100, 1) : 0}%</small><em>${fx[k] ?? ''}</em></div>`).join('')}
     </div>
+    ${Math.abs(carried) > 0.5 ? `<p class="note">↩️ ${carried > 0 ? L(`وفوق ده <b dir="ltr">${MC(carried)}</b> في الأساسيات من الشهر اللي فات أو تحويلات، مش من دخل الشهر ده.`, `On top of that, <b dir="ltr">${MC(carried)}</b> in Essentials came from last month or transfers, not from this month's income.`) : L(`واتنقل <b dir="ltr">${MC(-carried)}</b> من الأساسيات لمكان تاني.`, `And <b dir="ltr">${MC(-carried)}</b> moved out of Essentials.`)}</p>` : ''}
     <p class="why">${why}</p>
     ${mode === 'A' ? `<div class="chips-c"><span class="chipc bad">${L('عجز', 'Deficit')} ${fmt(E - I)}</span></div>` : `<div class="chips-c"><span class="chipc">${L('الدخل', 'Income')} ${fmt(I)}</span><span class="chipc warn">− ${L('أساسيات', 'Essentials')} ${fmt(E)}</span><span class="chipc good">= ${L('الباقي', 'Remainder')} ${fmt(left)}</span></div>`}
     ${v.debt > 0.5 ? `<p class="note">💳 ${L(`عندك دين، فمن نصيب النمو <b>${fmt(v.debt)}</b> رايحين لـ${esc(dName())}${v.invest > 0.5 ? ` و<b>${fmt(v.invest)}</b> استثمار` : ''}. فاضل عليه ${fmt(R.debt)}.`, `You have debt, so from the Growth share <b>${fmt(v.debt)}</b> goes to ${esc(dName())}${v.invest > 0.5 ? ` and <b>${fmt(v.invest)}</b> to investing` : ''}. ${fmt(R.debt)} still owed.`)}</p>` : ''}
@@ -982,7 +1009,7 @@ function cardDebts(R) {
           : person && d.hide !== false ? `<b class="dmask" title="${L('الاسم مستخبي', 'The name is hidden')}">${esc(dMask(d.name))}</b>` : ed(`debts:${d.id}:name`, d.name)}
         ${person && d.name ? `<button class="pill" data-dhide="${d.id}" title="${L('اخفي / اظهر الاسم', 'Hide / show the name')}">${d.hide !== false ? '🙈' : '👁'}</button>` : ''}
         <button class="pill" data-dcur="${d.id}" title="${L('عملة الدين: دوس تغيّرها', "The debt's currency: tap to change it")}">${CUR[cu].f} ${CUR[cu].s}</button>
-        ${cu !== 'AED' ? `<small class="dfx" dir="ltr">1 ${CUR[cu].s} = ${MC(rate(cu), 3)}</small>` : ''}
+        ${cu !== (S.base || mainCur()) ? `<small class="dfx" dir="ltr">1 ${CUR[cu].s} = ${MC(rate(cu), 3)}</small>` : ''}
         <button class="pill" data-dcontact="${d.id}" title="${L('رقم وإيميل اللي ليه الدين — بيروحوا في كشف الأمانة', "Who it is owed to: phone and email, for the estate statement")}">📇${d.phone ? '✓' : d.kind === 'person' ? '❗' : d.email ? '✓' : ''}</button>
         ${UI.dcontact === d.id ? `<span class="dplan"><label>📞 ${dPhone(d)}</label><label>✉️ <input type="email" dir="ltr" data-demail="${d.id}" value="${esc(d.email || '')}" placeholder="support@…"></label></span>` : ''}
         ${person ? `<button class="pill" data-dmore="${d.id}" title="${L('نفس الشخص بعملة تانية', 'The same person in another currency')}">＋ ${L('عملة تانية', 'Another currency')}</button>` : ''}
@@ -1018,16 +1045,16 @@ function cardWallets(c) {
         <small>${ed(`holdings:${h.id}:amount`, h.amount, { n: true, d: 2 })} ${h.cur === 'XAU' ? `${L('جرام عيار', 'g, karat')} ${ed(`holdings:${h.id}:karat`, h.karat || 24, { n: true })}` : CUR[h.cur].n}</small></div>
       <button class="pill ${h.spare ? 'on' : ''}" data-toggle="${h.id}" title="${L('بيتحسب في أنهي بند', 'Which bucket it counts in')}">${h.spare ? L('🛟 أمان', '🛟 Safety') : L('📈 نمو', '📈 Growth')}</button>
       <b dir="ltr">${fmt(holdingValue(h, rate))}</b>${del(`holdings:${h.id}`)}</li>`).join('');
-  const total = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0), ess = c.mo.essAlloc - c.mo.essSpent;
+  const ess = c.mo.essAlloc - c.mo.essSpent, total = R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0) + ess, base = S.base || 'AED'; // the same "you have" as everywhere else (2026-12-20)
   return card('c-wal', L('👛 المحافظ والعملات', '👛 Wallets & currencies'), `
     <div class="scroll"><table class="tbl"><thead><tr><th>${L('العملة', 'Currency')}</th><th>📈 ${L('نمو', 'Growth')}</th><th>🛟 ${L('أمان', 'Safety')}</th><th>🎉 ${L('فلوس حرّة', 'Fun free money')}</th><th>${L('الإجمالي', 'Total')}</th><th>🤲 ${L('صدقة', 'Sadaqa')}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <h3>${L('أصول معاك', 'Assets you hold')}</h3>
     <ul class="list" data-list="holdings">${holds}</ul>
     <button class="add" data-add="holdings">${L('＋ أصل (دهب أو عملة)', '＋ Asset (gold or currency)')}</button>
-    <div class="sumline"><span>${L('الإجمالي', 'Total')}</span><b dir="ltr">${fmt(total)}</b><small>${L('درهم', 'AED')} ≈ ${fmt(total / rate('EGP'))} ${L('جنيه', 'EGP')} ≈ ${fmt(total / rate('USD'))} ${L('دولار', 'USD')}</small></div>
+    <div class="sumline"><span>${L('الإجمالي', 'Total')}</span><b dir="ltr">${fmt(total / rate(mainCur()))}</b><small>${CUR[mainCur()].n}${['AED', 'EGP', 'USD'].filter(k => k !== mainCur()).map(k => ` ≈ ${fmt(total / rate(k))} ${CUR[k].n}`).join('')}</small></div>
     ${cardDebts(R)}
-    <div class="sumline"><span>${L('الصافي', 'Net')}</span><b dir="ltr" class="${total + ess - R.debt < -0.5 ? 'neg' : ''}">${fmt(total + ess - R.debt)}</b></div>
-    <div class="chips-c"><span class="chipc good">+ ${fmt(total)} ${L('في المحافظ', 'in wallets')}</span>${ess > 0.5 ? `<span class="chipc warn">+ ${fmt(ess)} ${L('فاضل من الأساسيات', 'left from Essentials')}</span>` : ''}${R.debt > 0.5 ? `<button type="button" class="chipc bad" data-debtview>− ${fmt(R.debt)} ${L('دين', 'debt')} ›</button>` : ''}</div>
+    <div class="sumline"><span>${L('الصافي', 'Net')}</span><b dir="ltr" class="${total - R.debt < -0.5 ? 'neg' : ''}">${fmt(total - R.debt)}</b></div>
+    <div class="chips-c"><span class="chipc good">+ ${fmt(total - ess)} ${L('في المحافظ', 'in wallets')}</span>${ess > 0.5 ? `<span class="chipc warn">+ ${fmt(ess)} ${L('فاضل من الأساسيات', 'left from Essentials')}</span>` : ''}${R.debt > 0.5 ? `<button type="button" class="chipc bad" data-debtview>− ${fmt(R.debt)} ${L('دين', 'debt')} ›</button>` : ''}</div>
     <h3>${L('الأسعار', 'Rates')} <small>${UI.goldLive ? L('🟢 الدهب لايف كل 5 دقايق', '🟢 Gold live every 5 min') : L('🟡 آخر سعر محفوظ', '🟡 Last saved price')} · ${L('العملات', 'Currencies')} ${UI.fxLive ? '🟢 ' : ''}${esc(S.fxDate || L('محفوظة', 'saved'))} · ${L('دوس على الرقم لو عايز تعدّله', 'tap a number to edit it')}${Object.keys(S.manual).length ? ` · <button class="pill" data-live>${L('رجّع اللايف', 'Back to live')}</button>` : ''}</small></h3>
     <div class="rates"><span>🇦🇪 1 ${L('درهم', 'AED')} = ${ed('rates:EGP:inv', 1 / rate('EGP'), { n: true, d: 2 })} ${L('جنيه', 'EGP')} 🇪🇬</span>${['USD', 'EUR', 'SAR'].map(cu => `<span>1 ${CUR[cu].n} = ${ed(`rates:${cu}:v`, rate(cu), { n: true, d: 4 })} ${L('د', 'AED')}</span>`).join('')}
       <span>🥇 ${L('جرام 24', '24K gram')} = ${ed('rates:XAU:v', rate('XAU'), { n: true, d: 2 })} ${L('د', 'AED')}</span></div>`, 'wide');
@@ -1106,7 +1133,7 @@ const FLAG = { AED: '🇦🇪', EGP: '🇪🇬' };
 const safeName = q => q ? L(`${FLAG[q.cur] || ''} ${q.months} شهور أمان (${q.cur === 'EGP' ? 'مصر' : q.cur === 'AED' ? 'الإمارات' : q.cur})`, `${FLAG[q.cur] || ''} ${q.months} months of Safety (${q.cur === 'EGP' ? 'Egypt' : q.cur === 'AED' ? 'UAE' : q.cur})`) : L('هدف الأمان', 'Safety target');
 const safeHow = q => q ? `${q.months} × ${fmt(q.monthly)} ${CUR[q.cur]?.s || q.cur} = <b dir="ltr">${fmt(q.amount)} ${CUR[q.cur]?.s || q.cur}</b>${q.cur !== 'AED' ? ` (≈ ${MC(q.aed)})` : ''} · ${L('حسب إنت عايش فين', 'depends on where you live')}` : '';
 const spareList = R => [
-  ...(rate('EGP') > 0 && SAFE_EGP() * rate('EGP') < R.lastSpare - 0.5 ? [{ id: 'egp', name: L(`🇪🇬 أول ${fmt(SAFE_EGP())} جنيه`, `🇪🇬 First ${fmt(SAFE_EGP())} EGP`), amt: SAFE_EGP() * rate('EGP'), how: L(`${fmt(SAFE_EGP())} جنيه بسعر النهارده (1 جنيه = ${MC(rate('EGP'), 4)}) — محطة على سكة هدف الـ${SAFE_MONTHS} شهور`, `${fmt(SAFE_EGP())} EGP at today's rate (1 EGP = ${MC(rate('EGP'), 4)}) — a milestone on the way to the ${SAFE_MONTHS}-month goal`) }] : []),
+  ...(rate('EGP') > 0 && SAFE_EGP() * rate('EGP') < R.lastSpare - 0.5 ? [{ id: 'egp', name: L(`🇪🇬 أول ${fmt(SAFE_EGP())} جنيه`, `🇪🇬 First ${fmt(SAFE_EGP())} EGP`), amt: SAFE_EGP() * rate('EGP'), how: L(`${fmt(SAFE_EGP())} جنيه${mainCur() === 'EGP' ? '' : ` بسعر النهارده (1 جنيه = ${MC(rate('EGP'), 4)})`} — محطة على سكة هدف الـ${SAFE_MONTHS} شهور`, `${fmt(SAFE_EGP())} EGP${mainCur() === 'EGP' ? '' : ` at today's rate (1 EGP = ${MC(rate('EGP'), 4)})`} — a milestone on the way to the ${SAFE_MONTHS}-month goal`) }] : []),
   { id: 'm5', name: safeName(R.safe), amt: R.lastSpare, how: safeHow(R.safe) },
 ];
 /** تاريخ متوقع لكل محطة أمان: بنمشّي الشهور الجاية بنفس القواعد (المرتب المتوقع + متوسط الدخل الجانبي، والدين بيتسد الأول) */
@@ -1124,6 +1151,19 @@ function spareDates(c) {
     P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
   }
   return { at: amt => out.get(amt) || null, sideAvg, SH, salary: pi.none ? 0 : +S.salary || 0 };
+}
+/** the one date every screen shows for "debt-free": the same month-by-month run as the Safety dates and the forecast (2026-12-20) */
+function debtFreeDate(c) {
+  const { R } = c, pd = paydayOf(S), pi = payInfo(c), n0 = new Date(), SH = sideHalf(S, R, c.ym, rate);
+  let debt = R.debt, stab = R.stabilityAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next);
+  if (debt <= 0.5) return null;
+  for (let i = 0; i < 480; i++) {
+    const a = splitIncome({ net: (salaryFor(P).amount + SH.half) * (1 - (debt > SAD_DEBT * rate('AED') ? 0 : c.sadFull)), need: R.E, E: R.E, debtOn: true, stab, starter: R.starter, cap: R.lastSpare, debt });
+    debt -= Math.min(a.growth, debt); stab += a.stability;
+    if (debt <= 0.5) return { date: new Date(P), n: i + 1 };
+    P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
+  }
+  return null;
 }
 /* 🏠🚗 (owner, 2026-12-14) حصّالة هدف البيت والعربية في مصر: بتاخد نصيبها بعد ما الأمان يكمل */
 const HOUSE_GOAL = () => (+S.houseGoal > 0 ? +S.houseGoal : 1150000) * rate('AED'); // the goal is in AED
@@ -1301,11 +1341,11 @@ function cardInvest(c) {
   const { R, exp, expI } = c, g = exp.growth;
   let head;
   if (R.debt <= 0.5) head = `<div class="big-num" style="--c:${B.growth.c}"><small>${L('مفيش ديون ✅ تقدر تبدأ من دلوقتي', 'No debt ✅ You can start right now')}</small><b dir="ltr">${fmt(exp.invest)}</b><small>${L('درهم نصيب النمو المتوقع كل شهر', 'AED expected Growth share every month')}</small></div>`;
-  else if (g <= 0.5) head = `<div class="big-num" style="--c:#f87171"><small>${L('الاستثمار لسه مش ظاهر', "Investing isn't in sight yet")}</small><b>—</b><small>${L(`الدخل المتوقع (${fmt(expI)}) لازم يعدّي الأساسيات (${fmt(R.E)}) الأول`, `Expected income (${fmt(expI)}) has to exceed Essentials (${fmt(R.E)}) first`)}</small></div>`;
+  else if (!debtFreeDate(c)) head = `<div class="big-num" style="--c:#f87171"><small>${L('الاستثمار لسه مش ظاهر', "Investing isn't in sight yet")}</small><b>—</b><small>${L(`الدخل المتوقع (${fmt(expI)}) لازم يعدّي الأساسيات (${fmt(R.E)}) الأول`, `Expected income (${fmt(expI)}) has to exceed Essentials (${fmt(R.E)}) first`)}</small></div>`;
   else {
-    const n = Math.ceil(R.debt / g);
-    head = `<div class="big-num" style="--c:${B.growth.c}"><small>${L('هتبدأ تستثمر تقريبًا في', "You'll start investing around")}</small><b>${monthName(addMonths(new Date(), n))}</b>
-      <small>${L(`باقي الدين ${fmt(R.debt)} ÷ نصيب النمو ${fmt(g)} في الشهر = ${plural(n, 'شهر', 'شهرين', 'شهور', 'شهر')} · بيتحدث مع كل معاملة`, `Remaining debt ${fmt(R.debt)} ÷ Growth share ${fmt(g)} a month = ${EN_N(n, 'month')} · updates with every transaction`)}</small></div>`;
+    const { n, date } = debtFreeDate(c);
+    head = `<div class="big-num" style="--c:${B.growth.c}"><small>${L('هتبدأ تستثمر تقريبًا في', "You'll start investing around")}</small><b>${monthName(date)}</b>
+      <small>${L(`لما باقي الدين (${MC(R.debt)}) يخلص، بعد ${plural(n, 'دورة', 'دورتين', 'دورات', 'دورة')} · بيتحدث مع كل معاملة`, `When the remaining debt (${MC(R.debt)}) is paid, after ${EN_N(n, 'cycle')} · updates with every transaction`)}</small></div>`;
   }
   const { mix, p } = investPlan(c), m = p.monthly, at5 = p.at(60), at10 = p.at(120);
   const planBox = m > 0.5 ? `<h3>${L(`🧭 الخطة من الكتاب: ${mix.n}`, `🧭 The plan from the book: ${mix.n}`)}</h3>
@@ -1536,7 +1576,7 @@ function heroRest(c) {
       <small>${L(`فاضل ${MC(amt - R.stabilityAED)}`, `${MC(amt - R.stabilityAED)} left`)}${dt ? ` · ${L('المتوقع', 'Expected')} ${monthName(dt)}` : ''}</small></div>`;
   }
   const ess = c.planI ? c.Ec / c.planI : 0;
-  const inv = R.debt <= 0.5 ? L('بدأ ✅', 'Started ✅') : c.exp.growth > 0.5 ? monthName(addMonths(new Date(), Math.ceil(R.debt / c.exp.growth))) : '—';
+  const inv = R.debt <= 0.5 ? L('بدأ ✅', 'Started ✅') : debtFreeDate(c) ? monthName(debtFreeDate(c).date) : '—';
   return `${goal}
     <button class="main-cta" ${t.act ? `data-act="${t.act}"` : 'data-go="c-cta"'}><span class="ci">${t.i}</span><span class="ct"><strong>${t.h}</strong><small>${t.s}</small></span><span class="arrow">${L('←', '→')}</span></button>
     <div class="stats">
@@ -1559,10 +1599,11 @@ $('#foot').addEventListener('click', e => {
 });
 
 /* ───────────── 🧭 القاعدة: صورة "كل دخل بيروح فين" والمرحلة اللي إنت فيها (طلب صاحب الحساب، 2026-12-14) ───────────── */
-function renderFlowPage(c) {
+function renderFlowPage() { inMain(flowHTML); }
+function flowHTML(c) {
   const R = c.R, last = S.tx.filter(x => x.type === 'income').sort((a, b) => b.date.localeCompare(a.date))[0];
   const stage = R.debt > 0.5 ? 'debt' : R.stabilityAED < R.lastSpare - 0.5 ? 'safe' : 'earn';
-  $('#flow').innerHTML = renderFlow({ stage, how: howOf(last), where: R.safe?.cur || 'AED', debt: R.debt, paid: R.paid, stab: R.stabilityAED, cap: R.lastSpare, goalHave: Math.max(0, R.goalAED || 0), goalOf: HOUSE_GOAL(), fmt });
+  $('#flow').innerHTML = renderFlow({ stage, how: howOf(last), where: R.safe?.cur || 'AED', debt: R.debt, paid: R.paid, stab: R.stabilityAED, cap: R.lastSpare, goalHave: Math.max(0, R.goalAED || 0), goalOf: HOUSE_GOAL(), fmt, sym: CUR[S.base || 'AED'].s });
 }
 /* ───────────── التحليلات ───────────── */
 function analyticsData(c) {
@@ -1633,7 +1674,7 @@ function analyticsData(c) {
         const k = dWho(q.d), n = who.get(k) - 1; who.set(k, n); if (n > 0) continue; // نفس الشخص في أكتر من عملة: لما آخر واحد فيهم يخلص
         const all = dq.filter(z => dWho(z.d) === k), tot = all.reduce((a, z) => a + z.start, 0), cu = cOf(q.d);
         events.push({ t, i: dAvatar(q.d, 34), h: L(`${esc(q.d.name)}${q.d.item ? ` (${esc(q.d.item)})` : ''} يخلص ✅`, `${esc(q.d.name)}${q.d.item ? ` (${esc(q.d.item)})` : ''} paid off ✅`),
-          s: L(`باقي دلوقتي ${MC(tot)}${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · بيخلص بعد ${plural(i + 1, 'قبض', 'قبضين', 'قبضات', 'قبض')} من مرتبك`, `${MC(tot)} left now${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · done after ${EN_N(i + 1, 'payday')}`), kind: 'win' });
+          s: L(`باقي دلوقتي ${MC(tot)}${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · بيخلص بعد ${pi.none ? plural(i + 1, 'دورة', 'دورتين', 'دورات', 'دورة') : plural(i + 1, 'قبض', 'قبضين', 'قبضات', 'قبض') + ' من مرتبك'}`, `${MC(tot)} left now${cu !== 'AED' ? ` (≈ ${fmt(tot / rate(cu))} ${CUR[cu]?.s ?? cu})` : ''} · done after ${EN_N(i + 1, pi.none ? 'cycle' : 'payday')}`), kind: 'win' });
       }
     }
     return paid;
@@ -1677,6 +1718,7 @@ function analyticsData(c) {
   };
 }
 const AH = {
+  get sym() { return CUR[S.base || 'AED'].s; },
   fmt, esc, month: monthName,
   short: d => d.toLocaleDateString(LOC(), { month: 'short', year: '2-digit' }),
   day: d => d.toLocaleDateString(LOC(), { day: 'numeric', month: 'short', year: 'numeric' }),
@@ -1684,7 +1726,7 @@ const AH = {
 // ⚡ (owner, 2026-12-04: "analytics has to be realtime") بتترسم تاني مع أي معاملة أو حفظ من جهاز تاني (كل 8 ثواني وإنت عليها) أو سعر جديد (كل دقيقة)
 function renderStats(c) {
   const sy = scrollY;
-  $('#stats').innerHTML = `<p class="live-at">🟢 ${L('لايف', 'Live')} · ${L('اتحدّثت', 'updated')} <b dir="ltr">${new Date().toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</b> · ${L('بتتحدث لوحدها مع كل معاملة وكل سعر جديد', 'updates by itself with every transaction and every new rate')}</p>` + renderAnalytics(analyticsData(c), AH);
+  $('#stats').innerHTML = `<p class="live-at">🟢 ${L('لايف', 'Live')} · ${L('اتحدّثت', 'updated')} <b dir="ltr">${new Date().toLocaleTimeString(L('ar-EG', 'en-GB'), { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</b> · ${L('بتتحدث لوحدها مع كل معاملة وكل سعر جديد', 'updates by itself with every transaction and every new rate')}</p>` + inMain(v => renderAnalytics(analyticsData(v), AH));
   if (Math.abs(scrollY - sy) > 2) scrollTo(0, sy);
 }
 setInterval(() => { if ((UI.page === 'stats' || UI.page === 'log') && !document.hidden) syncFile(); }, 8000);
@@ -1692,7 +1734,7 @@ setInterval(() => { if ((UI.page === 'stats' || UI.page === 'log') && !document.
 /* ───────────── صفحة السجل: كل المعاملات بأسعارها، بفلتر الوقت والنوع والعملة (logpage.js) ───────────── */
 UI.logF = LOG_F();
 const LH = () => ({
-  L, fmt, esc, CUR, B, rate, cOf, today, iso,
+  L, fmt, esc, CUR, B, rate, cOf, today, iso, base: S.base || 'AED',
   cycleStart: () => { const pd = paydayOf(S); return `${periodOf(today(), pd)}-${String(pd).padStart(2, '0')}`; },
   itemName: id => S.essentials.find(e => e.id === id)?.name || '',
   debtName: id => debts().find(d => d.id === id)?.name || dName(),
@@ -1729,7 +1771,7 @@ async function editTx(id) {
 }
 function renderLogs(c) {
   const keep = document.activeElement?.matches?.('[data-lq]') ? document.activeElement.selectionStart : null;
-  $('#logs').innerHTML = renderLog(S.tx, c.R, UI.logF, LH());
+  $('#logs').innerHTML = inMain(v => renderLog(S.tx, v.R, UI.logF, LH()));
   if (keep != null) { const q = $('#logs [data-lq]'); q.focus(); q.setSelectionRange(keep, keep); }
 }
 $('#logs').addEventListener('click', e => {
@@ -2064,6 +2106,7 @@ function render() {
   const p = c.plan, tot = c.planI || 1;
   for (const k in wal) wal[k].share = p[k] / tot;
   scene?.setWallets(wal);
+  try { U2?.draw(); } catch (e) { console.error(e); }
 }
 function countUp(el, from, to) {
   const t0 = performance.now(), dur = 700;
@@ -2216,7 +2259,7 @@ function commit(el) {
   else if (coll === 'debts' && field === 'left') setDebtLeft(id, v);
   else if (coll === 'essentials' && field.startsWith('w_')) { const it = S.essentials.find(x => x.id === id); if (!it?.where) return; it.where[field.slice(2)] = v; }
   else if (coll === 'rates') { if (v <= 0) return render(); S.rates[id] = field === 'inv' ? 1 / v : v; S.manual[id] = true; }
-  else { const it = S[coll].find(x => x.id === id); if (!it) return; if (it[field] === v) return; it[field] = v; }
+  else { const it = S[coll].find(x => x.id === id); if (!it) return; if (it[field] === v) return; it[field] = v; if (coll === 'fun' && field === 'cost' && it.costN != null) { if (it.saved) it.saved *= rate(funCu(it)); delete it.costN; delete it.cu; } }
   save(); render(); toast(pick(JOKES.ok)); sfx.edit();
 }
 const NEW = {
@@ -2243,6 +2286,188 @@ function essSplit(c) {
     // الفلوس اللي ينفع تتصرف لحد آخر الدورة: فلوس الدورة دي + اللي فوق المطلوب − اللي اتصرف (سالب = كلت من فلوس الـ10 أيام)
     avail: nowHave + extra - spent, short: Math.max(0, Ec + En - alloc) };
 }
+
+/** what the simple layout (ui2.js) can log without the chat questions: same entries as flowSpend */
+function logSpend({ item, amount, cur, desc, from }) {
+  if (from && from !== cur) { desc = [desc, `${fmt(amount, 2)} ${CUR[cur].s}`].filter(Boolean).join(' · '); amount = inCur(amount, cur, from); cur = from; } // paid with another wallet: that one goes down
+  const e = item && S.essentials.find(x => x.id === item), bucket = e ? 'essentials' : 'reward', undo = JSON.stringify(S);
+  S.tx.push({ id: uid(), date: today(), type: 'expense', bucket, item: e ? e.id : null, amount, cur, rate: rate(cur), cat: BX[bucket].n, sub: e ? e.name : '', note: e ? e.name : BX[bucket].n, ...(desc ? { desc: desc.slice(0, 140) } : {}) });
+  save(); render(); sfx.spend(); return undo;
+}
+/* 🔁 repeating expenses (owner, 2026-12-20): S.recur = [{ id, name, item | null, amount, cur, day, auto, from, last }].
+   auto: logged by itself on its day. Otherwise it waits in the alerts for one tap. `last` = the last month handled. */
+const recurList = () => (Array.isArray(S.recur) ? S.recur : []);
+function recurDue(r) { // the dates that came and were not handled yet
+  const out = [], t = today(), add = (ym, n) => { let [y, m] = ym.split('-').map(Number); m += n; return `${y + Math.floor((m - 1) / 12)}-${String((m - 1) % 12 + 1).padStart(2, '0')}`; };
+  let ym = r.last ? add(r.last, 1) : r.from.slice(0, 7);
+  for (let i = 0; i < 24 && ym <= t.slice(0, 7); i++, ym = add(ym, 1)) {
+    const [y, m] = ym.split('-').map(Number), date = `${ym}-${String(Math.min(r.day, new Date(y, m, 0).getDate())).padStart(2, '0')}`;
+    if (date >= r.from && date <= t) out.push({ ym, date });
+  }
+  return out;
+}
+function recurLog(r, d) {
+  const e = r.item && S.essentials.find(x => x.id === r.item), p = periodOf(d.date, paydayOf(S));
+  r.last = d.ym;
+  if (e && !e.daily && (prepaid(e, p) || S.tx.some(t => t.epaid === p && t.item === e.id))) return false; // already paid by hand this cycle
+  S.tx.push({ id: uid(), date: d.date, type: 'expense', bucket: e ? 'essentials' : 'reward', item: e ? e.id : null, amount: r.amount, cur: r.cur, rate: rate(r.cur), cat: BX[e ? 'essentials' : 'reward'].n, sub: e ? e.name : r.name, note: r.name, recur: r.id, ...(e && !e.daily ? { epaid: p } : {}) });
+  return true;
+}
+function runRecur() {
+  if (!FILE.ok || FILE.missing) return;
+  const undo = JSON.stringify(S), done = []; let seen = 0;
+  for (const r of recurList()) if (r.auto) for (const d of recurDue(r)) { seen++; if (recurLog(r, d)) done.push(`${esc(r.name)} ${fmt(r.amount, 2)} ${CUR[r.cur]?.s || ''}`); }
+  if (!seen) return;
+  save(); render();
+  if (done.length) toast(L(`اتسجّل لوحده: ${done.join('، ')}`, `Logged by itself: ${done.join(', ')}`), undo);
+}
+function recurAct(id, what, x) { // 'save' | 'del' | 'log' | 'skip'
+  const undo = JSON.stringify(S), r = recurList().find(q => q.id === id);
+  if (what === 'save') { S.recur = recurList().slice(); const n = { ...(r || { id: uid(), from: today() }), ...x }; const i = S.recur.findIndex(q => q.id === n.id); if (i < 0) S.recur.push(n); else S.recur[i] = n; save(); render(); runRecur(); return; }
+  if (!r) return;
+  if (what === 'del') { S.recur = S.recur.filter(q => q !== r); save(); render(); return toast(L('اتشال. المعاملات القديمة زي ما هي', 'Removed. Old entries stay'), undo); }
+  const d = recurDue(r)[0]; if (!d) return;
+  if (what === 'log') recurLog(r, d); else r.last = d.ym;
+  save(); render(); toast(what === 'log' ? L(`اتسجّل ${esc(r.name)}`, `Logged ${esc(r.name)}`) : L('اتعدّى الشهر ده', 'Skipped this month'), undo);
+}
+/** debt payments due within a month go first (soonest first); whatever is left follows the order of the list */
+const duePlan = (R, d0) => { const end = new Date(new Date(d0 + 'T12:00:00').getTime() + 31 * 864e5).toISOString().slice(0, 10);
+  return debts().map(d => ({ d, nx: dLeft(R, d) > 0.5 ? dNext(R, d) : null })).filter(x => x.nx && x.nx.date <= end).sort((a, b) => a.nx.date < b.nx.date ? -1 : 1).map(({ d, nx }) => ({ id: d.id, amt: +(nx.amt * rate(cOf(d))).toFixed(2) })); };
+/** the coming cycles by the same rules as debtFreeDate: what each one pays off the debts and adds to the fun jar (base money) */
+function fwdPath(c, n = 120) {
+  const { R } = c, pd = paydayOf(S), pi = payInfo(c), n0 = new Date(), SH = sideHalf(S, R, c.ym, rate), out = [];
+  let debt = R.debt, stab = R.stabilityAED, P = pi.none ? new Date(n0.getFullYear(), n0.getMonth() + 1, pd) : new Date(pi.next);
+  for (let i = 0; i < n; i++) {
+    const a = splitIncome({ net: (salaryFor(P).amount + SH.half) * (1 - (debt > SAD_DEBT * rate('AED') ? 0 : c.sadFull)), need: R.E, E: R.E, debtOn: debt > 0.5, stab, starter: R.starter, cap: R.lastSpare, debt });
+    const pay = Math.min(a.growth, debt); debt -= pay; stab += a.stability; out.push({ t: new Date(P), pay, debt, fun: a.reward, stab }); P = new Date(P.getFullYear(), P.getMonth() + 1, pd);
+  }
+  return out;
+}
+/* 🎯 goals for the fun money: a trip, a gift (owner, 2026-12-20). S.fun = [{ id, name, cost, every, date?, costN, cu, saved }]: `saved` (in cu) is set
+   aside inside the fun jar, so it is not offered for daily spending. The money itself stays in its wallet. */
+const funCu = g => g.cu || 'AED', funCost = g => g.costN != null ? g.costN * rate(funCu(g)) : +g.cost || 0;
+const funHeld = R => Math.min(Math.max(0, R.rewardAED), (S.fun || []).reduce((a, g) => a + (+g.saved || 0) * rate(funCu(g)), 0));
+function funGoals(c) {
+  const path = fwdPath(c, 60); let cum = Math.max(0, c.R.rewardAED) - funHeld(c.R), i = 0;
+  return (S.fun || []).map(g => { const cost = funCost(g), saved = Math.min(cost, (+g.saved || 0) * rate(funCu(g))); let need = cost - saved, eta = null;
+    if (need <= cum + 0.5) { cum -= need; eta = new Date(); } else { need -= cum; cum = 0; while (i < path.length) { const add = path[i].fun; i++; if (add >= need - 0.5) { cum = add - need; need = 0; eta = path[i - 1].t; break; } need -= add; } }
+    return { g, id: g.id, name: g.name, cost, saved, cu: funCu(g), costN: cost / rate(funCu(g)), savedN: saved / rate(funCu(g)), eta, date: /^\d{4}-\d{2}-\d{2}$/.test(g.date || '') ? g.date : '' }; });
+}
+function funSave(id, x) { const undo = JSON.stringify(S), g = (S.fun ??= []).find(q => q.id === id); if (!x) S.fun = S.fun.filter(q => q.id !== id); else { const v = { name: x.name, costN: x.cost, cu: x.cu, cost: x.cost * rate(x.cu), ...(x.date ? { date: x.date } : {}) }; if (g && funCu(g) !== x.cu && g.saved) g.saved = g.saved * rate(funCu(g)) / rate(x.cu); if (g) { if (!x.date) delete g.date; Object.assign(g, v); } else S.fun.push({ id: uid(), every: 6, saved: 0, ...v }); } save(); render(); sfx.ok(); return undo; }
+/** put money aside for a goal (minus = take it back to the jar). Amount in the goal's currency */
+function funPut(id, amt) { const undo = JSON.stringify(S), g = S.fun.find(q => q.id === id); if (!g) return null; g.saved = +Math.max(0, (+g.saved || 0) + amt).toFixed(2); save(); render(); sfx.coins?.(); return undo; }
+/** bought / went: the cost leaves the fun money and the goal is closed */
+function funBuy(id, { amount, from }) { const g = S.fun.find(q => q.id === id), undo = JSON.stringify(S); if (!g) return null; const cu = funCu(g);
+  if (from !== 'out') { const [w, b] = from.split(':'); S.tx.push({ id: uid(), date: today(), type: 'expense', bucket: b, item: null, amount: inCur(amount, cu, w), cur: w, rate: rate(w), cat: BX[b].n, sub: g.name, note: g.name }); }
+  S.fun = S.fun.filter(q => q.id !== id); save(); render(); party(['🎉', '✈️', '🎁']); return undo; }
+
+/* ✈️ moving between countries: what the rules give there, before anything is saved (owner, 2026-12-20) */
+function placeView(me, wife, d = today()) {
+  const real = S, R0 = UI.R; S = JSON.parse(JSON.stringify(S.full || S));
+  try { if (me) setSit({ me, wife }, d); const c = ctx(), sit = sitOn(S, today()), DP = dailyPlan(c), np = nextPeriod(c.ym), f = debtFreeDate(c), sf = c.R.safe;
+    return { ...sit, cur: mainCur(), month: essFor(S, rate, np).total, day: DP.total, debt: c.R.debt, debtDate: f?.date || null, safe: { months: sf.months, monthly: sf.monthly * rate(sf.cur), aed: sf.aed }, have: c.R.stabilityAED,
+      items: S.essentials.map(e => ({ id: e.id, name: e.name, icon: e.icon, v: itemFor(S, e, np) * rate(cOf(e)) })) };
+  } finally { S = real; UI.R = R0; }
+}
+function placeGo(me, wife, d) { const undo = JSON.stringify(S); setSit({ me, wife }, d); save(); render(); sfx.ok(); return undo; }
+/** one income, place by place, as the rules split it on its day (base money): saved entries and ones not saved yet */
+function flowParts(tx, demo) {
+  const F = S.full || S, has = F.tx.some(t => t.id === tx.id), all = (has ? F.tx : [...F.tx, tx]).map((t, i) => [t, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(x => x[0]);
+  const R = replay({ ...F, tx: all.slice(0, all.findIndex(t => t.id === tx.id) + 1) }, rate), r = R.rows[tx.id]; if (!r?.d) return null;
+  const E = r.E, held = r.held || 0, e1 = Math.min(r.d.essentials, Math.max(0, E - held)), e2 = r.d.essentials - e1, En = r.Enext || 0, nb = Math.max(0, held - E), stage = r.debtBefore > 0.5 ? 1 : r.stabBefore < R.lastSpare - 0.5 ? 2 : 3;
+  const pc = v => `${fmt(v / r.aed * 100, 1)}%`, parts = [
+    { k: 'sad', i: 'hand', n: L('الصدقة', 'Sadaqa'), v: r.sadaqa, why: L(`${pc(r.sadaqa)} من أي دخل، وبتطلع الأول`, `${pc(r.sadaqa)} of any income, first`), why0: r.sadPaused ? L('واقفة لحد ما الدين يخلص', 'paused until the debt is gone') : '' },
+    { k: 'ess', i: 'wal', n: L('أساسيات الدورة دي', 'Essentials, this cycle'), v: e1, a: Math.min(held, E), b: Math.min(held, E) + e1, goal: E, why: L('خدت الناقص بس', 'took only what was missing'), why0: L('متغطية، مش محتاجة', 'already covered') },
+    { k: 'next', i: 'cal', n: L(`أساسيات ${r.xd || 0} يوم بعدها`, `Essentials, ${r.xd || 0} days after`), v: e2, a: nb, b: nb + e2, goal: Math.max(En, nb + e2), why: L('عشان ما تستلفش أول الدورة الجاية', 'so you do not borrow early next cycle'), why0: En > 0.5 ? (nb >= En - 0.5 ? L('محجوزة من قبل كده', 'already set aside') : L('الدخل خلص قبل ما يوصلها', 'the income ran out before it')) : '' },
+    { k: 'fun', i: 'fun', n: L('فلوس حرّة', 'Fun money'), v: r.d.reward, why: stage === 1 ? L(`${pc(r.d.reward)}، قليلة عشان عليك دين`, `${pc(r.d.reward)}, small because you have debt`) : L(`${pc(r.d.reward)} من الدخل`, `${pc(r.d.reward)} of the income`), why0: L('الأساسيات أولى', 'essentials come first') },
+    ...debts().filter(d => (r.paidTo?.[d.id] || 0) > 0.5).map(d => { const l = dLeft(R, d) * rate(cOf(d)), v = r.paidTo[d.id]; return { k: 'debt', i: 'card', n: L(`دين: ${d.item || d.name}`, `Debt: ${d.item || d.name}`), v, a: 0, b: v, goal: v + l, why: l < 0.5 ? L('وده بيقفله خالص', 'and this closes it') : L('كل الباقي بيروح للدين الأول', 'all the rest goes to debt first') }; }),
+    ...(stage === 1 && !(r.debtPay > 0.5) ? [{ k: 'debt', i: 'card', n: L('الدين', 'Debt'), v: 0, why0: L('الأساسيات أولى', 'essentials come first') }] : []),
+    { k: 'safe', i: 'sh', n: L('الأمان (طوارئ)', 'Safety (emergencies)'), v: r.d.stability, a: r.stabBefore, b: r.stabBefore + r.d.stability, goal: R.lastSpare, why: L('أكبر نصيب لحد ما الهدف يكمل', 'the biggest share until the goal is full'), why0: stage === 1 ? L('يبدأ بعد الدين', 'starts after the debt') : stage === 3 ? L('كامل', 'full') : L('الأساسيات أولى', 'essentials come first') },
+    { k: 'inv', i: 'up', n: L('الاستثمار', 'Investing'), v: r.invest, why: L(`${pc(r.invest)} من الدخل`, `${pc(r.invest)} of the income`), why0: stage === 1 ? L('يبدأ بعد الدين', 'starts after the debt') : L('الأساسيات أولى', 'essentials come first') },
+    { k: 'goal', i: 'hs', n: L('البيت والعربية', 'House and car'), v: r.d.goal || 0, why: L(`${pc(r.d.goal || 0)} من الدخل`, `${pc(r.d.goal || 0)} of the income`), why0: stage < 3 ? L('يبدأ لما الأمان يكمل', 'starts when Safety is full') : L('الأساسيات أولى', 'essentials come first') }];
+  const jump = stage === 1 && r.debtAfter < 0.5 ? L('الدخل ده بيخلّص كل ديونك. من بعده بتبدأ مرحلة الأمان.', 'This income clears all your debt. The Safety stage starts next.') : stage === 2 && r.stabBefore + r.d.stability >= R.lastSpare - 0.5 ? L('الأمان كمل بالدخل ده. من بعده بتبدأ مرحلة البيت والاستثمار.', 'This fills Safety. The house and investing stage starts next.') : '';
+  // what it did to the goals: the same data with and without this income
+  const impact = (() => { const real = S, R00 = UI.R, ev = list => { S = { ...F, tx: list }; const c = ctx(); return { R: c.R, f: debtFreeDate(c), fun: funGoals(c) }; };
+    try { const a = ev(all.filter(t => t.id !== tx.id)), b = ev(all), out = [], mN = x => x ? monthName(x.date) : '';
+      if (r.debtBefore > 0.5) out.push({ k: 'debt', i: 'card', n: L('كل ديونك', 'All your debts'), a: r.debtBefore, b: r.debtAfter, down: 1, why: r.debtAfter < 0.5 ? L('خلصت كلها', 'All gone') : b.f ? (a.f && a.f.n > b.f.n ? L(`هتخلص ${mN(b.f)} بدل ${mN(a.f)}`, `Done in ${mN(b.f)} instead of ${mN(a.f)}`) : L(`متوقع تخلص ${mN(b.f)}`, `Expected to end in ${mN(b.f)}`)) : '' });
+      if (r.d.stability > 0.5) out.push({ k: 'safe', i: 'sh', n: L('هدف الأمان', 'Safety goal'), a: r.stabBefore, b: r.stabBefore + r.d.stability, goal: R.lastSpare, why: L(`بقيت عند ${fmt(Math.min(100, (r.stabBefore + r.d.stability) / (R.lastSpare || 1) * 100), 0)}% من الهدف`, `${fmt(Math.min(100, (r.stabBefore + r.d.stability) / (R.lastSpare || 1) * 100), 0)}% of the goal`) });
+      const g = b.fun.find(x => x.saved < x.cost - 0.5), j0 = Math.max(0, a.R.rewardAED), j1 = Math.max(0, b.R.rewardAED);
+      if (g && r.d.reward > 0.5) out.push({ k: 'fun', i: 'fun', n: g.name, a: Math.min(g.cost, j0), b: Math.min(g.cost, j1), goal: g.cost, why: g.eta ? (g.eta <= new Date() ? L('الفلوس الحرّة تكفيه دلوقتي', 'The fun money covers it now') : L(`تقدر عليه في ${monthName(g.eta)}`, `You can afford it in ${monthName(g.eta)}`)) : L('محتاج دخل أكتر', 'Needs more income') });
+      return out; } finally { S = real; UI.R = R00; } })();
+  return { impact, amount: +tx.amount, cur: cOf(tx), aed: r.aed, note: tx.note, stage, parts, jump, demo: !!demo };
+}
+const flowDemo = (amount, cur) => { const tx = { id: '~demo', date: today(), type: 'income', kind: 'side', amount, cur, rate: rate(cur), Efix: 0, sad: +S.sadaqa || 0, extraDays: 10, note: '', done: {} }, p = duePlan(replay(S, rate), tx.date); if (p.length) tx.debtPlan = p; return flowParts(tx, true); };
+/* 👛 the real wallets: what is held in each currency, pocket by pocket. They always add up to "you have".
+   Spending in a currency that has no money (pounds while everything is in dirhams) really came out of another wallet, so it is taken
+   from the biggest one in the same pocket: no wallet shows a minus while another has the money. */
+const POCKETS = ['essentials', 'growth', 'goal', 'reward', 'stability'];
+function walletBals() {
+  const F = S.full || S, R0 = replay(F, rate), R = R0.all || R0, out = {}; for (const [c, w] of Object.entries(R.wal || {})) out[c] = Object.fromEntries(POCKETS.map(k => [k, w[k] || 0]));
+  const mo = R.months[periodOf(today(), paydayOf(F))], cs = Object.keys(out);
+  if (mo && cs.length) { // rates move between days, so the last few fils go to the biggest essentials wallet
+    const gap = mo.essAlloc - mo.essSpent - cs.reduce((a, c) => a + out[c].essentials * rate(c), 0), c = cs.slice().sort((a, b) => out[b].essentials * rate(b) - out[a].essentials * rate(a))[0];
+    out[c].essentials += gap / rate(c);
+  }
+  return out;
+}
+/** every pocket that has money, the wallets with the wanted currency first: [{ k: 'AED:growth', cu, b, v, n }] */
+const payPockets = (cu, only) => Object.entries(walletBals()).flatMap(([c, w]) => POCKETS.filter(b => (!only || only.includes(b)) && w[b] * rate(c) > 0.5 * rate('EGP')).map(b => ({ k: `${c}:${b}`, cu: c, b, v: w[b], n: BX[b].n })))
+  .sort((a, b) => (b.cu === cu) - (a.cu === cu) || (a.cu < b.cu ? -1 : a.cu > b.cu ? 1 : 0));
+const inCur = (amt, from, to) => from === to ? +(+amt).toFixed(2) : +(amt * rate(from) / rate(to)).toFixed(4);
+/** pay a debt: `amount` in the debt's own currency, `from` = 'AED:growth' (that wallet goes down, converted when needed) or 'out' */
+function payDebtNow({ id, amount, from }) {
+  const d = debts().find(x => x.id === id), undo = JSON.stringify(S); if (!d) return null;
+  const left = dLeft(replay(S, rate), d), amt = Math.min(amount, left), cu = cOf(d); if (!(amt > 0)) return null;
+  if (from === 'out') setDebtLeft(id, left - amt, 'correction', L(`سداد ${d.name} من برّه`, `Paid ${d.name} from elsewhere`));
+  else { const [w, b] = from.split(':'); S.tx.push({ id: uid(), date: today(), type: 'debtpay', bucket: b, amount: inCur(amt, cu, w), cur: w, rate: rate(w), debt: id, note: L(`سداد ${d.name} من ${BX[b].n}`, `Paid ${d.name} from ${BX[b].n}`) });
+    // paid it all: the rates of the two currencies can leave a few piastres behind, so the last payment closes it exactly
+    const tx = S.tx.at(-1), l2 = amt >= left - 0.01 ? dLeft(replay(S, rate), d) : 0; if (l2 > 0.001 && l2 < 1) tx.amount += l2 * rate(cu) / (tx.rate || rate(w)) * 1.01; }
+  save(); render(); sfx.ok(); return undo;
+}
+/** what is still to pay on a bill this cycle, in its own currency */
+function itemDue(id) {
+  const e = S.essentials.find(x => x.id === id), ym = periodOf(today(), paydayOf(S)); if (!e) return null;
+  const cu = cOf(e), mine = S.tx.filter(t => t.epaid === ym && t.item === id), spent = S.tx.filter(t => t.type === 'expense' && t.item === id && periodOf(t.date, paydayOf(S)) === ym).reduce((a, t) => a + t.amount * (t.rate || rate(cOf(t))), 0) / rate(cu);
+  return { e, ym, cu, amt: +Math.max(0, itemFor(S, e, ym) - spent).toFixed(2), paid: prepaid(e, ym) || mine.length > 0, mine };
+}
+function payItemNow({ id, amount, from }) {
+  const x = itemDue(id), undo = JSON.stringify(S); if (!x) return null; const { e, ym, cu } = x;
+  if (from === 'out') { if (!(e.paidTo && nextPeriod(e.paidTo) >= ym)) e.paidFrom = ym; e.paidTo = ym; delete e.paidUntil; }
+  else { const [w, b] = from.split(':'), full = cycleInfo(S, ym).f < 1 && !e.full1; if (full) e.full1 = true; // paid in one go, so this short first cycle counts it whole
+    S.tx.push({ id: uid(), date: today(), type: 'expense', bucket: b, amount: inCur(amount, cu, w), cur: w, rate: rate(w), cat: BX[b].n, item: e.id, note: e.name, epaid: ym, ...(full ? { epfull: true } : {}) }); }
+  save(); render(); sfx.ok(); return undo;
+}
+const undoTo = u => { S = JSON.parse(u); save(); render(); };
+function debtFirst(id) { const a = debts(), i = a.findIndex(d => d.id === id); if (i < 1) return; const undo = JSON.stringify(S); a.unshift(a.splice(i, 1)[0]); save(); render(); toast(L('بقى أول دين بيتسدّ', 'This debt is now paid first'), undo); }
+function debtNew(x) { const undo = JSON.stringify(S), nd = { id: uid(), since: today(), ...x, ...(x.kind === 'person' ? { hide: true, av: 'm' } : {}) }; debts().push(nd); save(); render(); toast(L('الدين اتضاف', 'Debt added'), undo); }
+function holdingSave(id, x) { const undo = JSON.stringify(S), h = S.holdings.find(q => q.id === id); if (!x) S.holdings = S.holdings.filter(q => q !== h); else if (h) Object.assign(h, x); else S.holdings.push({ id: uid(), ...x }); save(); render(); toast(L('اتحفظ', 'Saved'), undo); }
+function setRate(cu, v) { if (v > 0) { S.rates[cu] = v; S.manual[cu] = true; } else delete S.manual[cu]; save(); render(); if (!(v > 0)) loadRates(); }
+/* 📷 a receipt: a small picture kept beside the data (not inside it), the entry only remembers it has one */
+async function receiptAdd(txId, file) {
+  const t = S.tx.find(x => x.id === txId); if (!t || !file) return;
+  try {
+    const img = await photoSmall(file, 1000, 0.62, false), r = await fetch(`/api/ideas?finance=receipt&id=${encodeURIComponent(txId)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ img }) });
+    if (!r.ok) throw 0; t.rcpt = true; save(); render(); toast(L('الإيصال اتحفظ', 'Receipt saved'));
+  } catch { sfx.err(); toast(L('الإيصال ما اتحفظش. جرّب تاني والنت شغال', 'The receipt was not saved. Try again when you are online')); }
+}
+const receiptGet = async txId => { try { const r = await fetch(`/api/ideas?finance=receipt&id=${encodeURIComponent(txId)}`); return r.ok ? (await r.json()).img : null; } catch { return null; } };
+/** one month in numbers: what came in, went out, was saved, and on what (drawn inside a view, so in the main currency) */
+function cycleReport(c, k) {
+  const pd = paydayOf(S), o = { k, label: periodLabel(k), income: 0, spent: 0, debt: 0, saved: 0, fun: 0, ess: 0, n: 0, cats: new Map(), inc: new Map(), top: null };
+  for (const x of S.tx) {
+    if (periodOf(x.date, pd) !== k) continue;
+    const r = c.R.rows[x.id]; if (!r) continue;
+    if (x.type === 'income') { o.income += r.net || 0; const q = x.cat || (x.kind === 'salary' ? L('مرتب', 'Salary') : x.note || L('غير مصنّف', 'Uncategorized')); o.inc.set(q, (o.inc.get(q) || 0) + (r.net || 0)); o.debt += r.debtPay || 0; o.saved += (r.d?.stability || 0) + (r.invest || 0) + (r.d?.goal || 0); }
+    else if (x.type === 'debtpay' && !x.pair) o.debt += r.aed || 0;
+    else if (x.type === 'expense' && x.bucket !== 'sadaqa') {
+      o.n++; o.spent += r.aed; x.bucket === 'essentials' ? o.ess += r.aed : o.fun += r.aed;
+      const it = x.item && S.essentials.find(e => e.id === x.item), n = it ? it.name : x.bucket === 'essentials' ? BX.essentials.n : x.sub || x.note || BX.reward.n;
+      o.cats.set(n, (o.cats.get(n) || 0) + r.aed); if (!o.top || r.aed > o.top.v) o.top = { v: r.aed, id: x.id, n: x.desc || x.note || n, date: x.date };
+    }
+  }
+  for (const k of ['cats', 'inc']) o[k] = [...o[k]].map(([n, v]) => ({ n, v })).sort((a, b) => b.v - a.v); return o;
+}
+function wait7(x) { const undo = JSON.stringify(S); S.wait.push({ id: uid(), ...x, date: today() }); save(); render(); toast(L('اتحط في قايمة الـ 7 أيام، وهفكّرك', 'Added to the 7-day list, I will remind you'), undo); }
 
 /* 📒 حركة الفلوس الحرّة والسلفة (طلب صاحب الحساب، 2026-12-02: "تاب أشوف فيه السلفة راحت على إيه"):
    كل درهم دخل أو خرج من الفلوس الحرّة بالترتيب، والرصيد بعده، وأي مصروف عدّى الحصّالة اتحوّل لكام سلفة،
@@ -2643,7 +2868,7 @@ function dailyPlan(c, raw = false) {
     return { id: e.id, icon: e.icon || '🧾', name: e.name, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily };
   }).filter(r => r.amt > 0.005);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
-  if (S.dailyFun !== false) { const remain = Math.max(0, c.R.rewardAED); rows.push({ id: 'fun', icon: '🎉', name: B.reward.n, amt: remain, spent: 0, remain, normal: null, today: remain / daysLeft, fun: true }); }
+  if (S.dailyFun !== false) { const remain = Math.max(0, c.R.rewardAED) - funHeld(c.R); rows.push({ id: 'fun', icon: '🎉', name: B.reward.n, amt: remain, spent: 0, remain, normal: null, today: remain / daysLeft, fun: true }); }
   // الحد الأقصى في اليوم من الأساسيات كلها مع بعض (مش كل بند لوحده): الفاضل للدورة دي (ومعاه اللي فوق المطلوب)
   // − الفواتير اللي لسه هتتدفع مرة واحدة، ÷ الأيام الفاضلة. لو سالب: صرفت زيادة، والحد 0 لحد آخر الدورة.
   // الفلوس الحرّة بالسالب = اتصرف من الحصّالة أكتر من اللي فيها، فالفرق اتاخد من نفس الفلوس اللي معاك → بيتخصم من الأساسيات
@@ -3524,6 +3749,7 @@ $('#say').addEventListener('submit', async e => {
   answer(v, v);
 });
 function trigger(v) {
+  if (U2 && !SX.isOpen()) SX.open(); // the questions live in Shark's screen in the simple layout
   if (atMenu) { answer(v, MENU.find(m => m.v === v)?.l ?? v); sayIn.focus(); }
   else toast(L('خلّص السؤال اللي في الشات الأول 😄', 'Finish the question in the chat first 😄'));
 }
@@ -3568,7 +3794,8 @@ function celebrate(before, after) {
 async function flowIncome(kind, preset, opt = {}) {
   // الأول: التصنيف، وبعدين التفصيلة، وبعدين المبلغ
   let cat = 'مرتب', sub = S.job?.company || '';
-  if (kind === 'side') {
+  if (opt.cat) { cat = opt.cat; sub = ''; }
+  else if (kind === 'side') {
     const cs = cats().income;
     const c0 = await pickFrom(L('الدخل ده من أنهي نوع؟ 🏷️', 'What kind of income is this? 🏷️'), cs.map(x => x.n), [], 'income'); if (c0 === null) return;
     cat = c0 || 'غير مصنّف';
@@ -3599,7 +3826,8 @@ async function flowIncome(kind, preset, opt = {}) {
   if (!opt.auto) {
     const R0 = ctx().R; // الديون قبل الدخل ده
     // owner, 2026-12-16: "ask: essentials + 10 days? (or a month, or a number of days), for this income only"
-    {
+    if (opt.days != null) tx.extraDays = Math.min(366, Math.max(0, Math.round(+opt.days || 0)));
+    else {
       const nDays = cycleBounds(S, nextPeriod(periodOf(tx.date, paydayOf(S)))).normal;
       for (;;) {
         const xa = await ask(L('🍞 الأساسيات: أحسب الدورة دي + كام يوم من الدورة الجاية؟ (للدخل ده بس)', '🍞 Essentials: this cycle + how many days of the next cycle? (this income only)'),
@@ -3646,7 +3874,12 @@ async function flowIncome(kind, preset, opt = {}) {
       .map(({ d, nx }) => ({ id: d.id, due: nx ? nx.date : null, dueTxt: nx ? dDate(nx.date) : '', riba: isCard(d), leftAED: dLeft(R0, d) * rate(cOf(d)), needAED: (nx ? nx.amt : dLeft(R0, d)) * rate(cOf(d)), needTxt: `${fmt(nx ? nx.amt : dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, full: dFull(d), insts: dInsts(R0, d), inst: dInst(nx), part: dPart(nx), k: nx?.k, n: nx?.n, instFull: nx?.full != null ? nx.full * rate(cOf(d)) : null, dsym: CUR[cOf(d)].s, drate: rate(cOf(d)), ico: dAvatar(d, 34), cls: dBrand(d) ? 'dc--' + dBrand(d) : d.kind === 'person' ? 'dc--person' : 'dc--' + (d.kind || 'other'), name: dNm(d), left: `${fmt(dLeft(R0, d), 2)} ${CUR[cOf(d)].s}`, when: nx ? `📅 ${dDate(nx.date)} · ${dWhen(nx)}` : L('من غير ميعاد', 'no date') }));
     const dd = d => `${d.getDate()}/${d.getMonth() + 1}`, lastOf = b => new Date(b.end.getTime() - 864e5);
     const cyc = { startMs: CB.start.getTime(), nStartMs: NB.start.getTime(), from: dd(CB.start), to: dd(lastOf(CB)), days: CB.days, monthDays: CB.normal, early: !!CB.early, nFrom: dd(NB.start), n10: dd(new Date(NB.start.getFullYear(), NB.start.getMonth(), NB.start.getDate() + Math.max(1, pv.xd || NEXT_DAYS) - 1)), nMonthDays: NB.normal };
-    const res = await splitWizard({ L, fmt, esc, parseNum, sfx, sym: CUR[mainCur()].s, k: 1 / rate(mainCur()), xr: rate(mainCur()), r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, cyc, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
+    let res = null;
+    if (opt.show) { // the simple layout: the split as a moving picture, agree to it or change it by hand (owner, 2026-12-20)
+      const plan = duePlan(R0, tx.date); if (plan.length) tx.debtPlan = plan;
+      const a = await opt.show(flowParts(tx)); if (!a) return; if (a === 'ok') res = { ov: {}, debtPlan: tx.debtPlan }; else delete tx.debtPlan;
+    }
+    if (!res) res = await splitWizard({ review: !!opt.cat, L, fmt, esc, parseNum, sfx, sym: CUR[mainCur()].s, k: 1 / rate(mainCur()), xr: rate(mainCur()), r: pv, debtName: dName(), tx, items, held, debts: dl, debtsPick, cyc, editDebt: id => debtEdit(id), isFull: id => { const d = debts().find(x => x.id === id); return d ? dFull(d) : false; } });
     if (!res) return bot(L('تمام، ما سجّلتش الدخل ده 👍 لما تحب ابدأ تاني.', "Okay, I didn't save that income 👍 Start again whenever you like."));
     if (Object.keys(res.ov).length) tx.ov = res.ov;
     // which debts this income pays, and how much each (the rest follows the list order)
@@ -4212,7 +4445,7 @@ function dConvAll(v, cu) {
 }
 function dConv(v, cu) {
   const aed = v * rate(cu), out = [];
-  if (cu !== 'AED') out.push({ c: 'AED', v: aed, r: `1 ${CUR[cu].s} = ${MC(rate(cu), 3)}` });
+  if (cu !== 'AED') out.push({ c: 'AED', v: aed, r: rate(cu) >= rate('AED') ? `1 ${CUR[cu].s} = ${fmt(rate(cu) / rate('AED'), 3)} Đ` : `1 Đ = ${fmt(rate('AED') / rate(cu), 2)} ${CUR[cu].s}` });
   if (cu !== 'EGP' && CUR.EGP && rate('EGP') > 0) out.push({ c: 'EGP', v: aed / rate('EGP'), r: `1 ${CUR[cu].s} = ${fmt(rate(cu) / rate('EGP'), 2)} ${CUR.EGP.s}` });
   return out;
 }
@@ -4345,7 +4578,7 @@ function dbPlace(el) {
   el.dataset.i = dbI;
 }
 const DB_SPEEDS = [0, 4000, 2000, 1000]; // ⏸ · 🐢 4 s · ▶️ 2 s · ⚡ 1 s
-let dbSpeed = (() => { try { const v = +localStorage.getItem('floosy.dbSpeed'); return DB_SPEEDS.includes(v) && localStorage.getItem('floosy.dbSpeed') !== null ? v : 2000; } catch { return 2000; } })(), dbLast = Date.now();
+let dbSpeed = (() => { try { const v = +localStorage.getItem('floosy.dbSpeed'); return DB_SPEEDS.includes(v) && localStorage.getItem('floosy.dbSpeed') !== null ? v : NEWUI ? 0 : 2000; } catch { return 2000; } })(), dbLast = Date.now();
 setInterval(() => { // turn the cards at the chosen speed, unless hovered / focused / hidden / reduced motion
   const el = document.getElementById('debtBar');
   if (!el || el.hidden || !dbSpeed || dbHold || dbN < 2 || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -4372,7 +4605,7 @@ function debtPop(start = 0) {
   const draw = () => {
     const d = open[i], cu = CUR[cOf(d)].s, left = dLeft(R, d), paid = dPaid(R, d) + (+d.plan?.pre || 0), nx = dNext(R, d), all = left + paid, pct = all ? Math.round(paid / all * 100) : 0;
     o.innerHTML = `<div class="wiz-card glass dpop">
-      <div class="wiz-top"><b>💳 ${L('الدين', 'Debt')} ${i + 1} / ${open.length}</b><small class="dpop-all" dir="ltr">${L('الكل', 'All')} ≈ ${MC(open.reduce((n, x) => n + dLeft(R, x) * rate(cOf(x)), 0))}${rate('EGP') > 0 ? ` · ≈ ${fmt(open.reduce((n, x) => n + dLeft(R, x) * rate(cOf(x)), 0) / rate('EGP'))} ${CUR.EGP.s}` : ''}</small><button type="button" class="wiz-x" data-close aria-label="${L('اقفل', 'Close')}">✕</button></div>
+      <div class="wiz-top"><b>💳 ${L('الدين', 'Debt')} ${i + 1} / ${open.length}</b><small class="dpop-all" dir="ltr">${L('الكل', 'All')} ≈ ${MC(open.reduce((n, x) => n + dLeft(R, x) * rate(cOf(x)), 0))}${[mainCur() === 'EGP' ? 'AED' : 'EGP'].map(k => ` · ≈ ${fmt(open.reduce((n, x) => n + dLeft(R, x) * rate(cOf(x)), 0) / rate(k))} ${CUR[k].s}`).join('')}</small><button type="button" class="wiz-x" data-close aria-label="${L('اقفل', 'Close')}">✕</button></div>
       <div class="dpop-head">${dAvatar(d, 72)}<div><h3>${esc(dNm(d))}</h3><small>${d.kind === 'tabby' ? L('قسّطها من غير ربا', 'Split with no riba') : DKIND_N[d.kind] || ''}</small></div></div>
       <div class="dpop-big"><small>${L('الباقي', 'Left')}</small><b dir="ltr">${fmt(left, 2)} ${cu}</b>
         ${dConv(left, cOf(d)).map(x => `<span class="dpop-fx" dir="ltr">≈ <b>${fmt(x.v, 2)} ${CUR[x.c].s}</b> <small>${x.r}${UI.fxLive ? ' · ' + L('لايف', 'live') : ''}</small></span>`).join('')}</div>
@@ -4446,13 +4679,15 @@ function debtEdit(id) {
   return p;
 }
 /** a picture made small (128 px square, jpeg) so it can live in the saved data */
-function photoSmall(file) {
+function photoSmall(file, z = 128, q = 0.82, square = true) {
   return new Promise((res, rej) => {
     const r = new FileReader(); r.onerror = rej;
     r.onload = () => { const im = new Image(); im.onerror = rej; im.onload = () => {
-      const c = document.createElement('canvas'), z = 128, s = Math.min(im.width, im.height); c.width = c.height = z;
+      const c = document.createElement('canvas');
+      if (!square) { const k = Math.min(1, z / Math.max(im.width, im.height)); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(im.src); return res(c.toDataURL('image/jpeg', q)); }
+      const s = Math.min(im.width, im.height); c.width = c.height = z;
       c.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, z, z);
-      res(c.toDataURL('image/jpeg', 0.82)); }; im.src = r.result; };
+      res(c.toDataURL('image/jpeg', q)); }; im.src = r.result; };
     r.readAsDataURL(file);
   });
 }
@@ -4460,12 +4695,12 @@ function photoSmall(file) {
   const hand = k => { UI.dbManual = Date.now(); dbTurn(k); try { sfx.page?.(); } catch {} };
   el.addEventListener('click', e => {
     const g = e.target.closest('[data-dbgo]'); if (g) { e.stopPropagation(); return hand(+g.dataset.dbgo); }
-    const cb = e.target.closest('[data-dbcur]'); if (cb) { e.stopPropagation(); dbCur = cb.dataset.dbcur; try { localStorage.setItem('floosy.mainCur', JSON.stringify({ cur: dbCur, loc: sitOn(S, today()).me })); } catch {} try { sfx.select?.(); } catch {} try { renderToday(ctx()); } catch {} return renderDebtBar(); }
+    const cb = e.target.closest('[data-dbcur]'); if (cb) { e.stopPropagation(); dbCur = cb.dataset.dbcur; try { localStorage.setItem('floosy.mainCur', JSON.stringify({ cur: dbCur, loc: sitOn(S, today()).me })); } catch {} try { sfx.select?.(); } catch {} try { renderToday(ctx()); } catch {} renderDebtBar(); U2?.draw(); return; }
     const sp = e.target.closest('[data-dbspeed]'); if (sp) { e.stopPropagation(); dbSpeed = DB_SPEEDS[(DB_SPEEDS.indexOf(dbSpeed) + 1) % DB_SPEEDS.length]; try { localStorage.setItem('floosy.dbSpeed', dbSpeed); } catch {} sp.textContent = dbSpeedLbl(); dbLast = Date.now(); try { sfx.select?.(); } catch {} return; }
     if (Date.now() - (UI.dbSwipeAt || 0) < 600) return; // that was a drag, not a tap
     if (e.target.closest('.db-curs, .db-foot')) return;
     clearTimeout(UI.dbClickT); if (e.detail > 1) return; // a double-click edits instead
-    UI.dbClickT = setTimeout(() => { if (Date.now() - (UI.dbSwipeAt || 0) < 600) return; const front = el.querySelector('.dc[data-pos="0"]'); if (front?.dataset.go) { const cdv = document.getElementById(front.dataset.go); if (cdv) { cdv.classList.remove('fold'); cdv.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; } const R = ctx().R, op = dOpen(R), grp = (UI.dbGroups || [])[dbI]; debtPop(grp ? Math.max(0, op.indexOf(grp[0])) : 0); }, 260);
+    UI.dbClickT = setTimeout(() => { if (Date.now() - (UI.dbSwipeAt || 0) < 600) return; const front = el.querySelector('.dc[data-pos="0"]'); if (front?.dataset.go) { if (U2) return U2.card(front.dataset.go); const cdv = document.getElementById(front.dataset.go); if (cdv) { cdv.classList.remove('fold'); cdv.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; } const R = ctx().R, op = dOpen(R), grp = (UI.dbGroups || [])[dbI]; debtPop(grp ? Math.max(0, op.indexOf(grp[0])) : 0); }, 260);
   });
   el.addEventListener('dblclick', e => { const c = e.target.closest('.dc[data-did]'); if (!c) return; e.preventDefault(); UI.dbSwipeAt = Date.now(); debtEdit(c.dataset.did); });
   el.addEventListener('keydown', e => { const g = e.target.closest('[data-dbgo]'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); hand(+g.dataset.dbgo); } });
@@ -4606,7 +4841,7 @@ async function flowDebt() {
     let v = 0;
     if (all === 'part') { const p = await askNum(L(`دفعت كام (بال${CUR[cOf(d)].n})؟`, `How much did you pay (in ${CUR[cOf(d)].n})?`), [], false, cOf(d)); if (p == null) return; v = Math.max(0, left - p * k); }
     // 💳 دفعته منين؟ أي محفظة بعملة الدين (طلب صاحب الحساب، 2026-11-25): الفلوس بتتخصم منها والدين بينزل في نفس المعاملة
-    const cu = cOf(d), nat = (left - v) * k, heldIn = b => b === 'essentials' ? essHeld(cu) : Math.max(0, R.bal[cu]?.[b] || 0);
+    const cu = cOf(d), nat = left - v, HW = walletBals()[cu] || {}, heldIn = b => Math.max(0, HW[b] || 0);
     const wallets = ['essentials', 'growth', 'stability', 'goal', 'reward'].filter(b => heldIn(b) > 0.5);
     const from = await ask(L(`دفعت ${fmt(nat, 2)} ${CUR[cu].s}. خصمتهم من أنهي محفظة؟ 👛`, `You paid ${fmt(nat, 2)} ${CUR[cu].s}. Which wallet did it come from? 👛`),
       [...wallets.map(b => ({ l: `${BX[b].i} ${BX[b].n} · ${fmt(heldIn(b))}`, v: b })), { l: L('🏦 من برّه (مش من محفظة)', '🏦 From outside (no wallet)'), v: 'out' }, BACK]); if (from === null) return;
@@ -4625,7 +4860,7 @@ async function flowDebt() {
       }
       S.tx.push({ id: uid(), date: today(), type: 'debtpay', bucket: from, amount: +amt.toFixed(2), cur: cu, rate: rate(cu), debt: d.id, note: L(`سداد ${d.name} من ${B[from].n}`, `Paid ${d.name} from ${B[from].n}`) });
       const rest = nat - amt; // الباقي لو اتدفع جزء من برّه
-      if (rest > 0.5) setDebtLeft(id, Math.max(0, dLeft(ctx().R, d) - rest * rate(cu)));
+      if (rest > 0.5) setDebtLeft(id, Math.max(0, dLeft(ctx().R, d) - rest));
       save(); render(); sfx.ok();
       const nl = dLeft(ctx().R, d);
       if (nl <= 0.5) { party(['💳', '🎉', '✅']); return bot(L(`🎉 مبروك! ${esc(d.name)} خلص، واتخصم ${fmt(amt, 2)} ${CUR[cu].s} من ${B[from].i} ${B[from].n}.`, `🎉 Congrats! ${esc(d.name)} is paid off, and ${fmt(amt, 2)} ${CUR[cu].s} came out of ${B[from].i} ${B[from].n}.`)); }
@@ -4649,26 +4884,13 @@ async function flowDebt() {
 
 /** تحويل بين المحافظ: من بند في عملة لنفس البند في عملة تانية (زي النمو بالجنيه → النمو بالدرهم) */
 /** فلوس الأساسيات اللي معاك بعملة cu في الدورة دي (اتخصصت ولسه ما اتصرفتش) */
-function essHeld(cu) {
-  const m = replay(slice(S, cu), rate).months[periodOf(today(), paydayOf(S))];
-  return m ? Math.max(0, m.essNat) : 0;
-}
+function essHeld(cu) { return Math.max(0, walletBals()[cu]?.essentials || 0); }
 /** سعر التحويل بالشكل اللي الناس بتقوله: "1 درهم = 14.6 جنيه" (الوحدة الأكبر قيمة الأول) */
 const fxTxt = (from, to, per) => `<span dir="ltr">${per >= 1 ? `1 ${CUR[from].s} = ${fmt(per, per >= 10 ? 2 : 4)} ${CUR[to].s}` : `1 ${CUR[to].s} = ${fmt(1 / per, 2)} ${CUR[from].s}`}</span>`;
 
 /** التحويل: شاشة منبثقة خطوة بخطوة (xfer-wizard.js) بتأكيد في الآخر، وبعدها رسالة في الشات بالنتيجة */
-async function flowTransfer() {
-  const R = ctx().R, pre = UI.xfer || {}; UI.xfer = null; // جاي من زرار "حوّل" في بند معيّن
-  if (!pre.from && cardView() !== 'ALL') pre.from = cardView(); // في عرض دولة: يبدأ من محفظتها
-  const bal = (cu, k) => k === 'essentials' ? essHeld(cu) : (R.bal[cu]?.[k] || 0);
-  const golds = S.holdings.filter(h => h.cur === 'XAU' && +h.amount > 0).map(h => ({ id: h.id, name: h.name || L('دهب', 'Gold'), grams: +h.amount, karat: +h.karat || 24, bk: h.spare ? 'stability' : 'growth' }));
-  if (!golds.length && !MONEY.some(cu => ['essentials', 'growth', 'stability', 'reward'].some(k => bal(cu, k) > 0.005)))
-    return bot(L('مفيش فلوس في أي محفظة لسه تتحوّل 🙂', 'There is no money in any wallet to transfer yet 🙂'));
-  const r = await xferWizard({
-    L, fmt, esc, parseNum, CUR, B, sfx, money: MONEY, bal, rate, preset: pre, golds,
-    debtsIn: cu => debts().filter(d => cOf(d) === cu).map(d => ({ id: d.id, name: d.name, left: dLeft(R, d) / rate(cu) })),
-  });
-  if (!r) return bot(L('تمام، ما حوّلتش حاجة 👍', "Okay, nothing was transferred 👍"));
+/** write one transfer (r = what the wizard or the accounts sheet returns): wallets, gold pieces and their cost */
+function applyTransfer(r, R = replay(S, rate)) {
   const { from, bk, to, tb, amount: amt, toAmount, fee, mkt: live } = r, payDebt = r.debt ? debts().find(d => d.id === r.debt) : null;
   const tx = { id: uid(), date: today(), type: 'transfer', bucket: bk, amount: amt, cur: from, to, toAmount, rate: r.rate, mkt: live, note: L('تحويل', 'Transfer') };
   if (tb !== bk) tx.toBucket = tb;
@@ -4688,6 +4910,22 @@ async function flowTransfer() {
   S.tx.push(tx);
   if (payDebt) tx.pair = uid();
   if (payDebt) S.tx.push({ id: tx.pair, pair: tx.id, date: today(), type: 'debtpay', bucket: tb, amount: Math.min(toAmount, dLeft(R, payDebt) / rate(to)), cur: to, rate: rate(to), debt: payDebt.id, note: L(`سداد ${payDebt.name}`, `Paid ${payDebt.name}`) });
+}
+function moveNow(r) { const undo = JSON.stringify(S); applyTransfer(r); save(); render(); sfx.ok(); return undo; }
+async function flowTransfer() {
+  const R = ctx().R, pre = UI.xfer || {}; UI.xfer = null; // جاي من زرار "حوّل" في بند معيّن
+  if (!pre.from && cardView() !== 'ALL') pre.from = cardView(); // في عرض دولة: يبدأ من محفظتها
+  const WB = walletBals(), bal = (cu, k) => WB[cu]?.[k] || 0;
+  const golds = S.holdings.filter(h => h.cur === 'XAU' && +h.amount > 0).map(h => ({ id: h.id, name: h.name || L('دهب', 'Gold'), grams: +h.amount, karat: +h.karat || 24, bk: h.spare ? 'stability' : 'growth' }));
+  if (!golds.length && !MONEY.some(cu => ['essentials', 'growth', 'stability', 'reward'].some(k => bal(cu, k) > 0.005)))
+    return bot(L('مفيش فلوس في أي محفظة لسه تتحوّل 🙂', 'There is no money in any wallet to transfer yet 🙂'));
+  const r = await xferWizard({
+    L, fmt, esc, parseNum, CUR, B, sfx, money: MONEY, bal, rate, preset: pre, golds,
+    debtsIn: cu => debts().filter(d => cOf(d) === cu).map(d => ({ id: d.id, name: d.name, left: dLeft(R, d) / rate(cu) })),
+  });
+  if (!r) return bot(L('تمام، ما حوّلتش حاجة 👍', "Okay, nothing was transferred 👍"));
+  const { from, bk, to, tb, amount: amt, toAmount, fee, mkt: live } = r, payDebt = r.debt ? debts().find(d => d.id === r.debt) : null;
+  applyTransfer(r, R);
   save(); render(); sfx.ok(); party(['🔁', '💸', '✅']);
   const mk = rate(from) / rate(to), lost = live - toAmount, pct = live > 0 ? lost / live * 100 : 0, got = toAmount / amt;
   const cost = lost < -0.005
@@ -5300,15 +5538,22 @@ function firstRun() {
   });
   document.body.appendChild(o);
 }
+if (NEWUI) U2 = ui2({ L, esc, MC, MCn, fmt, CUR, sfx, plural, dayName, monthName, addMonths, today, rate, cOf, prepaid, txOrder, mainK, mainCur, inView, dailyPlan, todos, debts, dLeft, dNext, dNm,
+  S: () => S, view: cardView, placeN: c => PLACE_N[c] || CUR[c]?.n || c, page: () => UI.page || 'home', locked: () => LOCK, sit: () => sitOn(S, today()), houseGoal: HOUSE_GOAL, jar: () => { const R = replay(S, rate); return R.rewardAED > 0 ? R.rewardAED - funHeld(R) : R.rewardAED; },
+  safeDate: c => { try { const d = spareDates(c).at(c.R.lastSpare); return d ? monthName(d) : ''; } catch { return ''; } }, nextDays: () => cycleBounds(S, nextPeriod(periodOf(today(), paydayOf(S)))).normal,
+  incomeCats: () => cats().income.map(x => x.n), showAll: () => { S.view = 'ALL'; save(); render(); }, shark: () => SX.open(), flow: k => trigger(k), moveFrom: cu => { UI.xfer = { from: cu }; trigger('transfer'); }, dailyDetails, haveDetails, debtDetails, editTx, essExtra, paidToggle, openEss, rebalance, logSpend, wait7,
+  stats: analyticsData, essHeld, toast, replayNow: () => replay(S, rate), setLeft: (id, v) => { const undo = JSON.stringify(S); setDebtLeft(id, v); save(); render(); toast(L('اتحفظ', 'Saved'), undo); }, report: cycleReport, months: c => Object.keys(c.R.months).sort(), debtFree: debtFreeDate, recurs: recurList, recurDue, recurAct, fwdPath, funGoals, funSave, funPut, funBuy, funHeld, placeView, placeGo, places: () => places(), flowParts, flowDemo, moveNow, payPockets, payDebtNow, itemDue, payItemNow, undoTo, walletBals, inCur, debtFirst, debtNew, debtEdit, debtPop, dAvatar, dInst, dDate, dWhen, dPaid, holdingValue, holdingSave, setRate, receiptAdd, receiptGet, inside, offline, FILE, DKIND_N, netLine: () => AH, log: { filterTx, LH, csv: f => logCSV(S.tx, f, LH()) }, save, BX, itemFor, cycleStart: () => LH().cycleStart(),
+  logIncome: (m, o) => flowIncome('side', m, o).catch(e => console.error(e)) });
 if (HOSTED && FILE.missing) firstRun();
-document.addEventListener('visibilitychange', syncFile); window.addEventListener('focus', syncFile); setInterval(syncFile, 20000);
+document.addEventListener('visibilitychange', syncFile); window.addEventListener('focus', syncFile); window.addEventListener('online', syncFile); setInterval(syncFile, 20000);
 menu();
 setTimeout(() => dailyCheck().catch(() => {}), 1500);
-loadRates().finally(() => { runReset(); if (FILE.ok && unfrozen().length) save(); }); // 🔒 old incomes get their snapshot once, at today's numbers
+setInterval(runRecur, 30 * 60 * 1000);
+loadRates().finally(() => { runReset(); runRecur(); if (FILE.ok && unfrozen().length) save(); }); // 🔒 old incomes get their snapshot once, at today's numbers
  setInterval(loadRates, 60 * 1000);
 setTimeout(autoPay, 2500); setInterval(autoPay, 30 * 60 * 1000);
 setTimeout(() => document.body.classList.remove('first'), 1600);
-import('./scene.js').then(m => {
+if (NEWUI) render(); else import('./scene.js').then(m => {
   const view = $('#view');
   // كل ليبل بيتحط تحت محفظته، وبعدين في نفس الفريم بنبعّد اللي راكبين على بعض (طلب صاحب الحساب، 2026-11-25: "look overlay")
   const LP = {}, lbBox = $('#labels'); let lpQ = false;

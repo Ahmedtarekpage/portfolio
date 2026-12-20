@@ -346,6 +346,26 @@ export async function finance(req, res, sql) {
     return json(res, 200, { ok: true, rev: saved ? saved.rev : null });
   }
 
+  // 📷 receipt pictures (owner, 2026-12-20): one small jpeg per entry, beside the document so saving stays quick
+  if (what === "receipt") {
+    await ensure(sql);
+    await sql`CREATE TABLE IF NOT EXISTS finance_receipts (tx TEXT PRIMARY KEY, img TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+    const tx = String(req.query.id || "");
+    if (!/^[a-z0-9]{3,20}$/i.test(tx)) return json(res, 400, { error: "bad id" });
+    if (req.method === "GET") {
+      const [row] = await sql`SELECT img FROM finance_receipts WHERE tx = ${tx}`;
+      res.setHeader("Cache-Control", "private, no-store");
+      return row ? json(res, 200, { img: row.img }) : json(res, 404, {});
+    }
+    if (req.method === "PUT") {
+      const img = String(req.body?.img || "");
+      if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 900_000) return json(res, 400, { error: "bad picture" });
+      await sql`INSERT INTO finance_receipts (tx, img) VALUES (${tx}, ${img}) ON CONFLICT (tx) DO UPDATE SET img = EXCLUDED.img, at = now()`;
+      return json(res, 200, { ok: true });
+    }
+    return json(res, 405, { error: "Method not allowed" });
+  }
+
   if (what !== "data") return json(res, 400, { error: "unknown finance resource" });
   await ensure(sql);
 

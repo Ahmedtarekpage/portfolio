@@ -17,10 +17,10 @@ const nice = max => { if (max <= 0) return 1; const p = 10 ** Math.floor(Math.lo
 function kpis(D, h) {
   const t = (label, value, sub, cls = '') => `<div class="kpi ${cls}"><small>${label}</small><b dir="ltr">${value}</b><small>${sub}</small></div>`;
   return `<div class="kpis">
-    ${t(tr('دخل الدورة', 'Cycle income'), h.fmt(D.kpi.income) + ' Đ', tr('بعد الصدقة', 'After sadaqa'))}
-    ${t(tr('اتصرف', 'Spent'), h.fmt(D.kpi.spent) + ' Đ', tr('كل المصاريف (من غير الصدقة)', 'All expenses (excluding sadaqa)'))}
+    ${t(tr('دخل الدورة', 'Cycle income'), h.fmt(D.kpi.income) + ' ' + h.sym, tr('بعد الصدقة', 'After sadaqa'))}
+    ${t(tr('اتصرف', 'Spent'), h.fmt(D.kpi.spent) + ' ' + h.sym, tr('كل المصاريف (من غير الصدقة)', 'All expenses (excluding sadaqa)'))}
     ${t(tr('نسبة الادخار', 'Savings rate'), h.fmt(D.kpi.saveRate * 100) + '%', tr('دين + أمان + استثمار', 'Debt + safety + investing'))}
-    ${t(tr('الصافي', 'Net worth'), h.fmt(D.kpi.net) + ' Đ', tr('اللي معاك − الدين', 'What you have − debt'), D.kpi.net < -0.5 ? 'bad' : 'good')}
+    ${t(tr('الصافي', 'Net worth'), h.fmt(D.kpi.net) + ' ' + h.sym, tr('اللي معاك − الدين', 'What you have − debt'), D.kpi.net < -0.5 ? 'bad' : 'good')}
   </div>`;
 }
 
@@ -36,9 +36,9 @@ function chartCycles(D, h) {
   const bars = rows.map((r, i) => {
     const cx = L + band * i + band / 2;
     return `<g>
-      <path d="${barPath(cx - bw - 1, y(r.income), bw, T + ph - y(r.income))}" fill="${C.blue}" data-tip="${r.label} · ${inc} ${h.fmt(r.income)} Đ"><title>${r.label}: ${inc} ${h.fmt(r.income)}</title></path>
-      <path d="${barPath(cx + 1, y(r.spent), bw, T + ph - y(r.spent))}" fill="${C.orange}" data-tip="${r.label} · ${out} ${h.fmt(r.spent)} Đ"><title>${r.label}: ${out} ${h.fmt(r.spent)}</title></path>
-      <rect x="${cx - band / 2}" y="${T}" width="${band}" height="${ph}" fill="transparent" data-tip="${r.label} · ${inc} ${h.fmt(r.income)} Đ · ${out} ${h.fmt(r.spent)} Đ"/>
+      <path d="${barPath(cx - bw - 1, y(r.income), bw, T + ph - y(r.income))}" fill="${C.blue}" data-tip="${r.label} · ${inc} ${h.fmt(r.income)} ${h.sym}"><title>${r.label}: ${inc} ${h.fmt(r.income)}</title></path>
+      <path d="${barPath(cx + 1, y(r.spent), bw, T + ph - y(r.spent))}" fill="${C.orange}" data-tip="${r.label} · ${out} ${h.fmt(r.spent)} ${h.sym}"><title>${r.label}: ${out} ${h.fmt(r.spent)}</title></path>
+      <rect x="${cx - band / 2}" y="${T}" width="${band}" height="${ph}" fill="transparent" data-tip="${r.label} · ${inc} ${h.fmt(r.income)} ${h.sym} · ${out} ${h.fmt(r.spent)} ${h.sym}"/>
       <text x="${cx}" y="${H - 10}" text-anchor="middle" class="ax">${r.label}</text></g>`;
   }).join('');
   return `<div class="legend"><span><i style="background:${C.blue}"></i>${inc}</span><span><i style="background:${C.orange}"></i>${out}</span></div>
@@ -50,19 +50,19 @@ function chartCycles(D, h) {
 function chartAlloc(D, h) {
   const parts = D.alloc.filter(p => p.v > 0.5 && !p.out), total = parts.reduce((a, p) => a + p.v, 0), out = D.alloc.filter(p => p.out && p.v > 0.5);
   if (!total) return `<p class="note">${tr('لسه مفيش دخل اتوزع في الدورة دي.', 'No income has been split in this cycle yet.')}</p>`;
-  return `<div class="seg-bar">${parts.map(p => `<i style="flex:${p.v};background:${BUCKET[p.k]}" data-tip="${p.n} · ${h.fmt(p.v)} Đ · ${h.fmt(p.v / total * 100, 1)}%"></i>`).join('')}</div>
-    <ul class="leg-list">${D.alloc.filter(p => !p.out).map(p => `<li><i style="background:${BUCKET[p.k]}"></i><span>${p.n}</span><b dir="ltr">${h.fmt(p.v)} Đ</b><small dir="ltr">${h.fmt(total ? p.v / total * 100 : 0, 1)}%</small></li>`).join('')}
-      <li class="tot"><i></i><span>${tr('المجموع = صافي دخل الدورة', "Total = this cycle's net income")}</span><b dir="ltr">${h.fmt(total)} Đ</b><small dir="ltr">100%</small></li>
-      ${out.map(p => `<li class="mu"><i style="background:${BUCKET[p.k]}"></i><span>${p.n}</span><b dir="ltr">${h.fmt(p.v)} Đ</b><small></small></li>`).join('')}</ul>
+  return `<div class="seg-bar">${parts.map(p => `<i style="flex:${p.v};background:${BUCKET[p.k]}" data-tip="${p.n} · ${h.fmt(p.v)} ${h.sym} · ${h.fmt(p.v / total * 100, 1)}%"></i>`).join('')}</div>
+    <ul class="leg-list">${D.alloc.filter(p => !p.out).map(p => `<li><i style="background:${BUCKET[p.k]}"></i><span>${p.n}</span><b dir="ltr">${h.fmt(p.v)} ${h.sym}</b><small dir="ltr">${h.fmt(total ? p.v / total * 100 : 0, 1)}%</small></li>`).join('')}
+      <li class="tot"><i></i><span>${tr('المجموع = صافي دخل الدورة', "Total = this cycle's net income")}</span><b dir="ltr">${h.fmt(total)} ${h.sym}</b><small dir="ltr">100%</small></li>
+      ${out.map(p => `<li class="mu"><i style="background:${BUCKET[p.k]}"></i><span>${p.n}</span><b dir="ltr">${h.fmt(p.v)} ${h.sym}</b><small></small></li>`).join('')}</ul>
     ${D.allocNote ? `<p class="note">ℹ️ ${D.allocNote}</p>` : ''}`;
 }
 
 function hbars(list, color, h, empty) {
   if (!list.length) return `<p class="note">${empty}</p>`;
   const max = Math.max(...list.map(r => r.v), 1);
-  return `<ul class="hbars">${list.map(r => `<li data-tip="${h.esc(r.n)} · ${h.fmt(r.v)} Đ">
+  return `<ul class="hbars">${list.map(r => `<li data-tip="${h.esc(r.n)} · ${h.fmt(r.v)} ${h.sym}">
       <span class="hn">${h.esc(r.n)}</span><span class="hb"><i style="width:${(r.v / max * 100).toFixed(1)}%;background:${color}"></i></span><b dir="ltr">${h.fmt(r.v)}</b>
-      ${r.subs.length > 1 || (r.subs.length === 1 && r.subs[0].n) ? `<ul>${r.subs.map(s => `<li data-tip="${h.esc(r.n)} ← ${h.esc(s.n || tr('من غير تفاصيل', 'No details'))} · ${h.fmt(s.v)} Đ"><span class="hn">${h.esc(s.n || tr('من غير تفاصيل', 'No details'))}</span><span class="hb thin"><i style="width:${(s.v / max * 100).toFixed(1)}%;background:${color}"></i></span><b dir="ltr">${h.fmt(s.v)}</b></li>`).join('')}</ul>` : ''}
+      ${r.subs.length > 1 || (r.subs.length === 1 && r.subs[0].n) ? `<ul>${r.subs.map(s => `<li data-tip="${h.esc(r.n)} ← ${h.esc(s.n || tr('من غير تفاصيل', 'No details'))} · ${h.fmt(s.v)} ${h.sym}"><span class="hn">${h.esc(s.n || tr('من غير تفاصيل', 'No details'))}</span><span class="hb thin"><i style="width:${(s.v / max * 100).toFixed(1)}%;background:${color}"></i></span><b dir="ltr">${h.fmt(s.v)}</b></li>`).join('')}</ul>` : ''}
     </li>`).join('')}</ul>`;
 }
 
@@ -82,7 +82,7 @@ function chartNet(D, h) {
   const hit = (pts, kind) => pts.map((d, i) => {
     const prev = pts[i - 1], next = pts[i + 1];
     const x0 = prev ? (x(prev.t) + x(d.t)) / 2 : x(d.t) - 8, x1 = next ? (x(next.t) + x(d.t)) / 2 : x(d.t) + 8;
-    return `<g class="hit"><rect x="${x0}" y="${T}" width="${Math.max(6, x1 - x0)}" height="${ph}" fill="transparent" data-tip="${h.day(new Date(d.t))} · ${kind} ${h.fmt(d.v)} Đ"/>
+    return `<g class="hit"><rect x="${x0}" y="${T}" width="${Math.max(6, x1 - x0)}" height="${ph}" fill="transparent" data-tip="${h.day(new Date(d.t))} · ${kind} ${h.fmt(d.v)} ${h.sym}"/>
       <line x1="${x(d.t)}" x2="${x(d.t)}" y1="${T}" y2="${T + ph}" stroke="rgba(255,255,255,.35)"/><circle cx="${x(d.t)}" cy="${y(d.v)}" r="5" fill="${kind === ACT ? C.blue : C.blueSoft}" stroke="#0b1020" stroke-width="2"/></g>`;
   }).join('');
   return `<div class="legend"><span><i class="ln" style="background:${C.blue}"></i>${ACT}</span><span><i class="ln dash" style="color:${C.blueSoft}"></i>${PRJ}</span></div>
@@ -92,7 +92,7 @@ function chartNet(D, h) {
       <path d="${path(a)}" fill="none" stroke="${C.blue}" stroke-width="2" stroke-linejoin="round"/>
       <path d="${path([now, ...p])}" fill="none" stroke="${C.blueSoft}" stroke-width="2" stroke-dasharray="6 5" stroke-linejoin="round"/>
       ${a.map(d => `<circle cx="${x(d.t)}" cy="${y(d.v)}" r="4" fill="${C.blue}" stroke="#0b1020" stroke-width="2"/>`).join('')}
-      <text x="${Math.min(W - R - 4, x(p.length ? p[p.length - 1].t : now.t))}" y="${y((p.length ? p[p.length - 1] : now).v) - 9}" text-anchor="end" class="ax strong">${h.fmt((p.length ? p[p.length - 1] : now).v)} Đ</text>
+      <text x="${Math.min(W - R - 4, x(p.length ? p[p.length - 1].t : now.t))}" y="${y((p.length ? p[p.length - 1] : now).v) - 9}" text-anchor="end" class="ax strong">${h.fmt((p.length ? p[p.length - 1] : now).v)} ${h.sym}</text>
       ${hit(a, ACT)}${hit(p, PRJ)}
     </svg></div>
     <details class="tbl-view"><summary>${tr('عرض كجدول', 'View as table')}</summary><table class="tbl"><thead><tr><th>${tr('التاريخ', 'Date')}</th><th>${tr('الصافي', 'Net worth')}</th><th>${tr('النوع', 'Type')}</th></tr></thead>
@@ -108,7 +108,7 @@ function timeline(D, h) {
 /** 💼 المحفظة كلها بعد كل قبض: الصافي (كل اللي معاك − كل اللي عليك) سالب ولا موجب */
 function walletPath(D, h) {
   const W = D.wallet; if (!W || !W.rows.length) return `<p class="note">${tr('مفيش قبض متوقع لسه.', 'No expected payday yet.')}</p>`;
-  const sg = v => `<b class="wv ${v < -0.5 ? 'neg' : 'pos'}" dir="ltr">${v < -0.5 ? '−' : '+'}${h.fmt(Math.abs(v))} Đ</b>`;
+  const sg = v => `<b class="wv ${v < -0.5 ? 'neg' : 'pos'}" dir="ltr">${v < -0.5 ? '−' : '+'}${h.fmt(Math.abs(v))} ${h.sym}</b>`;
   const part = (i, n, v) => v > 0.5 ? `<span>${i} ${n} <b dir="ltr">${h.fmt(v)}</b></span>` : '';
   const S = v => `${v < -0.5 ? '−' : '+'}${h.fmt(Math.abs(v))}`;
   // 👛 من الشمال لليمين: المحفظة قبل القبض → كل خطوة بأيقونتها وبعدها فاضل كام (أحمر لو سالب)

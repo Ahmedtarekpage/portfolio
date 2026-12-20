@@ -319,7 +319,7 @@ export function splitWizard(deps) {
   steps.push({ key: 'review', icon: '🧾', title: L('الشيت النهائي', 'Final sheet'), amt: () => r.aed });
 
   return new Promise(resolve => {
-    let i = 0, editing = false, flash = '';
+    let i = deps.review ? 99 : 0, editing = false, flash = ''; // review: open on the final sheet, going back still shows every step
     // ⚡ سريع (الأرقام بس) أو 🔍 بالتفصيل (المعادلات + دوس على أي سطر يفتح التفاصيل). بيتفتكر.
     let det = false; try { det = localStorage.getItem('floosy.swmode') === 'det'; } catch {}
     const calcHTML = rows => `<ul class="sw-calc ${det ? 'det' : ''}">${rows.map(([a, b, st, f, more], j) => {

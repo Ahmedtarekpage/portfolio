@@ -67,7 +67,7 @@ export function renderLog(tx, R, f, h) {
   const list = filterTx(tx, f, h), [a, b] = range(f, h);
   const sym = c => CUR[c]?.s ?? c;
   // السعر بالشكل اللي الناس بتقوله: الوحدة الأكبر قيمة الأول
-  const px = (c, r) => !(r > 0) || c === 'AED' ? '' : r >= 1 ? `1 ${sym(c)} = ${fmt(r, 2)} Đ` : `1 Đ = ${fmt(1 / r, 2)} ${sym(c)}`;
+  const bs = sym(h.base), px = (c, r) => !(r > 0) || c === h.base ? '' : r >= 1 ? `1 ${sym(c)} = ${fmt(r, 2)} ${bs}` : `1 ${bs} = ${fmt(1 / r, 2)} ${sym(c)}`;
   const pair = (from, to, per) => per >= 1 ? `1 ${sym(from)} = ${fmt(per, per >= 10 ? 2 : 4)} ${sym(to)}` : `1 ${sym(to)} = ${fmt(1 / per, 2)} ${sym(from)}`;
   const aedOf = t => (+t.amount || 0) * (t.rate || h.rate(h.cOf(t)));
 
@@ -89,7 +89,7 @@ export function renderLog(tx, R, f, h) {
     if (k === 'income') {
       title = title || L('دخل', 'Income');
       const parts = [[L('صدقة', 'sadaqa'), r.sadaqa], [L('أساسيات', 'essentials'), r.d?.essentials], [L('دين', 'debt'), r.debtPay], [L('استثمار', 'investing'), r.invest], [L('أمان', 'safety'), r.d?.stability], [L('فلوس حرّة', 'fun'), r.d?.reward]].filter(([, x]) => x > 0.5);
-      if (parts.length) extra = `<small class="split">↳ ${parts.map(([n, x]) => `${n} <b dir="ltr">${fmt(x)} Đ</b>`).join(' · ')}</small>`;
+      if (parts.length) extra = `<small class="split">↳ ${parts.map(([n, x]) => `${n} <b dir="ltr">${fmt(x)} ${bs}</b>`).join(' · ')}</small>`;
       if (r.sadPaused) extra += `<small class="split">⏸️ ${L('الصدقة واقفة عشان الدين', 'Sadaqa paused because of debt')}</small>`;
       amt = `<b dir="ltr" class="pos">+${fmt(t.amount, 2)} ${sym(c)}</b>`;
     } else if (k === 'transfer') {
@@ -120,10 +120,10 @@ export function renderLog(tx, R, f, h) {
       amt = `<b dir="ltr" class="neg">−${fmt(t.amount, 2)} ${sym(c)}</b>`;
     }
     const spd = r.spread; // الجزء اللي اتوزّع بقاعدة الدخل (من تحويل للأساسيات فوق سقفها أو توزيع بإيدك)
-    if (spd) extra += `<small class="split">🔀 ${L('اتوزّع', 'Split')} ${[[L('دين', 'debt'), spd.debtPay], [L('استثمار', 'investing'), spd.invest], [L('أمان', 'safety'), spd.stability], [L('فلوس حرّة', 'fun'), spd.reward]].filter(([, x]) => x > 0.5).map(([n, x]) => `${n} <b dir="ltr">${fmt(x)} Đ</b>`).join(' · ')}</small>`;
+    if (spd) extra += `<small class="split">🔀 ${L('اتوزّع', 'Split')} ${[[L('دين', 'debt'), spd.debtPay], [L('استثمار', 'investing'), spd.invest], [L('أمان', 'safety'), spd.stability], [L('فلوس حرّة', 'fun'), spd.reward]].filter(([, x]) => x > 0.5).map(([n, x]) => `${n} <b dir="ltr">${fmt(x)} ${bs}</b>`).join(' · ')}</small>`;
     if (t.desc) extra += `<small class="split">✍️ ${esc(t.desc)}</small>`; // الوصف الاختياري اللي اتكتب وقت التسجيل
     if (k !== 'transfer' && t.bucket && B[t.bucket]) sub.unshift(`${B[t.bucket].i} ${B[t.bucket].n}`);
-    if (k !== 'transfer' && c !== 'AED') sub.push(`${L('السعر', 'Rate')} <span dir="ltr">${px(c, t.rate || h.rate(c))}</span> · ≈ <b dir="ltr">${fmt(v, 2)} Đ</b>`);
+    if (k !== 'transfer' && c !== h.base) sub.push(`${L('السعر', 'Rate')} <span dir="ltr">${px(c, t.rate || h.rate(c))}</span> · ≈ <b dir="ltr">${fmt(v, 2)} ${bs}</b>`);
     return `<li class="row tx lg-${k}"><button type="button" class="lg-hit" data-ltx="${t.id}" aria-label="${L('عدّل أو امسح', 'Edit or delete')}"></button><span class="badge">${ICON[k]}</span>
       <div class="grow"><b>${title}</b>${sub.length ? `<small>${sub.join(' · ')}</small>` : ''}${txWhen(t, L)}${extra}</div>
       <span class="amt">${amt}</span><span class="lg-ed" aria-hidden="true">✏️</span></li>`;
@@ -152,11 +152,11 @@ export function renderLog(tx, R, f, h) {
     </div>
     <p class="note">${L(`${list.length} معاملة · من ${h.dayLabel(a === '0000-00-00' ? (tx.map(t => t.date).sort()[0] || h.today()) : a)} لحد ${h.dayLabel(b > h.today() ? h.today() : b)}`, `${list.length} transactions · ${h.dayLabel(a === '0000-00-00' ? (tx.map(t => t.date).sort()[0] || h.today()) : a)} to ${h.dayLabel(b > h.today() ? h.today() : b)}`)}</p>
     <div class="kpis">
-      ${kpi(L('💰 دخل', '💰 Income'), `${fmt(inc)} Đ`, L('قبل الصدقة', 'Before sadaqa'), 'good')}
-      ${kpi(L('💸 مصاريف', '💸 Spending'), `${fmt(out)} Đ`, L('أساسيات + فلوس حرّة + صدقة', 'Essentials + fun + sadaqa'))}
-      ${kpi(L('💳 سداد ديون', '💳 Debt paid'), `${fmt(debt)} Đ`, L('سداد مباشر من محفظة', 'Paid straight from a wallet'))}
-      ${kpi(L('🔁 تحويلات', '🔁 Transfers'), `${nx}`, lost > 0.5 ? L(`راح ${fmt(lost)} Đ عمولة وفرق سعر`, `${fmt(lost)} Đ lost to fees and rates`) : L('من غير خسارة', 'Nothing lost'), lost > 0.5 ? 'bad' : '')}
-      ${inv ? kpi(L('💼 استثمار', '💼 Investing'), `${fmt(inv)} Đ`, L('صافي اللي اتحط', 'Net put in')) : ''}
+      ${kpi(L('💰 دخل', '💰 Income'), `${fmt(inc)} ${bs}`, L('قبل الصدقة', 'Before sadaqa'), 'good')}
+      ${kpi(L('💸 مصاريف', '💸 Spending'), `${fmt(out)} ${bs}`, L('أساسيات + فلوس حرّة + صدقة', 'Essentials + fun + sadaqa'))}
+      ${kpi(L('💳 سداد ديون', '💳 Debt paid'), `${fmt(debt)} ${bs}`, L('سداد مباشر من محفظة', 'Paid straight from a wallet'))}
+      ${kpi(L('🔁 تحويلات', '🔁 Transfers'), `${nx}`, lost > 0.5 ? L(`راح ${fmt(lost)} ${bs} عمولة وفرق سعر`, `${fmt(lost)} ${bs} lost to fees and rates`) : L('من غير خسارة', 'Nothing lost'), lost > 0.5 ? 'bad' : '')}
+      ${inv ? kpi(L('💼 استثمار', '💼 Investing'), `${fmt(inv)} ${bs}`, L('صافي اللي اتحط', 'Net put in')) : ''}
     </div>
     ${list.length ? `<ul class="list lg-list">${rows}</ul>` : `<p class="note">${L('مفيش معاملات في الفترة دي. جرّب فلتر تاني.', 'No transactions in this period. Try another filter.')}</p>`}
     ${list.length ? `<div class="chips-c"><button type="button" class="pill" data-lcsv>⬇️ ${L('نزّل الفترة دي CSV', 'Download this period as CSV')}</button></div>` : ''}

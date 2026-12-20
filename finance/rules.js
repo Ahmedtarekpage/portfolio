@@ -490,8 +490,20 @@ function replayOne(s, rate, home) {
   const rows = {};
   const sorted = s.tx.map((t, i) => [t, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]);
 
+  // 👛 wal = the wallets as they really are, entry by entry (2026-12-20): what was spent in a currency that had no money came out of the
+  // biggest wallet of the same pocket ON THAT DAY, so a later transfer arrives whole and is not eaten by old spending. Totals are the same as bal/essCur.
+  const wal = {}, was = {}, WB = ['essentials', 'growth', 'stability', 'reward', 'goal'];
+  const syncWal = () => {
+    for (const c of new Set([...Object.keys(bal), ...Object.keys(essCur)])) { const w = wal[c] ??= { essentials: 0, growth: 0, stability: 0, reward: 0, goal: 0 }, o = was[c] ??= { ...w, essentials: 0, growth: 0, stability: 0, reward: 0, goal: 0 };
+      for (const b of WB) { const v = (b === 'essentials' ? essCur[c] : bal[c]?.[b]) || 0; w[b] += v - o[b]; o[b] = v; } }
+    const cs = Object.keys(wal);
+    for (const b of WB) for (const c of cs) while (wal[c][b] < -0.005) {
+      const r = cs.filter(x => x !== c && wal[x][b] > 0.005).sort((x, y) => wal[y][b] * rate(y) - wal[x][b] * rate(x))[0]; if (!r) break;
+      const v = Math.min(-wal[c][b] * rate(c), wal[r][b] * rate(r)); wal[c][b] += v / rate(c); wal[r][b] -= v / rate(r); if (Math.abs(wal[c][b]) < 0.005) wal[c][b] = 0; if (Math.abs(wal[r][b]) < 0.005) wal[r][b] = 0;
+    }
+  };
   for (const [tx] of sorted) {
-    owe(tx.date); debt = debtLeft();
+    syncWal(); owe(tx.date); debt = debtLeft();
     const mo = month(periodOf(tx.date, paydayOf(s)), tx.date);
     mo.empty = false;
     const fz = snapOk(tx) ? tx.snap : null, r = fz?.r || tx.rate || rate(curOf(tx)); // 🔒 fz = the split as it was recorded
@@ -613,12 +625,12 @@ function replayOne(s, rate, home) {
 
   // a new cycle starts by itself, even before anything is logged in it
   if (lastMo && nowYm > lastYm && nowYm >= CARRY_FROM) month(nowYm, isoDay(new Date()));
-  owe(isoDay(new Date())); debt = debtLeft();
+  syncWal(); owe(isoDay(new Date())); debt = debtLeft();
   const debts = Object.fromEntries(dl.map(d => [d.id, { left: d.left, paid: d.on ? d.bal + (d.add || 0) - d.left : 0, added: d.add || 0, on: d.on }]));
   const sum = k => Object.entries(bal).reduce((a, [c, w]) => a + w[k] * rate(c), 0);
   const holdGrowth = s.holdings.filter(h => !h.spare).reduce((a, h) => a + holdingValue(h, rate), 0);
   return {
-    E, bal, months, rows, debt, debts, paid: dl.filter(d => d.on).reduce((a, d) => a + d.bal + (d.add || 0), 0) - debt, lastSpare, safe, starter, worst, moves, spareHold, holdGrowth,
+    E, bal, wal, months, rows, debt, debts, paid: dl.filter(d => d.on).reduce((a, d) => a + d.bal + (d.add || 0), 0) - debt, lastSpare, safe, starter, worst, moves, spareHold, holdGrowth,
     sadaqaAED: sum('sadaqa'),
     growthAED: sum('growth') + holdGrowth, stabilityAED: sum('stability') + spareHold, rewardAED: sum('reward'), goalAED: sum('goal'),
   };
