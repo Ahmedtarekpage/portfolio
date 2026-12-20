@@ -38,7 +38,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let LOCK = true; // الأرقام مستخبية لحد ما الرقم السري يتكتب
-const fmt = (n, d = 0) => LOCK ? '•••' : (Math.abs(n) < 0.005 ? 0 : n).toLocaleString('en-US', { maximumFractionDigits: d });
+const fmt = (n, d = 0) => LOCK ? '•••' : (Math.abs(n) < 0.5 * 10 ** -d ? 0 : n).toLocaleString('en-US', { maximumFractionDigits: d });
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const norm = t => String(t).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, ',');
@@ -2405,7 +2405,10 @@ function walletBals() {
   const F = S.full || S, R0 = replay(F, rate), R = R0.all || R0, out = {}; for (const [c, w] of Object.entries(R.wal || {})) out[c] = Object.fromEntries(POCKETS.map(k => [k, w[k] || 0]));
   const mo = R.months[periodOf(today(), paydayOf(F))], cs = Object.keys(out);
   if (mo && cs.length) { // rates move between days, so the last few fils go to the biggest essentials wallet
-    const gap = mo.essAlloc - mo.essSpent - cs.reduce((a, c) => a + out[c].essentials * rate(c), 0), c = cs.slice().sort((a, b) => out[b].essentials * rate(b) - out[a].essentials * rate(a))[0];
+    let gap = mo.essAlloc - mo.essSpent - cs.reduce((a, c) => a + out[c].essentials * rate(c), 0);
+    // a wallet in the minus is filled first, so the money does not show as +75 here and −5 there
+    if (gap > 0) for (const c of cs.filter(x => out[x].essentials < 0).sort((a, b) => out[a].essentials * rate(a) - out[b].essentials * rate(b))) { const v = Math.min(gap, -out[c].essentials * rate(c)); out[c].essentials += v / rate(c); gap -= v; }
+    const c = cs.slice().sort((a, b) => out[b].essentials * rate(b) - out[a].essentials * rate(a))[0];
     out[c].essentials += gap / rate(c);
   }
   return out;
@@ -5462,8 +5465,8 @@ function applyReset(plan) {
     else if (df < -0.005) S.tx.push({ id: uid(), date: dt, grp, type: 'essadj', dir: 1, amount: +(-df).toFixed(2), cur: cu, rate: r, note: `${tag}: ${L(`معايا ${want} في الأساسيات`, `${want} in Essentials`)}` });
   };
   for (const cu of MONEY.filter(x => x !== 'AED')) {
-    let have = 0;
-    try { S = viewState(cu); have = dailyPlan(ctx(), true).realHave; } catch { have = 0; } finally { S = real; }
+    // what that wallet really holds (the wallets page), not the one-country view: a minus there was already covered from another wallet
+    const have = walletBals()[cu]?.essentials || 0;
     log(cu, have, 0);
   }
   const want = +plan.aed || 0;

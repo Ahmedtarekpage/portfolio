@@ -29,7 +29,7 @@ export function ui2(h) {
   function model(c) {
     const R = c.R, S = h.S(), DP = h.dailyPlan(c), ess = c.mo.essAlloc - c.mo.essSpent;
     const t0 = h.today(), daily = new Set(S.essentials.filter(e => e.daily).map(e => e.id));
-    const spent = S.tx.filter(t => t.type === 'expense' && t.date === t0 && (t.bucket === 'reward' || (t.bucket === 'essentials' && (!t.item || daily.has(t.item))))).reduce((a, t) => a + (R.rows[t.id]?.aed ?? t.amount * (t.rate || h.rate(h.cOf(t)))), 0);
+    const spent = S.tx.filter(t => t.type === 'expense' && t.date === t0 && !String(t.grp || '').startsWith('sort:') && (t.bucket === 'reward' || (t.bucket === 'essentials' && (!t.item || daily.has(t.item))))).reduce((a, t) => a + (R.rows[t.id]?.aed ?? t.amount * (t.rate || h.rate(h.cOf(t)))), 0);
     const allow = DP.total + spent / DP.daysLeft; // what the day was worth before today's spending
     const items = S.essentials.map(e => { const r = DP.items.find(x => x.id === e.id), pre = h.prepaid(e, c.ym), paid = pre || S.tx.some(t => t.epaid === c.ym && t.item === e.id); return { e, r, pre, paid, out: e.outside?.ym === c.ym }; });
     return { c, R, S, DP, ess, spent, allow, left: allow - spent, items, have: R.growthAED + R.stabilityAED + R.rewardAED + (R.goalAED || 0) + ess,
