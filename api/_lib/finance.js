@@ -233,6 +233,11 @@ const ONE_TIME = {
       t.type = "essadj"; t.dir = -1; delete t.bucket; delete t.cat; delete t.item;
     }
   },
+  // 2026-12-20, owner: "I don't have any money, make it zero". Same page step (applyReset): every wallet and Essentials to 0.
+  // Debts, bills and items already marked paid are not touched.
+  "money-0-2026-12-20": (d) => {
+    d.resetPlan = { date: "2026-12-20", aed: 0, dad: 0, items: false };
+  },
   "money-50-2026-12-16": (d) => {
     d.resetPlan = { date: "2026-12-16", aed: 50, dad: 0, items: false };
   },
