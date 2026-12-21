@@ -263,6 +263,10 @@ const ONE_TIME = {
       }
     }
   },
+  // 2026-12-21, owner: "I have to see also UAE with wife in Egypt": both "you in the UAE, wife in Egypt" and "both in Egypt" (where he lives now) do happen
+  "sits-back-2026-12-21": (d) => {
+    if (Array.isArray(d.noSit)) d.noSit = d.noSit.filter(k => k !== "AED+EGP" && k !== "EGP+EGP");
+  },
   "money-0-2026-12-20": (d) => {
     d.resetPlan = { date: "2026-12-20", aed: 0, dad: 0, items: false };
   },
