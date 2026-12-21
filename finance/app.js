@@ -995,6 +995,12 @@ function cardEssentials(c) {
           (part && !pre ? `<button type="button" class="pill dly ${e.full1 ? 'on' : ''}" data-efull="${e.id}" title="${L('بيتدفع مرة واحدة كامل، مش بالأيام', 'Paid once in full, not by the days')}">${e.full1 ? L('💯 مرة واحدة', '💯 One payment') : L('📆 بالأيام', '📆 By days')}</button>` : '');
       })()}${del(`essentials:${e.id}`)}</li>`;
   }).join('');
+  // owner, 2026-12-21: "add the current situation so I see how much in my situation now": all items, a whole month, for each place, yours marked
+  const sitSum = () => { const no = S.noSit || [], cur = `${sitE.me}+${sitE.wife}`, ks = ['EGP+EGP', 'AED+EGP', 'AED+AED'].filter(k => !no.includes(k) || k === cur);
+    if (!ks.includes(cur)) ks.unshift(cur);
+    const SN = SIT_N();
+    return `<div class="ess esum"><span class="epl"><small>${L('أساسياتك كلها في الشهر حسب إنت فين', 'All your Essentials for a month, by where you are')}</small>${ks.map(k => { const [me, wife] = k.split('+'), on = sitE.me === me && sitE.wife === wife, tot = S.essentials.reduce((a, e) => a + amtAt(e, { me, wife }) * rate(cOf(e)), 0) / rate(me);
+      return `<span class="eps${on ? ' on' : ''}"><span>${CUR[me].f} ${SN[k] || k}${on ? ` · <b>${L('إنت هنا', 'you are here')}</b>` : ''}</span><b dir="ltr">${fmt(tot)} ${CUR[me].s}</b></span>`; }).join('')}</span></div>`; };
   const left = V.budget - V.paid, over = left < -0.5;
   const tile = (col, t, v) => `<div class="bk" style="--c:${col}"><span>${t}</span><b dir="ltr">${MCn(v)} <small>${mainK().s}</small></b></div>`;
   const viewHead = `
@@ -1009,6 +1015,7 @@ function cardEssentials(c) {
     ${firstCycleHTML(c)}
     ${viewHead}
     ${essCurs.length > 1 ? `<div class="switch ess-f">${[['', L('🌍 الكل', '🌍 All')], ...essCurs.map(cu => [cu, `${CUR[cu].f} ${PLACE_N[cu] || CUR[cu].n}`])].map(([k, n]) => `<button class="${essF === k ? 'on' : ''}" data-essf="${k}">${n}${k ? ` <small dir="ltr">${fmt(S.essentials.filter(e => cOf(e) === k).reduce((a, e) => a + itemFor(S, e, c.ym), 0))} ${CUR[k].s}</small>` : ''}</button>`).join('')}</div>` : ''}
+    ${sitSum()}
     <ul class="list" data-list="essentials">${rows}</ul>
     <button class="add" data-add="essentials">${L('＋ بند جديد (خطوة بخطوة)', '＋ New item (step by step)')}</button>
     <div class="sumline"><span>${L('إجمالي الشهر الكامل', 'Full month total')}</span><b dir="ltr">${fmt(E)}</b><span class="tag ${pct > .5 ? 'bad' : 'good'}">${fmt(pct * 100)}% ${L('من الدخل', 'of income')}</span></div>

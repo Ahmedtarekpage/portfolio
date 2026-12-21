@@ -227,3 +227,4 @@ body.ui2 .cal-d.today{box-shadow:inset 0 0 0 1.5px currentColor}
 
 .ess .epl{display:flex;flex-direction:column;gap:3px;margin-top:6px;padding:6px 8px;border-radius:10px;background:rgba(245,181,46,.10);font-size:.8rem;line-height:1.45}.ess .epl>small{opacity:.7}.ess .eps{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:3px 6px;border-radius:7px}.ess .eps.on{background:rgba(245,181,46,.28)}.ess .eps small{opacity:.7;font-size:.72rem}
 .ess .epl.m{display:none}@media(max-width:700px){.ess .epl.d{display:none}.ess .epl.m{display:flex;flex:1 1 100%;margin:0 6px 4px}}
+.esum{margin:4px 0 10px}.esum .epl{display:flex!important}
