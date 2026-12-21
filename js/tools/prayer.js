@@ -87,5 +87,119 @@
     return out;
   }
 
-  window.Prayer = { times: times, regionOf: regionOf, METHODS: METHODS };
+  /* ---------- shared by /time (time.js), My week and /now (week.js) ----------
+     One place, one iqama rule and one set of times for every page, so two open tabs show the same day.
+
+     Prayer.place()             the place to pray by, right now, without asking the phone: the saved one
+                                ("time-prayer-loc") when it was found in the region this device's clock is in,
+                                else that region's capital. time.js asks the phone for a fresh one on top.
+     Prayer.settings()          the iqama waits: the saved ones for the place's country, else that country's usual
+     Prayer.cached(date, place) that day's times from AlAdhan when this device already has them, else null
+     Prayer.timesFor(date, place) -> Promise of { fajr … isha "HH:MM", source, method }: AlAdhan asked for this
+                                device's own time zone (so its times are on the same clock as Prayer.times),
+                                kept per day, place and zone; no network → Prayer.times. */
+  var CAPITAL = { uae: { lat: 25.2048, lng: 55.2708, name: "Dubai", cc: "AE" }, egypt: { lat: 30.0444, lng: 31.2357, name: "Cairo", cc: "EG" }, mwl: { lat: 21.4225, lng: 39.8262, name: "Makkah", cc: "SA" } };
+  var REGION_CC = { uae: "AE", egypt: "EG", mwl: "*" };
+  // each country's usual wait from adhan to iqama (by country code); "" = Jumu'ah at Dhuhr's adhan
+  var IQAMA_DEFAULT = {
+    AE: { fajr: 20, dhuhr: 20, asr: 20, maghrib: 5, isha: 20, jumuah: "12:45" },
+    EG: { fajr: 20, dhuhr: 10, asr: 10, maghrib: 7, isha: 10, jumuah: "" },
+    SA: { fajr: 25, dhuhr: 20, asr: 20, maghrib: 10, isha: 20, jumuah: "" },
+    "*": { fajr: 20, dhuhr: 15, asr: 15, maghrib: 10, isha: 15, jumuah: "" },
+  };
+  var TIMES_KEY = "time-prayer-times";
+  function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function deviceZone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function isoOf(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  // two decimals (about a kilometre): all prayer times need, never an address
+  function coarse(x) { return Math.round(Number(x) * 100) / 100; }
+
+  // a place saved by an older version (4 decimals, the street address in `full`): kept as 2 decimals and the city only
+  (function scrub() {
+    var s = lsGet("time-prayer-loc"); if (!s || typeof s !== "object") return;
+    var ch = false;
+    if (s.full != null) { delete s.full; ch = true; if (typeof s.name === "string") { var parts = s.name.split(/\s*[,،]\s*/).filter(Boolean); if (parts.length > 1) s.name = parts[parts.length - 1]; } }
+    ["lat", "lng"].forEach(function (k) { if (isFinite(+s[k]) && s[k] !== null && coarse(s[k]) !== +s[k]) { s[k] = coarse(s[k]); ch = true; } });
+    if (ch) lsSet("time-prayer-loc", s);
+  })();
+  function capitalOf(region) { return Object.assign({ region: region, guess: true }, CAPITAL[region] || CAPITAL.uae); }
+  function place() {
+    var saved = lsGet("time-prayer-loc"), region = regionOf();
+    var ok = saved && saved.region === region && isFinite(+saved.lat) && isFinite(+saved.lng) && saved.lat !== null && saved.lng !== null;
+    return ok ? saved : capitalOf(region);
+  }
+  // the country the iqama rule follows: the place found (when it is the one in use: same region as the clock), else
+  // your clock's country
+  function placeCC() {
+    var loc = lsGet("time-prayer-loc");
+    if (loc && loc.cc && loc.region === regionOf()) return loc.cc;
+    return REGION_CC[regionOf()] || "*";
+  }
+  function settings() {
+    var region = placeCC();
+    var saved = lsGet("time-prayer") || {};
+    var d = IQAMA_DEFAULT[region] || IQAMA_DEFAULT["*"];
+    var mine = saved[region] || {};
+    var out = { region: region, on: saved.on !== false, azkar: saved.azkar > 0 ? saved.azkar : 15 };
+    ["fajr", "dhuhr", "asr", "maghrib", "isha"].forEach(function (k) { out[k] = mine[k] != null ? mine[k] : d[k]; });
+    out.jumuah = mine.jumuah != null ? mine.jumuah : d.jumuah;
+    return out;
+  }
+
+  // "HH:MM" on the clock of time zone `zone` on `date` → the same moment on this device's clock
+  function zoneOffset(zone, ms) {
+    var f = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    var o = {}; f.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    return Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour % 24, +o.minute) - Math.floor(ms / 60000) * 60000;
+  }
+  function toDevice(date, hm, zone) {
+    var p = String(date).split("-").map(Number), h = String(hm).split(":").map(Number);
+    var guess = Date.UTC(p[0], p[1] - 1, p[2], h[0], h[1]), at = guess - zoneOffset(zone, guess);
+    at = guess - zoneOffset(zone, at);
+    var d = new Date(at);
+    return pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function cacheId(date, pl) { return date + "|" + (+pl.lat).toFixed(2) + "," + (+pl.lng).toFixed(2) + "|" + deviceZone(); }
+  function cached(date, pl) { var c = lsGet(TIMES_KEY) || {}; return (pl && c[cacheId(date, pl)]) || null; }
+  function getJSON(url, ms) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, ms || 6000);
+    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .finally(function () { clearTimeout(timer); });
+  }
+  var asking = {};
+  function timesFor(date, pl) {
+    pl = pl || place();
+    var id = cacheId(date, pl), hit = cached(date, pl);
+    if (hit) return Promise.resolve(hit);
+    if (asking[id]) return asking[id];
+    var zone = deviceZone(), d = String(date).split("-");
+    asking[id] = getJSON("https://api.aladhan.com/v1/timings/" + d[2] + "-" + d[1] + "-" + d[0] + "?latitude=" + coarse(pl.lat) + "&longitude=" + coarse(pl.lng) +
+      (zone ? "&timezonestring=" + encodeURIComponent(zone) : ""))
+      .then(function (r) {
+        var t = r.data.timings, meta = r.data.meta || {}, hm = function (x) { return String(x).slice(0, 5); };
+        // AlAdhan answers on the clock of the zone it used; anything else is moved onto this device's clock
+        var mv = zone && meta.timezone && meta.timezone !== zone ? function (x) { return toDevice(date, hm(x), meta.timezone); } : hm;
+        var out = { fajr: mv(t.Fajr), sunrise: mv(t.Sunrise), dhuhr: mv(t.Dhuhr), asr: mv(t.Asr), maghrib: mv(t.Maghrib), isha: mv(t.Isha),
+          source: "AlAdhan", method: ((meta.method && meta.method.name) || "").replace(/\s*\(experimental\)/i, "").replace(/^Dubai$/, "UAE") };
+        if (!/^\d\d:\d\d$/.test(out.fajr)) throw new Error("bad times");
+        var cache = lsGet(TIMES_KEY) || {}, cut = new Date(); cut.setHours(12, 0, 0, 0); cut.setDate(cut.getDate() - 2); cut = isoOf(cut);
+        Object.keys(cache).forEach(function (k) { if (k.slice(0, 10) < cut) delete cache[k]; });
+        cache[id] = out; lsSet(TIMES_KEY, cache);
+        return out;
+      })
+      .catch(function () {
+        var pt = times(date, pl.lat, pl.lng);
+        pt.source = "device"; pt.method = "";
+        return pt;
+      })
+      .finally(function () { delete asking[id]; });
+    return asking[id];
+  }
+
+  window.Prayer = { times: times, regionOf: regionOf, METHODS: METHODS, CAPITAL: CAPITAL, REGION_CC: REGION_CC, IQAMA_DEFAULT: IQAMA_DEFAULT,
+    place: place, settings: settings, placeCC: placeCC, cached: cached, timesFor: timesFor, coarse: coarse, toDevice: toDevice };
 })();

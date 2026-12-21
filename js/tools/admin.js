@@ -210,7 +210,11 @@
       .finally(function () { busy(btn, false); });
   });
 
+  // signing out also forgets this device's copies of personal data: the prayer place and times, the plan page,
+  // the own adhan file, the /now board view and world clocks, and the local copy of the week (2026-12-21)
+  function forgetDevice() { ["time-prayer-loc", "time-prayer-times", "khatet", "week.alert.file", "now.clock", "now.board", "desk.v1"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} }); }
   function logout() {
+    forgetDevice();
     api("/api/auth?action=logout", { method: "POST", body: {} }).then(function () { show("view-login"); });
   }
   $("#btnLogout").addEventListener("click", logout);

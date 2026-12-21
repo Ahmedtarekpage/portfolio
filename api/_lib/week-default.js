@@ -185,6 +185,16 @@ function seedMode(m) {
   return { days: days, myday: md, lbl: JSON.parse(JSON.stringify(MODE_LBL[m])) };
 }
 
+// the owner's own names for some categories (2026-12-21, audit /now item 28): the public js/tools/week.js only has
+// neutral ones and takes these from here (cat), behind the sign-in
+const CAT_LBL = {
+  office: { en: "Part-time · 4 h a day", ar: "البارت تايم · 4 ساعات في اليوم" },
+  fulljob: { en: "Full-time job · 8 h a day", ar: "الوظيفة الفول تايم · 8 ساعات في اليوم" },
+  job: { en: "Job search", ar: "البحث عن وظيفة" },
+  udacity: { en: "Udacity", ar: "يوداسيتي" },
+  wife: { en: "Wife", ar: "مراتي" }
+};
+
 export function weekDefaults() {
-  return { v: WEEK_V, day: DAY, modeLbl: MODE_LBL, modes: { part: seedMode("part"), full: seedMode("full"), biz: seedMode("biz") } };
+  return { v: WEEK_V, day: DAY, modeLbl: MODE_LBL, cat: CAT_LBL, modes: { part: seedMode("part"), full: seedMode("full"), biz: seedMode("biz") } };
 }

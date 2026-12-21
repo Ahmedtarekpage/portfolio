@@ -803,7 +803,11 @@
       .finally(function () { busy(btn, false); });
   });
 
+  // signing out also forgets this device's copies of personal data: the prayer place and times, the plan page,
+  // the own adhan file, the /now board view and world clocks, and the local copy of the week (2026-12-21)
+  function forgetDevice() { ["time-prayer-loc", "time-prayer-times", "khatet", "week.alert.file", "now.clock", "now.board", "desk.v1"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} }); }
   $("#btnLogout").addEventListener("click", function () {
+    forgetDevice();
     api("/api/auth?action=logout", { method: "POST", body: {} }).then(function () { show("view-login"); });
   });
 
@@ -935,34 +939,15 @@
   var PRAYER_AR = { fajr: "الفجر", sunrise: "الشروق", dhuhr: "الظهر", asr: "العصر", maghrib: "المغرب", isha: "العشاء", jumuah: "الجمعة" };
   var PRAYER_EN = { fajr: "Fajr", sunrise: "Sunrise", dhuhr: "Dhuhr", asr: "Asr", maghrib: "Maghrib", isha: "Isha", jumuah: "Jumu'ah" };
   // each country's usual wait from adhan to iqama (by country code); "" = Jumu'ah at Dhuhr's adhan
-  var IQAMA_DEFAULT = {
-    AE: { fajr: 20, dhuhr: 20, asr: 20, maghrib: 5, isha: 20, jumuah: "12:45" },
-    EG: { fajr: 20, dhuhr: 10, asr: 10, maghrib: 7, isha: 10, jumuah: "" },
-    SA: { fajr: 25, dhuhr: 20, asr: 20, maghrib: 10, isha: 20, jumuah: "" },
-    "*": { fajr: 20, dhuhr: 15, asr: 15, maghrib: 10, isha: 15, jumuah: "" },
-  };
-  var CAPITAL = { uae: { lat: 25.2048, lng: 55.2708, name: "Dubai", cc: "AE" }, egypt: { lat: 30.0444, lng: 31.2357, name: "Cairo", cc: "EG" }, mwl: { lat: 21.4225, lng: 39.8262, name: "Makkah", cc: "SA" } };
-  var REGION_CC = { uae: "AE", egypt: "EG", mwl: "*" };
+  // the iqama rule, the capitals and the place to fall back on are shared with My week and /now (js/tools/prayer.js)
+  var IQAMA_DEFAULT = window.Prayer.IQAMA_DEFAULT;
 
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
   // the country the iqama rule follows: the place found, else your clock's country
-  function placeCC() {
-    var loc = lsGet("time-prayer-loc");
-    if (loc && loc.cc) return loc.cc;
-    return REGION_CC[window.Prayer ? window.Prayer.regionOf() : "uae"] || "*";
-  }
-  function prayerSettings() {
-    var region = placeCC();
-    var saved = lsGet("time-prayer") || {};
-    var d = IQAMA_DEFAULT[region] || IQAMA_DEFAULT["*"];
-    var mine = saved[region] || {};
-    var out = { region: region, on: saved.on !== false, azkar: saved.azkar > 0 ? saved.azkar : 15 };
-    ["fajr", "dhuhr", "asr", "maghrib", "isha"].forEach(function (k) { out[k] = mine[k] != null ? mine[k] : d[k]; });
-    out.jumuah = mine.jumuah != null ? mine.jumuah : d.jumuah;
-    return out;
-  }
+  function placeCC() { return window.Prayer.placeCC(); }
+  function prayerSettings() { return window.Prayer.settings(); }
   function savePrayerSettings(patch) {
     var saved = lsGet("time-prayer") || {}, region = placeCC();
     saved[region] = Object.assign({}, saved[region] || {}, patch.region || {});
@@ -975,7 +960,7 @@
   function prayerPlace(fresh) {
     var saved = lsGet("time-prayer-loc");
     var region = window.Prayer ? window.Prayer.regionOf() : "uae";
-    var fallback = saved && saved.region === region ? saved : Object.assign({ region: region, guess: true }, CAPITAL[region] || CAPITAL.uae);
+    var fallback = window.Prayer.place();
     if (!navigator.geolocation) return Promise.resolve(fallback);
     if (!fresh && saved && saved.region === region && Date.now() - (saved.at || 0) < 30 * 60000) return Promise.resolve(saved);
     // a place picked by hand stays until the phone's own location is asked for
@@ -986,10 +971,11 @@
       var failed = function (code) { geoErr = code; finish(Object.assign({}, fallback, { failed: true })); };
       setTimeout(function () { failed(3); }, 9000);
       navigator.geolocation.getCurrentPosition(function (pos) {
-        var here = { lat: +pos.coords.latitude.toFixed(4), lng: +pos.coords.longitude.toFixed(4), region: region, at: Date.now() };
+        // kept on this device rounded to 2 decimals (about a kilometre) with a city-level name: enough for prayer times, not an address
+        var here = { lat: +pos.coords.latitude.toFixed(2), lng: +pos.coords.longitude.toFixed(2), region: region, at: Date.now() };
         var old = saved && Math.abs(saved.lat - here.lat) < 0.005 && Math.abs(saved.lng - here.lng) < 0.005 && saved.name ? saved : null;
         (old ? Promise.resolve(old) : placeName(here.lat, here.lng)).then(function (n) {
-          if (n) { here.name = n.name; here.full = n.full; here.cc = n.cc; }
+          if (n) { here.name = n.name; here.cc = n.cc; }
           geoErr = 0;
           lsSet("time-prayer-loc", here);
           finish(here);
@@ -1009,48 +995,27 @@
     return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .finally(function () { clearTimeout(timer); });
   }
-  // the name of the spot: OpenStreetMap (neighbourhood, area, city), else BigDataCloud (city)
+  // the name of the spot, city level only (it is kept on this device): OpenStreetMap, else BigDataCloud
   function placeName(lat, lng) {
     var lang = T("en", "ar");
     lat = coarse(lat); lng = coarse(lng);
-    return getJSON("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=" + lat + "&lon=" + lng + "&accept-language=" + lang)
+    return getJSON("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat=" + lat + "&lon=" + lng + "&accept-language=" + lang)
       .then(function (d) {
         var a = d.address || {};
-        var parts = [a.neighbourhood || a.quarter || a.residential, a.suburb || a.city_district, a.city || a.town || a.village || a.county, a.state]
+        var parts = [a.city || a.town || a.village || a.county, a.state]
           .filter(function (x, i, all) { return x && all.indexOf(x) === i; });
         if (!parts.length) throw new Error("no name");
-        return { name: parts.slice(0, 3).join(T(", ", "، ")), full: d.display_name, cc: String(a.country_code || "").toUpperCase() || null };
+        return { name: parts.slice(0, 2).join(T(", ", "، ")), cc: String(a.country_code || "").toUpperCase() || null };
       })
       .catch(function () {
         return getJSON("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lng + "&localityLanguage=" + lang)
-          .then(function (d) { return { name: [d.locality, d.city, d.countryName].filter(function (x, i, all) { return x && all.indexOf(x) === i; }).join(T(", ", "، ")), cc: d.countryCode || null }; });
+          .then(function (d) { return { name: [d.city || d.locality, d.countryName].filter(function (x, i, all) { return x && all.indexOf(x) === i; }).join(T(", ", "، ")), cc: d.countryCode || null }; });
       })
       .catch(function () { return null; });
   }
-  // that day's times for that spot: AlAdhan (official method of the country, chosen by it),
-  // kept per day and place; offline → worked out on the phone
-  function prayerTimesFor(date, place) {
-    var key = "time-prayer-times";
-    var cache = lsGet(key) || {};
-    var id = date + "|" + place.lat.toFixed(2) + "," + place.lng.toFixed(2);
-    if (cache[id]) return Promise.resolve(cache[id]);
-    var d = date.split("-");
-    return getJSON("https://api.aladhan.com/v1/timings/" + d[2] + "-" + d[1] + "-" + d[0] + "?latitude=" + coarse(place.lat) + "&longitude=" + coarse(place.lng))
-      .then(function (r) {
-        var t = r.data.timings, hm = function (x) { return String(x).slice(0, 5); };
-        var out = { fajr: hm(t.Fajr), sunrise: hm(t.Sunrise), dhuhr: hm(t.Dhuhr), asr: hm(t.Asr), maghrib: hm(t.Maghrib), isha: hm(t.Isha),
-          source: "AlAdhan", method: ((r.data.meta && r.data.meta.method && r.data.meta.method.name) || "").replace(/\s*\(experimental\)/i, "").replace(/^Dubai$/, "UAE") };
-        if (!/^\d\d:\d\d$/.test(out.fajr)) throw new Error("bad times");
-        Object.keys(cache).forEach(function (k) { if (k.slice(0, 10) < addDays(todayISO(), -2)) delete cache[k]; });
-        cache[id] = out; lsSet(key, cache);
-        return out;
-      })
-      .catch(function () {
-        var pt = window.Prayer.times(date, place.lat, place.lng);
-        pt.source = "device"; pt.method = "";
-        return pt;
-      });
-  }
+  // that day's times for that spot (js/tools/prayer.js, shared with My week and /now): AlAdhan on this device's
+  // clock, kept per day and place; offline → worked out on the phone
+  function prayerTimesFor(date, place) { return window.Prayer.timesFor(date, place); }
 
   function hmToMin(hm) { var p = String(hm).split(":"); return (+p[0]) * 60 + (+p[1]); }
   // "15:22" -> "3:22"; the from–to says ص/م (AM/PM) once, at the end
@@ -1204,7 +1169,7 @@
     if (g.dataset.geo === "pick") {
       var r = JSON.parse(g.dataset.place);
       var region = window.Prayer ? window.Prayer.regionOf() : "uae";
-      lsSet("time-prayer-loc", { lat: r.lat, lng: r.lng, name: r.name, full: r.full, cc: r.cc, region: region, at: Date.now(), manual: true });
+      lsSet("time-prayer-loc", { lat: window.Prayer.coarse(r.lat), lng: window.Prayer.coarse(r.lng), name: r.city || r.name, cc: r.cc, region: region, at: Date.now(), manual: true });
       geoHelp(0);
       toast(T("📍 Set to " + r.name + " — prayer times updated ✓", "📍 اتظبط على " + r.name + " — المواقيت اتحدّثت ✓"));
       refreshPrayers();
@@ -1224,7 +1189,7 @@
         list.innerHTML = rows.map(function (x) {
           var a = x.address || {};
           var name = [a.neighbourhood || a.suburb || a.quarter, a.city || a.town || a.village || a.state].filter(Boolean).join(T(", ", "، ")) || x.name || x.display_name.split(",")[0];
-          var place = { lat: +(+x.lat).toFixed(4), lng: +(+x.lon).toFixed(4), name: name, full: x.display_name, cc: String(a.country_code || "").toUpperCase() || null };
+          var place = { lat: +(+x.lat).toFixed(2), lng: +(+x.lon).toFixed(2), name: name, city: [a.city || a.town || a.village || a.county, a.state].filter(function (v, i, all) { return v && all.indexOf(v) === i; }).join(T(", ", "، ")) || name, cc: String(a.country_code || "").toUpperCase() || null };
           return '<li><button type="button" data-geo="pick" data-place="' + esc(JSON.stringify(place)) + '"><b>' + esc(name) + '</b><small>' + esc(x.display_name) + '</small></button></li>';
         }).join("");
       })

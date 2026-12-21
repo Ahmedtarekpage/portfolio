@@ -682,3 +682,81 @@ export function addMonths(date, n) {
   const d = new Date(date.getFullYear(), date.getMonth() + n, 1);
   return d;
 }
+
+/* 📱 "You can spend today" for /now (js/tools/now-extra.js), the same number as the top of Floosy (2026-12-21).
+ * A faithful copy of what app.js works it out with: ctx() (only the parts dailyPlan reads), essSplit(), funHeld(),
+ * pocketsOf(), planStale(), dailyPlan() and the hero of ui2.js model() (spent today, allow, left). app.js keeps its
+ * own (they read its live S and draw); this one takes the saved document, works on a copy and changes nothing.
+ * Change one, change the other: the test (scratchpad nfix/money-test.mjs) runs both on the same states.
+ * now: a Date (the device's clock), for tests. */
+export function dayBudget(saved, now = new Date()) {
+  const S = JSON.parse(JSON.stringify(saved || {}));
+  // app.js loads the document as { ...seed(), ...saved }: the lists a saved document may lack
+  for (const k of ['essentials', 'holdings', 'tx', 'fun']) if (!Array.isArray(S[k])) S[k] = [];
+  if (!S.rates || typeof S.rates !== 'object') S.rates = {};
+  if (S.payday == null) S.payday = 1;
+  if (S.sadaqa == null) S.sadaqa = 2.5;
+  if (S.debt === undefined) S.debt = { name: 'الدين', balance: 0 };
+  const rate = c => S.rates[c] ?? 1, cOf = curOf, today = isoDay(now);
+  /* ctx() */
+  if (+S.salaryNat > 0 && S.job?.cur && S.job.cur !== 'AED') S.salary = +S.salaryNat * rate(S.job.cur);
+  if (!Array.isArray(S.debts)) S.debts = debtList(S).map(d => ({ ...d }));
+  const R = replay(S, rate);
+  const ym = periodOf(today, paydayOf(S));
+  const cyc = cycleInfo(S, ym), Ec = essCycle(S, rate, ym);
+  const mo = R.months[ym] || { E: Ec, f: cyc.f, income: 0, gross: 0, sadaqa: 0, sadGiven: 0, essAlloc: 0, essSpent: 0, rewardSpent: 0, items: {}, mode: 'A', alloc: { growth: 0, stability: 0, reward: 0, debt: 0 } };
+  const xds = S.tx.filter(t => t.type === 'income' && t.extraDays != null && periodOf(t.date, paydayOf(S)) === ym).map(t => Math.max(0, +t.extraDays || 0));
+  const ahd = mo.aheadDays || 0;
+  const fixed = ym >= RES_FROM.slice(0, 7) ? (R.debt > 0.5 ? resDays(R.stabilityAED) : 0) : null;
+  const xdSet = fixed != null || xds.length > 0 || ahd > 0, xd = fixed != null ? fixed : xdSet ? Math.max(...xds, ahd) : NEXT_DAYS, nParts = xd > 0 ? essNextParts(S, rate, ym, xd) : [];
+  const En0 = nParts.reduce((a, x) => a + x.amt, 0);
+  const c = { R, ym, mo, cyc, Ec, En: En0, xd, xdSet, nParts };
+  /* essSplit(c) */
+  const sp = (() => {
+    const debtOn = c.R.debt > 0.5, Ec = c.Ec, En = debtOn || c.xdSet ? c.En : 0, alloc = Math.max(0, c.mo.essAlloc || 0), spent = Math.max(0, c.mo.essSpent || 0);
+    const nowHave = Math.min(alloc, Ec), nextHave = Math.max(0, Math.min(En, alloc - Ec)), extra = Math.max(0, alloc - Ec - En);
+    const spExtra = Math.min(extra, Math.max(0, spent - nowHave)), spNext = Math.min(nextHave, Math.max(0, spent - nowHave - extra)), spNow = spent - spExtra - spNext;
+    return { debtOn: debtOn || (c.xdSet && En > 0.005), Ec, En, need: Ec + En, alloc, spent, nowHave, nextHave, extra, spNow, spExtra, spNext,
+      leftNow: nowHave - spNow, leftNext: nextHave - spNext, leftExtra: extra - spExtra, left: alloc - spent, avail: nowHave + extra - spent, short: Math.max(0, Ec + En - alloc) };
+  })();
+  const funCu = g => g.cu || 'AED';
+  const funHeld = R => Math.min(Math.max(0, R.rewardAED), (S.fun || []).reduce((a, g) => a + (+g.saved || 0) * rate(funCu(g)), 0));
+  const isCore = e => e.core ?? /أكل|اكل|food|grocer|بقالة|سوبر|إيجار|ايجار|rent|سكن|housing|accommodation|شقة/i.test(e.name || '');
+  const pocketsOf = (T, needM, En, floorM) => { const pk1 = Math.min(needM, Math.max(0, T)), pk2 = Math.min(En, Math.max(0, T - pk1)); return { pk1, pk2, extra: Math.max(0, T - needM - En), shortM: Math.max(0, floorM - pk1), resShort: Math.max(0, En - pk2) }; };
+  const planStale = (plan, ym) => {
+    const pd = paydayOf(S); let at = typeof plan.at === 'number' ? plan.at - 1 : -1;
+    if (at < 0 && plan.grp) for (let j = S.tx.length - 1; j >= 0; j--) if (S.tx[j].grp === plan.grp) { at = j; break; }
+    if (at < 0) return false;
+    return S.tx.slice(at + 1).some(t => periodOf(t.date, pd) === ym && (t.type === 'income' || (t.type === 'transfer' && (t.toBucket || t.bucket) === 'essentials')));
+  };
+  /* dailyPlan(c) */
+  const [y, m] = c.ym.split('-').map(Number), pd = paydayOf(S), end = new Date(y, m, pd), t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+  const daysLeft = Math.max(1, Math.round((end - t0) / 864e5)), part = cyc?.since && cyc.f < 1, span = part ? cyc.left : cyc.days;
+  if (!S.dailyInit) { S.dailyInit = true; for (const e of S.essentials) if (/أكل|اكل|food|grocer|مواصلات|transport|معيشة|living|خروج|entertain|بقالة|سوبر/i.test(e.name)) e.daily = true; }
+  const kc = cycleBounds(S, c.ym).k;
+  const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => {
+    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
+    return { id: e.id, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily };
+  }).filter(r => r.amt > 0.005);
+  const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
+  if (S.dailyFun !== false) { const remain = Math.max(0, c.R.rewardAED) - funHeld(c.R); rows.push({ id: 'fun', amt: remain, spent: 0, remain, normal: null, today: remain / daysLeft, fun: true }); }
+  const offRemain = off.reduce((a, r) => a + r.remain, 0), funNeg = Math.min(0, c.R.rewardAED || 0);
+  const funRow = rows.find(r => r.fun), funDaily = funRow ? funRow.today : 0;
+  const realHave = sp.left + funNeg;
+  const floorM = all.filter(r => isCore(S.essentials.find(e => e.id === r.id) || {})).reduce((a, r) => a + r.remain, 0);
+  const pl0 = S.monthPlan?.ym === c.ym && !planStale(S.monthPlan, c.ym) && (!S.only || (S.monthPlan.cu || 'AED') === S.only) ? S.monthPlan : null, plK = pl0 ? rate(pl0.cu || 'AED') : 1;
+  const plan = pl0 && { ...pl0, m: pl0.m * plK, n: pl0.n * plK, spent0: pl0.spent0 * plK };
+  const noItem = Math.max(0, (c.mo.essSpent || 0) - Object.values(c.mo.items || {}).reduce((a, v) => a + (+v || 0), 0));
+  const needM = plan ? Math.max(0, plan.m - Math.max(0, (c.mo.essSpent || 0) - plan.spent0)) : Math.max(0, all.reduce((a, r) => a + r.remain, 0) - noItem);
+  const En = plan ? Math.min(sp.debtOn ? sp.En : 0, plan.n) : (sp.debtOn ? sp.En : 0);
+  const PK = pocketsOf(realHave, needM, En, floorM);
+  const pool2 = PK.pk1 - offRemain, essDaily = Math.max(0, pool2) / daysLeft, total = essDaily + funDaily;
+  /* ui2.js model(): what was spent today from the day's money, and what is left of it */
+  const daily = new Set(S.essentials.filter(e => e.daily).map(e => e.id));
+  const spent = S.tx.filter(t => t.type === 'expense' && t.date === today && !String(t.grp || '').startsWith('sort:') && (t.bucket === 'reward' || (t.bucket === 'essentials' && (!t.item || daily.has(t.item)))))
+    .reduce((a, t) => a + (R.rows[t.id]?.aed ?? t.amount * (t.rate || rate(cOf(t)))), 0);
+  const allow = total + spent / daysLeft;
+  return { left: allow - spent, allow, spent, total, essDaily, funDaily, daysLeft, end: new Date(y, m, pd - 1), over: Math.max(0, -pool2),
+    // if nothing more is spent today, tomorrow's number (the same money over one day less)
+    tomorrow: daysLeft > 1 ? total * daysLeft / (daysLeft - 1) : 0 };
+}

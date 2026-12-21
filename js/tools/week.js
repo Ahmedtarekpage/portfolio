@@ -5,9 +5,9 @@
 
      - a strip of seven days, each labelled with what that day is FOR
      - click a day: its whole schedule, morning to bed. Morning and free time
-       are the same every day; the work part (office 10:00–19:00) is that
-       day's own work. Prayers are worked out for that date in Dubai and put
-       in between; no work runs inside them (Pomodoro pauses).
+       are the same every day; the work part is that day's own work. Prayers
+       are worked out for that date where you are and put in between; no work
+       runs inside them (Pomodoro pauses).
      - the list is the owner's: add, edit, delete, and drag a row by its handle
        to put the day in the order he wants
      - the week as one picture, to open or download
@@ -91,6 +91,8 @@
   function useDefaults(d) {
     if (!d || !d.modes || !d.modes.part) return false;
     DEF = d; MODE_LBL = d.modeLbl || {};
+    // the owner's own category names come with the defaults (this public file only has neutral ones)
+    Object.keys(d.cat || {}).forEach(function (k) { var c = d.cat[k]; if (CAT[k] && c && typeof c.en === "string" && typeof c.ar === "string") { CAT[k].en = c.en; CAT[k].ar = c.ar; } });
     Object.keys(d.day || {}).forEach(function (k) { if (DAY0[k]) ["ico", "fen", "far", "len", "lar"].forEach(function (f) { if (d.day[k][f] != null) DAY0[k][f] = d.day[k][f]; }); });
     return true;
   }
@@ -118,15 +120,18 @@
        hour the iqama falls in, so you pray in the masjid. Friday: Jumu'ah from
        the half hour before the khutba (UAE 12:45). */
   var PNAME = { fajr: ["Fajr", "الفجر"], dhuhr: ["Dhuhr", "الظهر"], asr: ["Asr", "العصر"], maghrib: ["Maghrib", "المغرب"], isha: ["Isha", "العشا"] };
-  var PNOTE = { fajr: ["wake up 10 min before", "اصحى قبلها بـ10 دقايق"], dhuhr: ["", ""], asr: ["", ""], maghrib: ["right at the adhan", "على الأذان على طول"], isha: ["then leave the office", "وبعدها امشي من المكتب"] };
+  var PNOTE = { fajr: ["wake up 10 min before", "اصحى قبلها بـ10 دقايق"], dhuhr: ["", ""], asr: ["", ""], maghrib: ["right at the adhan", "على الأذان على طول"], isha: ["then wrap up the day's work", "وبعدها خلّص شغل اليوم"] };
   var IQ_DEFAULT = { AE: { fajr: 20, dhuhr: 20, asr: 20, maghrib: 5, isha: 20, jumuah: "12:45" }, EG: { fajr: 20, dhuhr: 10, asr: 10, maghrib: 7, isha: 10, jumuah: "" },
     SA: { fajr: 25, dhuhr: 20, asr: 20, maghrib: 10, isha: 20, jumuah: "" }, "*": { fajr: 20, dhuhr: 15, asr: 15, maghrib: 10, isha: 15, jumuah: "" } };
   var PT = {}, ptAsk = {};
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-  function place() { return lsGet("time-prayer-loc") || { lat: 25.2048, lng: 55.2708, name: "Dubai", cc: "AE", guess: true }; }
+  // the place and the iqama rule are the Time page's (js/tools/prayer.js): the saved place when it is in the region this
+  // device's clock is in, else that region's capital, never a fixed city
+  function place() { return window.Prayer && Prayer.place ? Prayer.place() : (lsGet("time-prayer-loc") || { lat: 25.2048, lng: 55.2708, name: "Dubai", cc: "AE", guess: true }); }
   function iqamaSet() {
     if (window.TimePrayer && TimePrayer.settings) return TimePrayer.settings();
+    if (window.Prayer && Prayer.settings) return Prayer.settings();
     var cc = place().cc || "AE", saved = (lsGet("time-prayer") || {})[cc] || {}, d = IQ_DEFAULT[cc] || IQ_DEFAULT["*"], out = {};
     for (var k in d) out[k] = saved[k] != null ? saved[k] : d[k];
     return out;
@@ -137,7 +142,7 @@
   // right now, without waiting: the cached times, else worked out on this device
   function timesNow(date) {
     if (PT[date]) return PT[date];
-    var pl = place(), c = (lsGet("time-prayer-times") || {})[date + "|" + pl.lat.toFixed(2) + "," + pl.lng.toFixed(2)];
+    var pl = place(), c = window.Prayer && Prayer.cached ? Prayer.cached(date, pl) : null;
     if (c) return (PT[date] = { t: c, place: pl, src: c.source || "AlAdhan" });
     var t = window.Prayer ? window.Prayer.times(date, pl.lat, pl.lng) : dubaiTimes(new Date(date + "T12:00:00"));
     return { t: t, place: pl, src: "device" };
@@ -146,23 +151,23 @@
   function askTimes(date) {
     if (PT[date] || ptAsk[date]) return;
     ptAsk[date] = 1;
-    var got = function (t, pl) { PT[date] = { t: t, place: pl, src: t.source || "AlAdhan" }; render(); };
+    var got = function (t, pl) { PT[date] = { t: t, place: pl, src: t.source || "AlAdhan" }; render(); if (nowHost) renderNow(); };
     if (window.TimePrayer && TimePrayer.place) {
       TimePrayer.place().then(function (pl) { return TimePrayer.timesFor(date, pl).then(function (t) { got(t, pl); }); }).catch(function () {});
       return;
     }
-    var pl = place(), dd = date.split("-");
-    // the place leaves this device rounded to 2 decimals (about 1 km): enough for prayer times, not an address
-    fetch("https://api.aladhan.com/v1/timings/" + dd[2] + "-" + dd[1] + "-" + dd[0] + "?latitude=" + (+pl.lat).toFixed(2) + "&longitude=" + (+pl.lng).toFixed(2))
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (r) {
-        if (!r || !r.data) return;
-        var x = r.data.timings, hm = function (v) { return String(v).slice(0, 5); };
-        var t = { fajr: hm(x.Fajr), sunrise: hm(x.Sunrise), dhuhr: hm(x.Dhuhr), asr: hm(x.Asr), maghrib: hm(x.Maghrib), isha: hm(x.Isha), source: "AlAdhan" };
-        var cache = lsGet("time-prayer-times") || {}; cache[date + "|" + pl.lat.toFixed(2) + "," + pl.lng.toFixed(2)] = t; lsSet("time-prayer-times", cache);
-        got(t, pl);
-      }).catch(function () {});
+    // AlAdhan on this device's clock (or worked out here), the same call and cache the Time page uses
+    if (!window.Prayer || !Prayer.timesFor) return;
+    var pl = place();
+    Prayer.timesFor(date, pl).then(function (t) { got(t, pl); }).catch(function () {});
   }
+  // another tab (the Time page found a new place, the iqama changed, AlAdhan answered there): the same times here
+  window.addEventListener("storage", function (e) {
+    if (!/^time-prayer/.test(e.key || "")) return;
+    PT = {}; ptAsk = {};
+    if (W && !editing && !drag) render();
+    if (nowHost) renderNow();
+  });
   // last resort with no prayer.js: Dubai, UAE method
   function dubaiTimes(date) {
     var lat = 25.2048, lng = 55.2708, tz = 4, rad = Math.PI / 180;
@@ -199,12 +204,12 @@
   var CAT = {
     deen:    { c: "#3AA682", ico: "🕌", en: "Islamic", ar: "دين" },
     learn:   { c: "#F9B233", ico: "🧠", en: "Learning", ar: "تعلّم" },
-    office:  { c: "#C9B79C", ico: "🏢", en: "Part-time · 4 h a day", ar: "البارت تايم · 4 ساعات في اليوم" },
-    fulljob: { c: "#B9A27E", ico: "💼", en: "Full-time job · 8 h a day", ar: "الوظيفة الفول تايم · 8 ساعات في اليوم" },
+    office:  { c: "#C9B79C", ico: "🏢", en: "Part-time job", ar: "شغل بارت تايم" },
+    fulljob: { c: "#B9A27E", ico: "💼", en: "Full-time job", ar: "وظيفة فول تايم" },
     bizall:  { c: "#7F94C2", ico: "💼", en: "Business (product · system · team)", ar: "البيزنس (المنتج · السيستم · الفريق)" },
-    job:     { c: "#FF6B5B", ico: "🎯", en: "Job search", ar: "البحث عن وظيفة" },
+    job:     { c: "#FF6B5B", ico: "🎯", en: "Career", ar: "الشغل والمسار" },
     client:  { c: "#E86A92", ico: "🤝", en: "Client meetings", ar: "مواعيد العملاء" },
-    udacity: { c: "#F28C6B", ico: "🎓", en: "Udacity", ar: "يوداسيتي" },
+    udacity: { c: "#F28C6B", ico: "🎓", en: "Teaching", ar: "تدريس" },
     product: { c: "#7F94C2", ico: "🛠️", en: "Product (bugs & features)", ar: "المنتج (الأخطاء والميزات)" },
     system:  { c: "#9D8DF1", ico: "⚙️", en: "Business System (operations & automation)", ar: "سيستم البيزنس (التشغيل والأتمتة)" },
     content: { c: "#4FB3BF", ico: "🎥", en: "Media (script · shoot · edit · schedule · distribute)", ar: "ميديا (سكريبت · تصوير · مونتاج · جدولة · توزيع)" },
@@ -222,7 +227,7 @@
     fitness: { c: "#9CCC65", ico: "🏋️", en: "Fitness", ar: "رياضة" },
     food:    { c: "#F4A261", ico: "🍽️", en: "Food", ar: "أكل" },
     sleep:   { c: "#5B6B9A", ico: "😴", en: "Sleep", ar: "نوم" },
-    wife:    { c: "#FF8FB1", ico: "💑", en: "Wife", ar: "مراتي" },
+    wife:    { c: "#FF8FB1", ico: "💑", en: "Partner", ar: "شريك الحياة" },
     family:  { c: "#E8A87C", ico: "👨‍👩‍👧", en: "Family", ar: "العيلة" },
     friends: { c: "#B5838D", ico: "🤝", en: "Friends", ar: "الصحاب" },
     me:      { c: "#A3B18A", ico: "🎮", en: "Me", ar: "أنا" },
@@ -413,7 +418,7 @@
   function loadMeetings() {
     if (LOCAL) return;
     fetch("/api/clients", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d && Array.isArray(d.meetings)) { MEET = d.meetings; render(); } }).catch(function () {});
+      .then(function (d) { if (d && Array.isArray(d.meetings)) { MEET = d.meetings; render(); if (nowHost) renderNow(); } }).catch(function () {});
   }
   function meetings(dow) {
     var date = iso(dateOf(dow)), out = [], rws = null;
@@ -712,7 +717,7 @@
     if (LOCAL) { try { localStorage.setItem(KEY, JSON.stringify(doc)); status = T("Saved", "اتحفظ"); } catch (e) { status = T("Could not save in this browser.", "ما اتحفظش في المتصفح ده."); } return; }
     if (rev === "offline") return;
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () { put(); }, 400);
+    saveTimer = setTimeout(function () { saveTimer = null; put(); }, 400);
   }
   /* Two devices (the phone and the laptop): the server refuses a save made on an old copy (409, with its own
      copy). Then only this device's changes since the copy it last had (BASE) go on top of the server's copy,
@@ -783,9 +788,11 @@
     if (tries == null) tries = 2;
     stamp();
     var sent = clone(W);
+    putting++;
     fetch(API, { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": rev }, body: JSON.stringify(doc) })
       .then(function (r) {
         var next = r.headers.get("X-Rev");
+        if (r.status === 401 && NOW && NOW.signedOut) { NOW.signedOut(); throw new Error("signed out"); }   // /now: the sign-in ended
         if (r.status === 409) {
           // the desk or another device saved first: its document, with this device's changes on top, again
           return r.json().then(function (d) {
@@ -796,6 +803,7 @@
             doc.week = W;
             if (bk && !doc.weekBackup20261215) doc.weekBackup20261215 = bk;
             if (!editing && !drag) render();
+            if (nowHost) renderNow();
             if (tries > 1) return put(tries - 1);
             throw new Error("conflict");
           });
@@ -804,11 +812,39 @@
         if (next) rev = next;
         BASE = sent;
         if (clashN) { clashN = 0; note(T("Saved · a block changed on another device too: the newer change was kept", "اتحفظ · بلوك اتغيّر على جهاز تاني كمان: خليت التعديل الأحدث")); }
-        else note(T("Saved", "اتحفظ"));
+        else note(T("Saved", "اتحفظ"), true);   // every save: the status line only, no toast
       })
-      .catch(function () { note(T("Not saved. Check the connection.", "ما اتحفظش. شوف النت.")); });
+      .catch(function () { note(T("Not saved. Check the connection.", "ما اتحفظش. شوف النت.")); })
+      .finally(function () { putting--; });
   }
-  function note(t) { status = t; var el = host.querySelector(".week__status"); if (el) el.textContent = t; }
+  /* /now (never reloaded by hand): the saved document again when another device changed it (its rev moved on),
+     unless a change made here is still on its way. cb(true) when something new was taken. */
+  var putting = 0;
+  function reload(cb) {
+    cb = cb || function () {};
+    if (LOCAL || !W || rev === "offline" || saveTimer || putting) return cb(false);
+    fetch(API, { cache: "no-store" }).then(function (r) {
+      if (r.status === 401) { if (NOW && NOW.signedOut) NOW.signedOut(); return cb(false); }
+      var nr = r.headers.get("X-Rev") || "";
+      if (!r.ok || !nr || nr === rev) return cb(false);
+      return r.json().then(function (d) {
+        if (saveTimer || putting) return cb(false);   // a change was made here meanwhile: it goes first (a 409 merges)
+        rev = nr; adopt(d);
+        if (moved) { moved = false; save(); }
+        render(); cb(true);
+      });
+    }).catch(function () { cb(false); });
+  }
+  /* A short message: in the card's status line on /time; on /now (the card is hidden there) a toast over the page,
+     class "now-toast" (styled in the page's CSS), gone after a few seconds. */
+  var toastEl = null, toastT = null;
+  function note(t, quiet) {
+    status = t; var el = host.querySelector(".week__status"); if (el) el.textContent = t;
+    if (!t || quiet || !(nowHost || host.hidden)) return;
+    if (!toastEl || !toastEl.isConnected) { toastEl = document.createElement("div"); toastEl.className = "now-toast"; toastEl.setAttribute("role", "status"); toastEl.setAttribute("aria-live", "polite"); document.body.appendChild(toastEl); }
+    toastEl.textContent = t; toastEl.hidden = false; toastEl.classList.add("is-on");
+    clearTimeout(toastT); toastT = setTimeout(function () { if (toastEl) { toastEl.classList.remove("is-on"); toastEl.hidden = true; } }, 4000);
+  }
 
   /* ---------- drawing ---------- */
   function row(x, P) {
@@ -1671,6 +1707,8 @@
     return '<div class="wk-end"><span>🌿 ' + esc(T("My weekend", "الإجازة بتاعتي")) + '</span><div class="tp__tabs">' + b("auto", autoLbl) + b("fri", T("Friday", "الجمعة")) + b("sun", T("Sunday", "الأحد")) + "</div></div>";
   }
   function render() {
+    // on /now the week card is kept hidden and only shares the data: nothing to draw
+    if (nowHost && host.hidden) return;
     var qa = host.querySelector("[data-qa] input"), qv = qa ? qa.value : "", qf = !!qa && document.activeElement === qa, qs = qf ? [qa.selectionStart, qa.selectionEnd] : null;
     try { renderDay(); }
     catch (err) {
@@ -2126,6 +2164,17 @@
     if (t.closest("[data-al-test]")) { playAlert(); try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {} return true; }
     return false;
   }
+  /* One adhan for all the open tabs of this browser (/time and /now): the first tab to reach it writes
+     alFired:<date><prayer> and plays; the others see the key and stay quiet. Keys of other days are dropped. */
+  function alClaim(k) {
+    try {
+      var name = "alFired:" + k, mine = Math.random().toString(36).slice(2);
+      if (localStorage.getItem(name)) return false;
+      localStorage.setItem(name, mine);
+      for (var i = localStorage.length - 1; i >= 0; i--) { var n = localStorage.key(i); if (n && n.indexOf("alFired:") === 0 && n.slice(8, 18) !== k.slice(0, 10)) localStorage.removeItem(n); }
+      return localStorage.getItem(name) === mine;
+    } catch (e) { return true; }
+  }
   function checkAlert() {
     if (!AL.on || !W) return;
     var now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), day = ymd(now);
@@ -2133,13 +2182,17 @@
       var at = p.at - (+AL.before || 0), key = day + p.k;
       // the adhan itself, when its time comes
       if (AL.adhan !== "off" && nowM >= p.at && nowM < p.at + 2 && !alFired[key + "A"]) {
-        alFired[key + "A"] = 1; playAdhan(true);
+        alFired[key + "A"] = 1;
+        if (!alClaim(key + "A")) return;   // another open tab (Time and Now) already plays it
+        playAdhan(true);
         var am = T(p.en + " adhan now · iqama " + ap(p.iq), "أذان " + p.ar + " دلوقتي · الإقامة " + ap(p.iq));
         try { if (window.Notification && Notification.permission === "granted") new Notification("🕌 " + T(p.en, p.ar), { body: am, tag: key + "A" }); } catch (e) {}
         note("🕌 " + am); return;
       }
       if ((+AL.before || 0) > 0 && nowM >= at && nowM < at + 2 && !alFired[key]) {
-        alFired[key] = 1; playAlert();
+        alFired[key] = 1;
+        if (!alClaim(key)) return;
+        playAlert();
         var msg = T(p.en + " adhan in " + (AL.before || 0) + " min (" + ap(p.at) + ") · iqama " + ap(p.iq), "أذان " + p.ar + " بعد " + (AL.before || 0) + " دقيقة (" + ap(p.at) + ") · الإقامة " + ap(p.iq));
         try { if (window.Notification && Notification.permission === "granted") new Notification("🕌 " + T(p.en, p.ar), { body: msg, tag: key }); } catch (e) {}
         note("🕌 " + msg);
@@ -2712,7 +2765,7 @@
     get sndOpen() { return sndOpen; }, set sndOpen(v) { sndOpen = v; }, T: T, I18N_AR: I18N_AR, LOCAL: LOCAL, todayDow: todayDow, uid: uid, iso: iso,
     mins: mins, ap: ap, howLong: howLong, CAT: CAT, catOf: catOf, prayers: prayers, before: before, gcSync: gcSync, loadMeetings: loadMeetings,
     meetings: meetings, esc: esc, onDay: onDay, tpl: tpl, bsave: bsave, save: save, note: note, tone: tone, sfx: sfx, alClick: alClick, alertBar: alertBar,
-    alChange: alChange
+    alChange: alChange, anchorRows: anchorRows, dayAt: dayAt, reload: reload, PREP: PREP
   }) : null;
   var nowHost = NOW ? NOW.nowHost : null;
   function renderNow() { if (NOW) NOW.renderNow(); }
@@ -2740,11 +2793,11 @@
     render(); loadMeetings(); loadQWeekend();
     window.MyWeek.ready = true;
     try { window.dispatchEvent(new CustomEvent("myweek:ready")); } catch (e) {}
-    setInterval(function () { if (!editing && !drag && !GC.addOpen) render(); checkAlert(); }, 20000);
+    setInterval(function () { if (!editing && !drag && !GC.addOpen && !(nowHost && host.hidden)) render(); checkAlert(); }, 20000);
     gcStatus();
     if (nowHost) {
       renderNow(); finLoad(); clientsLoad();
-      setInterval(function () { var np = document.querySelector('.tabpanel[data-tabpanel="now"]'); if (!np || !np.hidden) tickNow(); }, 1000);
+      setInterval(tickNow, 1000);
       setInterval(finLoad, 5 * 60000);
     }
     setInterval(function () { gcEvents(); gcSync(); }, 10 * 60000);

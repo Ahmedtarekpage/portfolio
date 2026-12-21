@@ -89,7 +89,7 @@
       ]
     },
     {
-      "source": "/((?!api/|games/|(?:admin|dashboard|time|plan|desk|finance|security)(?:\\.html|/|$)).*)",
+      "source": "/((?!api/|games/|(?:admin|dashboard|time|plan|desk|finance|security|now)(?:\\.html|/|$)).*)",
       "headers": [
         {
           "key": "X-Content-Type-Options",
@@ -189,6 +189,31 @@
       ]
     },
     {
+      "source": "/now(\\.html|/.*)?",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'sha256-8XKd+Ny3WDEQtbeEjVlAGjCC4NBhXqsNT/0EpnRssac=' 'sha256-1ehz/Z84IwWZKo+3W7ZYuQNQKbjEOcK41mcIYRbFkOY=' 'sha256-/XsHPeujj7Sx7OYOhkYskWzONTCqm2k5t5DHW4GBUCo='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.aladhan.com https://nominatim.openstreetmap.org https://api.bigdatacloud.net; media-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(), geolocation=(self), payment=(), usb=(), interest-cohort=()"
+        }
+      ]
+    },
+    {
       "source": "/plan",
       "headers": [
         {
@@ -256,7 +281,7 @@
       ]
     },
     {
-      "source": "/(admin|dashboard|time|desk|plan|finance|security)",
+      "source": "/(admin|dashboard|time|desk|plan|finance|security|now)",
       "headers": [
         {
           "key": "Cache-Control",

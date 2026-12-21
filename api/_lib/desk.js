@@ -119,6 +119,10 @@ function badDoc(d) {
       if (it.title !== undefined && it.title !== null && (typeof it.title !== "string" || it.title.length > 300)) return `items[${i}].title must be text of at most 300 characters`;
     }
   }
+  if (d.week && typeof d.week === "object" && !Array.isArray(d.week) && d.week.board !== undefined && d.week.board !== null) {
+    const why = badBoard(d.week.board);
+    if (why) return "week.board: " + why;
+  }
   if (d.products !== undefined) {
     if (!Array.isArray(d.products)) return "products must be a list";
     const seen = new Set();
@@ -130,6 +134,78 @@ function badDoc(d) {
       seen.add(String(p.id));
       if (p.statsUrl !== undefined && p.statsUrl !== null && (typeof p.statsUrl !== "string" || p.statsUrl.length > 500)) return `products[${i}].statsUrl must be text`;
       if (p.statsKey !== undefined && p.statsKey !== null && (typeof p.statsKey !== "string" || p.statsKey.length > 500)) return `products[${i}].statsKey must be text`;
+    }
+  }
+  return "";
+}
+
+/* The /now board (week.board, written by js/tools/now-extra.js and carried whole by every save of /time and /desk):
+ *   { cur, widgetsV, widgets: { <card>: { x, y, w, z, hidden, locked } }, tabs: [{ id, name, items: [item] }] }
+ *   item: { id, type, x, y, z, w, h, dx, dy, size, color, text, pts: [[x, y, pressure?]], pen, locked, mode, len, left,
+ *           running, endAt, sound, cycles }   (an older save may still have items on the board itself)
+ * Only what would be unsafe to draw is refused: an id that is not 1-40 letters, digits, _ or -; a number field that is
+ * not a number; a colour that is not a #hex colour and holds anything but letters, digits and ( ) , . % #. Numeric
+ * text becomes a number and a harmless odd colour is dropped (the page then uses its default), so a board the page
+ * made always passes. */
+const NUM_FIELDS = ["x", "y", "z", "w", "h", "dx", "dy", "size", "left", "endAt", "cycles"];
+const HEX = /^#[0-9a-f]{3,8}$/i;
+function fixNum(o, k) {
+  const v = o[k];
+  if (v === undefined || v === null) return true;
+  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) { o[k] = Number(v); return true; }
+  return typeof v === "number" && Number.isFinite(v);
+}
+function fixColor(o) {
+  const c = o.color;
+  if (c === undefined || c === null || (typeof c === "string" && HEX.test(c))) return true;
+  if (typeof c === "string" && c.length <= 40 && /^[\w#(),.% -]*$/.test(c)) { delete o.color; return true; }
+  return false;
+}
+function badItem(it, at) {
+  if (!it || typeof it !== "object" || Array.isArray(it)) return `${at} must be an object`;
+  if (!okId(it.id)) return `${at}.id must be 1-40 letters, digits, _ or -`;
+  if (it.type !== undefined && typeof it.type !== "string") return `${at}.type must be text`;
+  for (const k of NUM_FIELDS) if (!fixNum(it, k)) return `${at}.${k} must be a number`;
+  if (!fixColor(it)) return `${at}.color must be a #hex colour`;
+  if (it.text !== undefined && it.text !== null && typeof it.text !== "string") return `${at}.text must be text`;   // any length: the whole document has its own size cap
+  if (it.pts !== undefined && it.pts !== null) {
+    if (!Array.isArray(it.pts)) return `${at}.pts must be a list`;
+    for (const q of it.pts) if (!Array.isArray(q) || q.length > 3 || !q.every((v, i) => fixNum(q, i))) return `${at}.pts must be lists of numbers`;
+  }
+  if (it.len !== undefined && it.len !== null) {
+    if (typeof it.len !== "object" || Array.isArray(it.len)) return `${at}.len must be an object`;
+    for (const k of Object.keys(it.len)) if (!fixNum(it.len, k)) return `${at}.len.${k} must be a number`;
+  }
+  for (const k of ["pen", "mode"]) if (it[k] !== undefined && it[k] !== null && (typeof it[k] !== "string" || !/^[\w-]{0,20}$/.test(it[k]))) return `${at}.${k} must be a short word`;
+  return "";
+}
+function badItems(list, at) {
+  if (list === undefined || list === null) return "";
+  if (!Array.isArray(list)) return `${at} must be a list`;
+  for (let i = 0; i < list.length; i++) { const why = badItem(list[i], `${at}[${i}]`); if (why) return why; }
+  return "";
+}
+function badBoard(b) {
+  if (typeof b !== "object" || Array.isArray(b)) return "must be an object";
+  if (b.cur !== undefined && b.cur !== null && !okId(b.cur)) return "cur must be a page id";
+  if (b.tabs !== undefined && b.tabs !== null) {
+    if (!Array.isArray(b.tabs)) return "tabs must be a list";
+    for (let i = 0; i < b.tabs.length; i++) {
+      const t = b.tabs[i];
+      if (!t || typeof t !== "object" || Array.isArray(t)) return `tabs[${i}] must be an object`;
+      if (!okId(t.id)) return `tabs[${i}].id must be 1-40 letters, digits, _ or -`;
+      if (t.name !== undefined && t.name !== null && (typeof t.name !== "string" || t.name.length > 200)) return `tabs[${i}].name must be text`;
+      const why = badItems(t.items, `tabs[${i}].items`); if (why) return why;
+    }
+  }
+  const why = badItems(b.items, "items"); if (why) return why;
+  if (b.widgets !== undefined && b.widgets !== null) {
+    if (typeof b.widgets !== "object" || Array.isArray(b.widgets)) return "widgets must be an object";
+    for (const [k, g] of Object.entries(b.widgets)) {
+      if (!/^[\w-]{1,40}$/.test(k)) return "widgets: a card name must be 1-40 letters, digits, _ or -";
+      if (g === null) continue;
+      if (typeof g !== "object" || Array.isArray(g)) return `widgets.${k} must be an object`;
+      for (const f of ["x", "y", "w", "z"]) if (!fixNum(g, f)) return `widgets.${k}.${f} must be a number`;
     }
   }
   return "";
