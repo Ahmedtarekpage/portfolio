@@ -26,7 +26,9 @@ export function essWizard(item, deps) {
   const st = {
     name: item?.name || '', icon: item?.icon || '', cur: item?.cur || deps.defaultCur || 'AED',
     mode: item?.where ? (item.whereMode === 'both' ? 'both' : 'me') : 'fixed',
-    amount: item ? +item.amount || 0 : null, where: { ...(item?.where || {}) }, tag: item?.tag || '', paidTo: item?.paidTo || '', paidUntil: item?.paidUntil || '',
+    amount: item ? +item.amount || 0 : null, where: { ...(item?.where || {}) },
+    // a part in the other country (owner, 2026-12-21): { on, alone, wife } in that country's money
+    extra: (() => { const k = deps.partOf?.(item?.id); if (!k) return { on: false, alone: '', wife: '' }; const o = k.cur, h = item.cur; return { on: true, alone: k.where?.[`${o}+${h}`] ?? '', wife: k.where?.[`${o}+${o}`] ?? '' }; })(), tag: item?.tag || '', paidTo: item?.paidTo || '', paidUntil: item?.paidUntil || '',
   };
   /* 📅 تقويم "مدفوع لحد يوم بالظبط" (طلب صاحب الحساب، 2026-12-02: "خلّي اختيار التاريخ أحسن"):
      اختيارات سريعة + شهر كامل (السبت أول الأسبوع)، النهارده متعلّم، أيام القبض 💰، والأيام لحد اليوم المختار متلوّنة. */
@@ -84,6 +86,7 @@ export function essWizard(item, deps) {
     return out;
   };
   const money = (v, c = st.cur) => `<b dir="ltr">${fmt(v)} ${CUR[c].s}</b>`;
+  const other = () => P.find(x => x !== st.cur) || P[0]; // the other country (UAE ↔ Egypt)
   // قاعدة الفيديو: كل الأساسيات الشهرية مع بعض (البلدين، إنت شخص واحد) = 50% أو أقل من كل دخلك
   const rule = cTot => {
     const inc = deps.countryIncome(st.cur), tot = cTot + (deps.otherEss ? deps.otherEss(st.cur, item?.id) : 0);
@@ -145,6 +148,15 @@ export function essWizard(item, deps) {
           ${rule(tot)}`;
       },
     },
+    { // 4b) the same item in the other country: Egypt rent stays, and in the UAE there is rent there on top (owner, 2026-12-21)
+      skip: () => !!item?.part || P.length < 2,
+      q: () => L(`وإنت في ${placeName(other())}، بتدفع حاجة زيادة لنفس البند؟`, `When you are in ${placeName(other())}, do you pay extra for the same item?`),
+      help: () => L(`زي إيجار ${placeName(st.cur)} اللي بتفضل تدفعه عشان العفش، وإيجار تاني في ${placeName(other())} وإنت هناك. الجزء ده بعملة ${placeName(other())}، وبيتحسب بالأيام اللي إنت فيها هناك بس.`, `Like rent in ${placeName(st.cur)} you keep paying for the flat, plus rent in ${placeName(other())} while you are there. This part is in ${placeName(other())}'s money and counts only for the days you are there.`),
+      body: () => `<div class="wiz-opts">${[[false, '✋', L('لأ', 'No'), L(`البند ده بس، بمبلغه في ${placeName(st.cur)}`, `Only this item, with its amount in ${placeName(st.cur)}`)], [true, '➕', L(`أيوه، فيه جزء في ${placeName(other())}`, `Yes, there is a part in ${placeName(other())}`), L('هتكتب كام لوحدك وكام ومراتك معاك', 'you type how much alone and with your wife')]].map(([v, i, t, d]) => `<button type="button" class="wiz-opt row ${st.extra.on === v ? 'on' : ''}" data-xon="${v ? 1 : 0}"><span class="big">${i}</span><span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div>
+        ${st.extra.on ? `<div class="wiz-grid">${[['alone', L(`لوحدك في ${placeName(other())}`, `Alone in ${placeName(other())}`)], ['wife', L(`ومراتك معاك في ${placeName(other())}`, `With your wife in ${placeName(other())}`)]].map(([k, l]) => `<label class="wiz-amt"><small>${CUR[other()].f} ${l}</small><span class="in"><input class="wiz-in num" data-x="${k}" inputmode="decimal" dir="ltr" value="${st.extra[k]}" placeholder="0"><span dir="ltr">${CUR[other()].s}</span></span></label>`).join('')}</div>` : ''}`,
+      ok: () => !st.extra.on || ['alone', 'wife'].every(k => st.extra[k] !== '' && isFinite(+st.extra[k]) && +st.extra[k] >= 0),
+      fb: () => !st.extra.on ? '' : L(`في ${placeName(other())} لوحدك: ${placeName(st.cur)} + ${money(+st.extra.alone || 0, other())}. ومراتك معاك: + ${money(+st.extra.wife || 0, other())}. ${editing && deps.partOf?.(item?.id) ? '' : 'بيبدأ يتحسب من الدورة الجاية.'}`, `In ${placeName(other())} alone: ${placeName(st.cur)} + ${money(+st.extra.alone || 0, other())}. With your wife: + ${money(+st.extra.wife || 0, other())}. ${editing && deps.partOf?.(item?.id) ? '' : 'It starts counting from the next cycle.'}`),
+    },
     { // 5) مدفوع مقدّم؟
       q: () => L('دفعته مقدّم لحد شهر معيّن؟', 'Did you prepay it up to a certain month?'),
       help: () => L('زي إيجار دافعه لحد ديسمبر: الشهور دي بيتحسب فيها 0، وبعدها يرجع لمبلغه.', 'Like rent paid up to December: those months count 0, then it goes back to its amount.'),
@@ -167,7 +179,7 @@ export function essWizard(item, deps) {
         const amts = st.mode === 'fixed' ? `<li><span>${L('كل شهر', 'Every month')}</span>${money(it.amount)}</li>`
           : Object.entries(it.where).map(([k, v]) => `<li><span>${st.mode === 'me' ? `${CUR[k].f} ${placeName(k)}` : sitName(k)}</span>${money(v)}</li>`).join('');
         return `<div class="wiz-sum"><div class="wiz-sum-head"><span class="big">${it.icon}</span><div><b>${esc(it.name)}</b><small>${it.paidUntil ? `✅ ${L('مدفوع لحد', 'Paid up to')} ${new Date(it.paidUntil + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'long' })} · ` : it.paidTo ? `✅ ${L('مدفوع لحد', 'Paid up to')} ${deps.cycles.find(c => c.ym === it.paidTo)?.label || it.paidTo} · ` : ''}${CUR[it.cur].f} ${placeName(it.cur)} · ${{ fixed: L('📌 ثابت', '📌 Fixed'), me: L('📍 حسب إنت فين', '📍 By where you are'), both: L('👫 حسب إنت ومراتك فين', '👫 By where you and your wife are') }[st.mode]}</small></div></div>
-          <ul class="alloc">${amts}</ul>
+          <ul class="alloc">${amts}${st.extra.on && !item?.part ? `<li><span>➕ ${CUR[other()].f} ${placeName(other())} ${L('لوحدك', 'alone')}</span>${money(+st.extra.alone || 0, other())}</li><li><span>➕ ${CUR[other()].f} ${placeName(other())} ${L('ومراتك معاك', 'with your wife')}</span>${money(+st.extra.wife || 0, other())}</li>` : ''}</ul>
           <p class="wiz-note">${L(`الشهر ده: ${money(pv.month)} · حوالي ${money(pv.perDay)} في اليوم`, `This month: ${money(pv.month)} · about ${money(pv.perDay)} a day`)}</p>
           ${editing ? `<button type="button" class="wiz-del" data-wdel>🗑️ ${L('امسح البند ده', 'Delete this item')}</button>` : ''}</div>`;
       },
@@ -203,13 +215,14 @@ export function essWizard(item, deps) {
     };
     const next = () => {
       if (!STEPS[i].ok()) { sfx?.err?.(); o.querySelector('.wiz-card').classList.remove('shake'); void o.offsetWidth; o.querySelector('.wiz-card').classList.add('shake'); return; }
-      if (i === STEPS.length - 1) return close({ action: 'save', item: build() });
-      sfx?.step?.(); i++; draw(1);
+      if (i === STEPS.length - 1) return close({ action: 'save', item: build(), part: item?.part || P.length < 2 ? undefined : st.extra.on ? { cur: other(), alone: +st.extra.alone || 0, wife: +st.extra.wife || 0 } : null });
+      sfx?.step?.(); i++; while (STEPS[i].skip?.()) i++; draw(1);
     };
     o.addEventListener('input', e => {
       const t = e.target;
       if (t.dataset.k === 'name') { st.name = t.value; if (!item?.icon || !st.icon) { const g = guessIcon(st.name); o.querySelectorAll('.wiz-ico').forEach(b => b.classList.toggle('on', b.dataset.ico === (st.icon || g))); } }
       else if (t.dataset.k === 'amount') st.amount = t.value === '' ? null : parseNum(t.value);
+      else if (t.dataset.x) st.extra[t.dataset.x] = t.value;
       else if (t.dataset.w) { const v = parseNum(t.value); if (t.value === '' || !isFinite(v)) delete st.where[t.dataset.w]; else st.where[t.dataset.w] = v; }
       else if ('paiduntil' in t.dataset) { st.paidUntil = /^\d{4}-\d{2}-\d{2}$/.test(t.value) ? t.value : ''; if (st.paidUntil) st.paidTo = deps.paidToOf?.(st.paidUntil) || ''; o.querySelectorAll('[data-paid]').forEach(x => x.classList.toggle('on', !st.paidUntil && x.dataset.paid === st.paidTo)); t.closest('.wiz-paiddate')?.classList.toggle('on', !!st.paidUntil); }
       refreshFb();
@@ -219,7 +232,8 @@ export function essWizard(item, deps) {
       const d = b.dataset;
       if ('close' in d) return close(null);
       if ('next' in d) return next();
-      if ('back' in d) { i--; return draw(-1); }
+      if ('back' in d) { i--; while (i > 0 && STEPS[i].skip?.()) i--; return draw(-1); }
+      if ('xon' in d) { st.extra.on = d.xon === '1'; return draw(0); }
       if ('wdel' in d) {
         if (!delArmed) { delArmed = true; b.textContent = L('⚠️ دوس تاني للتأكيد', '⚠️ Tap again to confirm'); b.classList.add('armed'); return; }
         return close({ action: 'delete' });

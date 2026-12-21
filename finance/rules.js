@@ -119,10 +119,10 @@ export const FUN_SAFE = 0.05;              // وقت "الأمان الأول" (
 export const INV_SAFE = 0.10;              // ونصيب الاستثمار، والباقي للأمان
 export const SAFE_FIRST_FROM = '2026-12-04'; // الدخل اللي قبل كده يفضل متقسم زي ما كان
 export const NEXT_DAYS = 10;
-/* owner, 2026-12-21: a fixed rule, no choosing. While there is debt, Essentials hold this cycle + 20 days of the next one,
+/* owner, 2026-12-21: a fixed rule, no choosing. While there is debt, Essentials hold this cycle + 30 days after it (owner, same day: 30, not 20),
    or + 10 days once there is Safety money to fall back on. Without debt: this cycle only. From this date on. */
 export const RES_FROM = '2026-12-20';
-export const resDays = stab => stab > 0.5 ? 10 : 20;
+export const resDays = stab => stab > 0.5 ? 10 : 30;
 /*
  * 🏠🚗 القاعدة الجديدة (طلب صاحب الحساب، 2026-12-14، صورة "Where every income goes"):
  *  هدف الأمان حسب إنت عايش فين: 🇪🇬 مصر 12 شهر × 25,000 جنيه = 300,000 جنيه · 🇦🇪 الإمارات 5 شهور × 8,000 درهم = 40,000 درهم.

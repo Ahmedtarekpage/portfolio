@@ -235,6 +235,19 @@ const ONE_TIME = {
   },
   // 2026-12-20, owner: "I don't have any money, make it zero". Same page step (applyReset): every wallet and Essentials to 0.
   // Debts, bills and items already marked paid are not touched.
+  // 2026-12-21, owner: Rent, Bills, Internet and Mobile are paid in Egypt all the time (the flat stays), and in the UAE there is more on top,
+  // depending on whether the wife is with him. Each gets a UAE part (AED, by you + wife) linked to the Egypt item (part = its id).
+  "uae-parts-2026-12-21": (d) => {
+    const add = { rent: [1500, 2500], bills: [0, 1500], internet: [0, 500], mobile: [75, 200] };
+    const list = Array.isArray(d.essentials) ? d.essentials : [];
+    for (const [key, [alone, wife]] of Object.entries(add)) {
+      const e = list.find(x => String(x.name || "").trim().toLowerCase() === key && (x.cur || "AED") === "EGP" && !x.part);
+      if (!e || list.some(x => x.part === e.id)) continue;
+      // counts from the next cycle (January): the UAE days earlier this month were never tracked as a bill here
+      list.push({ id: "u" + e.id, icon: e.icon, name: e.name, cur: "AED", amount: 0, whereMode: "both", part: e.id,
+        where: { "AED+EGP": alone, "AED+AED": wife, "EGP+EGP": 0, "EGP+AED": 0 }, paidTo: "2026-12", paidFrom: "2026-12" });
+    }
+  },
   "money-0-2026-12-20": (d) => {
     d.resetPlan = { date: "2026-12-20", aed: 0, dad: 0, items: false };
   },

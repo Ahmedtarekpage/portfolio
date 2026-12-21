@@ -1,5 +1,5 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
-import { needsSnap, snapOk, snapOf, snapIn, howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS, RES_FROM, resDays,
+import { needsSnap, snapOk, snapOf, snapIn, howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS, RES_FROM, resDays, FUN_DEBT, FUN_SAFE, INV_SAFE, STAGE3,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, essNextParts, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
@@ -311,6 +311,7 @@ async function openEss(id) {
       return aed / rate(cur);
     },
     noSit: () => S.noSit || [],
+    partOf: pid => pid ? S.essentials.find(k => k.part === pid) : null,
     setNoSit: list => { S.noSit = list; save(); },
     cycles: Array.from({ length: 12 }, (_, i) => { const d = new Date(y, m - 1 + i, 1), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; return { ym: k, label: i === 0 ? `${L('الشهر ده', 'this month')} (${monthName(d)})` : monthName(d) }; }),
     sameName: (n, cur, ex) => others(cur, ex).some(e => String(e.name).trim().toLowerCase() === String(n).trim().toLowerCase()),
@@ -319,12 +320,20 @@ async function openEss(id) {
   if (!r) return;
   const undo = JSON.stringify(S);
   if (r.action === 'delete') {
-    S.essentials = S.essentials.filter(x => x.id !== id); save(); render(); sfx.del();
+    S.essentials = S.essentials.filter(x => x.id !== id && x.part !== id); save(); render(); sfx.del(); // its part in the other country goes with it
     return toast(L(`🧹 اتمسح "${esc(item.name)}"`, `🧹 Deleted "${esc(item.name)}"`), undo);
   }
   if (r.item.paidTo) { const now = periodOf(today(), paydayOf(S)); r.item.paidFrom = item?.paidTo && nextPeriod(item.paidTo) >= now ? item.paidFrom : now; if (!r.item.paidFrom) delete r.item.paidFrom; }
   if (item) { for (const k of ['where', 'whereMode', 'tag', 'paidTo', 'paidUntil', 'paidFrom']) delete item[k]; Object.assign(item, r.item, { id: item.id }); }
   else S.essentials.push({ ...r.item, id: uid() });
+  // the part in the other country (owner, 2026-12-21): its own item, linked by part, by where you and your wife are
+  const main = item || S.essentials.at(-1), kid = S.essentials.find(k => k.part === main.id);
+  if (r.part === null && kid) S.essentials = S.essentials.filter(k => k !== kid);
+  else if (r.part) {
+    const o = r.part.cur, h = main.cur, where = { [`${o}+${h}`]: r.part.alone, [`${o}+${o}`]: r.part.wife, [`${h}+${h}`]: 0, [`${h}+${o}`]: 0 };
+    if (kid) Object.assign(kid, { name: main.name, icon: main.icon, cur: o, where, whereMode: 'both', amount: 0 });
+    else { const now = periodOf(today(), paydayOf(S)); S.essentials.push({ id: uid(), icon: main.icon, name: main.name, cur: o, amount: 0, whereMode: 'both', where, part: main.id, paidTo: now, paidFrom: now }); } // counts from the next cycle
+  }
   save(); render(); sfx.ok(); party(['🍞', '✅', '✨']);
   toast(item ? L('💾 اتحفظ التعديل', '💾 Changes saved') : L(`✅ "${esc(r.item.name)}" اتضاف للأساسيات`, `✅ "${esc(r.item.name)}" added to essentials`), undo);
 }
@@ -957,10 +966,12 @@ function cardEssentials(c) {
   const MODE_T = e => e.where ? (e.whereMode === 'both' ? `👫 ${L('حسب إنت ومراتك فين', 'by you + wife')}` : `📍 ${L('حسب إنت فين', 'by where you are')}`) : `📌 ${L('ثابت', 'fixed')}`;
   let DPx = null; try { DPx = dailyPlan(c); } catch {}
   const dRow = id => DPx?.rows?.find(r => r.id === id);
-  const rows = S.essentials.filter(e => !essF || cOf(e) === essF).map(e => {
+  // a part of an item paid in another country (e.part) comes right under its main item (owner, 2026-12-21)
+  const ordE = l => l.filter(e => !e.part || !l.some(p => p.id === e.part)).flatMap(p => [p, ...l.filter(k => k.part === p.id)]);
+  const rows = ordE(S.essentials.filter(e => !essF || cOf(e) === essF)).map(e => {
     const cu = cOf(e), k = 1 / rate(cu); // الصرف والميزانية بعملة البند نفسه
     const sp = (V.items[e.id] || 0) * k, bud = V.share(e) * k, month = itemFor(S, e, ymE), nowAmt = amtAt(e, sitE);
-    return `<li class="row ess" data-row="essentials:${e.id}">${grip}
+    return `<li class="row ess${e.part && S.essentials.some(p => p.id === e.part) ? ' epart' : ''}" data-row="essentials:${e.id}">${grip}
       <button type="button" class="ess-open" data-eedit="${e.id}" aria-label="${L('عدّل', 'Edit')} ${esc(e.name)}">
         <span class="eico">${e.icon || '🧾'}</span>
         <span class="grow"><b class="en">${esc(e.name)}</b>
@@ -1376,10 +1387,26 @@ const riskHTML = () => {
   return `<div class="risk"><span class="ri">${r.i}</span><div><b>${S.risk}. ${r.n}</b><small>${r.t}</small></div></div>`;
 };
 
+/* owner, 2026-12-21: "where is the 100%? it depends on the situation" — the split of every income, stage by stage, adding up to 100%,
+   with the stage you are in marked. Same numbers as splitIncome in rules.js. */
+function splitNow() {
+  const R = ctx().R, st = R.debt > 0.5 ? 1 : R.stabilityAED < (R.lastSpare || 0) - 0.5 ? 2 : 3, xd = resDays(R.stabilityAED), j = STAGE3.job, b = STAGE3.business, p = v => `${+(v * 100).toFixed(1)}%`;
+  const row = (n, v, why = '') => `<li><span>${n}${why ? `<small>${why}</small>` : ''}</span><b dir="ltr">${v}</b></li>`;
+  const box = (k, t, sub, rows) => `<div class="stg ${st === k ? 'on' : ''}"><b>${k}. ${t}${st === k ? ` <i>${L('إنت هنا', 'You are here')}</i>` : ''}</b><small>${sub}</small><ul class="alloc">${rows}</ul></div>`;
+  return `<h3>${L('الدخل بيتقسم إزاي؟ (حسب وضعك)', 'How an income is split (by your stage)')}</h3>
+    <p class="note">${L('الأول دايمًا الأساسيات، وبعدها الباقي بيتقسم كده. المجموع 100% من اللي فاضل.', 'Essentials always come first; then the rest is split like this. It adds up to 100% of what is left.')}</p>
+    ${box(1, L('عليك دين', 'You have debt'), L(`الأساسيات: الدورة دي + ${xd} يوم من الجاية. الصدقة واقفة.`, `Essentials: this cycle + ${xd} days of the next one. Sadaqa paused.`),
+      row(L('🎉 فلوس حرّة', '🎉 Fun money'), L(`${p(FUN_DEBT)} من الدخل`, `${p(FUN_DEBT)} of the income`)) + row(L('💳 الدين', '💳 Debt'), L('كل الباقي', 'all the rest'), L('أول دين في القايمة الأول', 'the first debt in the list first')) + row(L('🛟 الأمان · 📈 الاستثمار', '🛟 Safety · 📈 Investing'), '0%', L('بيبدأوا لما الدين يخلص', 'they start when the debt ends')))}
+    ${box(2, L('الدين خلص، بتبني الأمان', 'Debt done, building Safety'), L('الأساسيات: الدورة دي. الصدقة بتطلع الأول.', 'Essentials: this cycle. Sadaqa first.'),
+      row(L('🛟 الأمان', '🛟 Safety'), p(1 - FUN_SAFE - INV_SAFE), L('لحد ما يوصل للهدف', 'until it reaches the goal')) + row(L('📈 الاستثمار', '📈 Investing'), p(INV_SAFE)) + row(L('🎉 فلوس حرّة', '🎉 Fun money'), p(FUN_SAFE)))}
+    ${box(3, L('الأمان كامل', 'Safety is full'), L('من الدخل كله (الأساسيات 50% منه)، حسب نوع الدخل:', 'Of the whole income (Essentials are 50% of it), by income type:'),
+      row(L('🍞 الأساسيات', '🍞 Essentials'), '50%') + row(L('📈 الاستثمار', '📈 Investing'), p(b.growth), L(`لو الدخل مرتب: ${p(j.growth)}`, `If it is a salary: ${p(j.growth)}`)) + row(L('🏠🚗 البيت والعربية', '🏠🚗 House and car'), p(b.goal), L(`لو الدخل مرتب: ${p(j.goal)}`, `If it is a salary: ${p(j.goal)}`)) + row(L('🎉 فلوس حرّة', '🎉 Fun money'), p(b.reward), L(`لو الدخل مرتب: ${p(j.reward)}`, `If it is a salary: ${p(j.reward)}`)))}
+    <p class="note">${L('الأرقام دي بتمشي لوحدها مع أي دخل تسجّله. الفيديو الأصلي: أساسيات 50%، نمو 25%، أمان 15%، فلوس حرّة 10%.', 'These run on their own with every income you log. The original video: Essentials 50%, Growth 25%, Safety 15%, Fun 10%.')}</p>`;
+}
 function cardRules() {
   const sec = (k, label) => `<details data-k="v-${k}" ${UI.open.has('v-' + k) ? 'open' : ''}><summary>${B[k].i} ${label}</summary>
     <ol class="steps">${VIDEO[k].map(([h, t]) => `<li><b>${h}</b><small>${t}</small></li>`).join('')}</ol></details>`;
-  return card('c-rules', L('📜 Mark Tilbury 1% Rule', '📜 Mark Tilbury 1% Rule'), `<div class="chips-c"><button type="button" class="pill" data-cated="income">🏷️ ${L('عدّل تصنيفات الدخل', 'Edit income categories')}</button><button type="button" class="pill" data-cated="reward">🏷️ ${L('عدّل تصنيفات الفلوس الحرّة', 'Edit free money categories')}</button></div>` + sec('stability', L('الأمان 15%', 'Safety 15%')) + sec('essentials', L('الأساسيات 50%', 'Essentials 50%')) + sec('reward', L('الفلوس الحرّة 10%', 'Fun free money 10%')));
+  return card('c-rules', L('📜 Mark Tilbury 1% Rule', '📜 Mark Tilbury 1% Rule'), `<div class="chips-c"><button type="button" class="pill" data-cated="income">🏷️ ${L('عدّل تصنيفات الدخل', 'Edit income categories')}</button><button type="button" class="pill" data-cated="reward">🏷️ ${L('عدّل تصنيفات الفلوس الحرّة', 'Edit free money categories')}</button></div>` + splitNow() + `<h3>${L('نصايح الفيديو لكل بند', 'The video’s tips for each part')}</h3>` + sec('essentials', L('الأساسيات', 'Essentials')) + sec('growth', L('النمو (الدين ثم الاستثمار)', 'Growth (debt, then investing)')) + sec('stability', L('الأمان', 'Safety')) + sec('reward', L('الفلوس الحرّة', 'Fun free money')));
 }
 
 function cardTx(c) {
