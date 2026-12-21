@@ -16,6 +16,9 @@
 <meta name="apple-mobile-web-app-title" content="فلوسي">
 <meta name="theme-color" content="#14213D">
 <title>فلوسي — مدير فلوسك</title>
+<!-- owner, 2026-12-21: the old layout flashed for a moment before the new one: hide it until ui2.js has drawn (or 5 s, so a failure never leaves a blank page) -->
+<script>(function(){try{if(localStorage.getItem('floosy.ui')==='old')return;var t=localStorage.getItem('floosy.theme')||'dark',lt=t==='light'||(t==='auto'&&matchMedia('(prefers-color-scheme: light)').matches),d=document.documentElement;d.classList.add('u2pre');d.style.background=lt?'#f3f5fa':'#131c31';setTimeout(function(){d.classList.remove('u2pre')},5000)}catch(e){}})()</script>
+<style>html.u2pre body:not(.ui2)>*:not(script){visibility:hidden!important}html.u2pre body:not(.ui2){background:transparent!important}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
