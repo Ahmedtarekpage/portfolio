@@ -109,6 +109,12 @@ export function todayIn(tz) {
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
 
+/** the calendar day an instant falls on, on that zone's clock */
+export function dayIn(instant, tz) {
+  const p = parts(new Date(instant), tz);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+
 export async function getSettings(sql) {
   const rows = await sql`SELECT key, value FROM app_settings`;
   const s = { timezone: "auto", detected_timezone: null, default_link: "", notify_email: "" };
@@ -700,21 +706,28 @@ export async function handleMeetings(req, res, sql) {
       for (let i = 0; i < rows.length; i++) await putLecture(sql, rows[i].id, L.lectures[i]);
       // lectures beyond the sessions booked: their pieces are not kept
       for (const l of L.lectures.slice(rows.length)) if (l.file) await dropUpload(sql, l.file.upload);
-      await sql`UPDATE clients SET timezone = ${m.tz} WHERE id = ${clientId}`;
+      // the client's own zone stays theirs (owner, 2026-12-21); the form only fills it in when unknown
+      await sql`UPDATE clients SET timezone = coalesce(timezone, ${m.tz}) WHERE id = ${clientId}`;
       const fresh = await sql`SELECT * FROM meetings WHERE series_id = ${seriesId} ORDER BY starts_at`;
+      if (fresh.length) await tell(sql, clientId, (z) => `📅 I booked ${fresh.length} lessons for you, starting ${whenFor(fresh[0].starts_at, z)} (your time). See them on your page.`, "New lessons booked 📅");
       return json(res, 201, { meetings: fresh.map((r) => shape(r, { admin: true })), series });
     }
 
     const [clash] = await clashesFor(sql, [{ starts_at: m.startsAt }], m.duration);
-    if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered: true, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0 } });
+    // owner, 2026-12-21: a single meeting checks the client's hours too, like a series does
+    const sp = parts(new Date(m.startsAt), m.tz), two = (n) => String(n).padStart(2, "0");
+    const { covered: [covered] } = await creditFor(sql, clientId, [{ date: `${sp.year}-${two(sp.month)}-${two(sp.day)}` }], m.duration / 60);
+    if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0, uncovered: covered ? 0 : 1 } });
     if (clash.length && !b.allow_overlap) return json(res, 409, { error: `This overlaps ${clashWords(clash)}. Confirm to book anyway.`, overlap: true });
+    if (!covered && !b.beyond_credit) return json(res, 409, { beyond: true, error: "The client's hours don't cover this session. Book it anyway (it will show as unpaid)?" });
     const L = await readLectures(sql, b.lecture ? [b.lecture] : []);
     if (L.error) return json(res, 400, { error: L.error });
     const [row] = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic)
       VALUES (${clientId}, ${m.startsAt}::timestamptz, ${m.duration}, ${m.tz}, ${m.link}, ${L.lectures[0]?.title || m.topic})
       RETURNING *`;
     await putLecture(sql, row.id, L.lectures[0]);
-    await sql`UPDATE clients SET timezone = ${m.tz} WHERE id = ${clientId}`;
+    await sql`UPDATE clients SET timezone = coalesce(timezone, ${m.tz}) WHERE id = ${clientId}`;
+    await tell(sql, clientId, (z) => `📅 I booked a lesson for you: ${whenFor(row.starts_at, z)} (your time).`, "New lesson booked 📅");
     const [fresh] = await sql`SELECT * FROM meetings WHERE id = ${row.id}`;
     return json(res, 201, { meeting: shape(fresh, { admin: true }) });
   }
@@ -760,6 +773,7 @@ export async function handleMeetings(req, res, sql) {
     const m = readMeeting(b);
     if (m.error) return json(res, 400, { error: m.error });
     const [clash] = await clashesFor(sql, [{ starts_at: m.startsAt }], m.duration, [id]);
+    const [before] = await sql`SELECT starts_at FROM meetings WHERE id = ${id}`;
     if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered: true, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0 } });
     if (clash.length && !b.allow_overlap) return json(res, 409, { error: `This overlaps ${clashWords(clash)}. Confirm to book anyway.`, overlap: true });
     const L = await readLectures(sql, b.lecture ? [b.lecture] : []);
@@ -781,7 +795,9 @@ export async function handleMeetings(req, res, sql) {
       await sql`DELETE FROM meeting_files WHERE meeting_id = ${id}`;
       await sql`UPDATE meetings SET lecture_name = NULL, lecture_type = NULL, lecture_size = NULL WHERE id = ${id}`;
     }
-    await sql`UPDATE clients SET timezone = ${m.tz} WHERE id = ${row.client_id}`;
+    await sql`UPDATE clients SET timezone = coalesce(timezone, ${m.tz}) WHERE id = ${row.client_id}`;
+    if (before && new Date(before.starts_at).getTime() !== new Date(row.starts_at).getTime() && new Date(row.starts_at) > new Date())
+      await tell(sql, row.client_id, (z) => `🔁 I moved your lesson: ${whenFor(before.starts_at, z)} → ${whenFor(row.starts_at, z)} (your time).`, "Your lesson moved 🔁");
     const [fresh] = await sql`SELECT * FROM meetings WHERE id = ${id}`;
     return json(res, 200, { meeting: shape(fresh, { admin: true }) });
   }
@@ -789,22 +805,41 @@ export async function handleMeetings(req, res, sql) {
   if (req.method === "DELETE") {
     // scope=following: this one and every later one in the same series
     if (req.query.scope === "following") {
-      const [m] = await sql`SELECT series_id, starts_at FROM meetings WHERE id = ${id}`;
+      const [m] = await sql`SELECT client_id, series_id, starts_at FROM meetings WHERE id = ${id}`;
       if (m && m.series_id) {
-        await tombstone(sql, sql`SELECT id FROM meetings
-          WHERE series_id = ${m.series_id} AND starts_at >= ${new Date(m.starts_at).toISOString()}::timestamptz`);
-        const gone = await sql`DELETE FROM meetings
-          WHERE series_id = ${m.series_id} AND starts_at >= ${new Date(m.starts_at).toISOString()}::timestamptz
-          RETURNING id`;
-        return json(res, 200, { ok: true, deleted: gone.map((r) => r.id) });
+        const ids = (await sql`SELECT id FROM meetings WHERE series_id = ${m.series_id} AND starts_at >= ${new Date(m.starts_at).toISOString()}::timestamptz`).map((r) => Number(r.id));
+        await tombstone(sql, ids.map((x) => ({ id: x })));
+        await dropMeetings(sql, ids);
+        if (new Date(m.starts_at) > new Date()) await tell(sql, m.client_id, (z) => `❌ I cancelled ${ids.length === 1 ? "your lesson on" : ids.length + " lessons, from"} ${whenFor(m.starts_at, z)} (your time). Sorry for the change!`, "Lessons cancelled");
+        return json(res, 200, { ok: true, deleted: ids });
       }
     }
+    const [one] = await sql`SELECT client_id, starts_at FROM meetings WHERE id = ${id}`;
     await tombstone(sql, [{ id }]);
-    await sql`DELETE FROM meetings WHERE id = ${id}`;
+    await dropMeetings(sql, [id]);
+    if (one && new Date(one.starts_at) > new Date()) await tell(sql, one.client_id, (z) => `❌ I cancelled your lesson on ${whenFor(one.starts_at, z)} (your time). Sorry for the change!`, "Lesson cancelled");
     return json(res, 200, { ok: true, deleted: [id] });
   }
 
   return json(res, 405, { error: "Method not allowed" });
+}
+
+/* owner, 2026-12-21: a deleted lesson takes its lecture files with it, and any open request to move it is withdrawn */
+async function dropMeetings(sql, ids) {
+  if (!ids.length) return;
+  await sql`DELETE FROM meeting_files WHERE meeting_id = ANY(${ids}::int[])`;
+  await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE meeting_id = ANY(${ids}::int[]) AND status IN ('pending', 'countered')`;
+  await sql`DELETE FROM meetings WHERE id = ANY(${ids}::int[])`;
+}
+const whenFor = (iso, tz) => new Intl.DateTimeFormat("en-GB", { timeZone: isZone(tz) ? tz : "UTC", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
+/** the client hears of what Ahmed changed, in their own zone (portal.js is loaded late: it imports this file) */
+async function tell(sql, clientId, text, subject) {
+  try {
+    const [c] = await sql`SELECT timezone, share_token FROM clients WHERE id = ${clientId}`;
+    if (!c || !c.share_token) return;   // no page, nowhere to tell them
+    const { tellClient } = await import("./portal.js");
+    await tellClient(sql, clientId, text(c.timezone), subject);
+  } catch (e) { console.error("tell client", e.message); }
 }
 
 /* Remember a meeting that is about to be deleted, so the calendar feed can

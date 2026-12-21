@@ -25,6 +25,13 @@ function parseProof(b) {
   return { hex: "\\x" + buf.toString("hex"), name: String(b.proof_name || "payment-proof").slice(0, 200), type: kind.type };
 }
 
+/** a purchase that came from a real online payment (not a test one) */
+async function paidOnline(sql, id) {
+  const [p] = await sql`SELECT 1 FROM portal_payments WHERE package_id = ${id} AND status = 'completed' AND NOT is_test`;
+  return !!p;
+}
+const iso = (d) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
+
 export default withErrors(async (req, res) => {
   if (!requireAuth(req, res)) return;
   const sql = await db();
@@ -46,6 +53,7 @@ export default withErrors(async (req, res) => {
       if (typeof proof === "string") return json(res, 400, { error: proof });
     }
 
+    if (b.amount_paid != null && b.amount_paid !== "" && !(Number(b.amount_paid) >= 0)) return json(res, 400, { error: "The amount paid can't be negative." });
     const [pkg] = await sql`INSERT INTO hour_packages
         (client_id, hours, amount_paid, currency, purchased_at, expires_at, note, proof, proof_name, proof_type)
       VALUES (${clientId}, ${hours}, ${b.amount_paid ? Number(b.amount_paid) : null}, ${b.currency ? String(b.currency).slice(0, 8) : null},
@@ -71,7 +79,12 @@ export default withErrors(async (req, res) => {
     if (bought != null && !isD(bought)) return json(res, 400, { error: "Pick the date it was bought." });
     if (expires != null && !isD(expires)) return json(res, 400, { error: "Pick the date it expires." });
     const amount = "amount_paid" in b ? (b.amount_paid === "" || b.amount_paid == null ? null : Number(b.amount_paid)) : old.amount_paid;
+    if (amount != null && !(amount >= 0)) return json(res, 400, { error: "The amount paid can't be negative." });
     const currency = "currency" in b ? (String(b.currency || "").trim().slice(0, 8) || null) : old.currency;
+    // bought online (owner, 2026-12-21): its invoice says paid, so what was bought and paid can't change here; the expiry and note still can
+    const online = await paidOnline(sql, id);
+    if (online && (hours !== Number(old.hours) || Number(amount) !== Number(old.amount_paid) || currency !== old.currency || (bought && bought !== iso(old.purchased_at))))
+      return json(res, 409, { error: "This purchase was paid online and has an invoice: only its expiry date and note can change." });
     const note = "note" in b ? (String(b.note || "").trim().slice(0, 500) || null) : old.note;
     const [pkg] = await sql`UPDATE hour_packages SET hours = ${hours}, amount_paid = ${amount}, currency = ${currency}, note = ${note},
         purchased_at = COALESCE(${bought}::date, purchased_at), expires_at = COALESCE(${expires}::date, expires_at)
@@ -87,6 +100,7 @@ export default withErrors(async (req, res) => {
   if (req.method === "DELETE") {
     const id = Number(req.query.id);
     if (!id) return json(res, 400, { error: "id is required" });
+    if (await paidOnline(sql, id)) return json(res, 409, { error: "This purchase was paid online and has an invoice, so it can't be deleted." });
     await sql`DELETE FROM hour_packages WHERE id = ${id}`;
     return json(res, 200, { ok: true });
   }

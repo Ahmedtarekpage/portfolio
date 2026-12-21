@@ -60,6 +60,8 @@ async function migrate(sql) {
   // ---- the client portal (owner, 2026-12-02): chat, booking requests, files, packages for sale, payments, activity
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS onboarded_at TIMESTAMPTZ`;
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`;
+  // archived (owner, 2026-12-21): out of the lists, link closed, money records kept
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`;
   await sql`CREATE TABLE IF NOT EXISTS portal_messages (
     id SERIAL PRIMARY KEY,
     client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
@@ -117,6 +119,10 @@ async function migrate(sql) {
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     paid_at TIMESTAMPTZ
   )`;
+  // owner, 2026-12-21: a move asked inside the cancel window; an invoice frozen the day it was paid
+  await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS late BOOLEAN NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS seller JSONB`;
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS promo_code TEXT`;
   await sql`CREATE TABLE IF NOT EXISTS portal_events (
     id BIGSERIAL PRIMARY KEY,
     client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
@@ -157,6 +163,8 @@ async function migrate(sql) {
   await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS is_test BOOLEAN NOT NULL DEFAULT false`;
   // or switched on per client from admin (owner, 2026-12-02)
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS test_buyer BOOLEAN NOT NULL DEFAULT false`;
+  // a test purchase moved no money (owner, 2026-12-21): it never counts as paid
+  await sql`UPDATE hour_packages SET amount_paid = 0 WHERE amount_paid <> 0 AND id IN (SELECT package_id FROM portal_payments WHERE is_test AND package_id IS NOT NULL)`;
   // the client page's password (owner, 2026-12-02): scrypt hash, a version that signs everyone out when it changes,
   // a temporary one the admin made (must be changed), the "forgot" flag, and a lock after too many wrong tries
   await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS pass_hash TEXT`;
@@ -170,6 +178,7 @@ async function migrate(sql) {
   await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS series_id TEXT`;
   // moving a lesson of a series: just this one, or this one and every one after it
   await sql`ALTER TABLE portal_requests ADD COLUMN IF NOT EXISTS scope TEXT`;
+  await sql`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
   const [seeded] = await sql`SELECT 1 FROM app_settings WHERE key = 'packs_seed_v1'`;
   if (!seeded) {
     const seed = [
@@ -246,6 +255,8 @@ async function migrate(sql) {
   // a session's file may be slides or a document, not just a PDF
   await sql`ALTER TABLE client_sessions ADD COLUMN IF NOT EXISTS file_type TEXT`;
   await sql`ALTER TABLE client_sessions ADD COLUMN IF NOT EXISTS file_size INTEGER`;
+  // the scheduled meeting a session record is for (owner, 2026-12-21): so "did it happen?" matches by meeting, not by date
+  await sql`ALTER TABLE client_sessions ADD COLUMN IF NOT EXISTS meeting_id INTEGER`;
   // big files arrive in pieces and are joined when the session is saved
   await sql`CREATE TABLE IF NOT EXISTS upload_chunks (
     upload_id TEXT NOT NULL,

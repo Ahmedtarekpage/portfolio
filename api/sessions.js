@@ -1,6 +1,6 @@
 // Session records (with optional meeting-minutes PDF, stored in Postgres).
-//   POST   /api/sessions       -> { client_id, session_date, hours, topic?, pdf_base64?, pdf_name? }
-//   PATCH  /api/sessions?id=N  -> { session_date?, hours?, topic?, pdf_base64?, pdf_name? } (PDF replaces the old one)
+//   POST   /api/sessions       -> { client_id, session_date, hours, topic?, meeting_id?, file_upload_id?, file_name? }
+//   PATCH  /api/sessions?id=N  -> { session_date?, hours?, topic?, file_upload_id?, file_name?, remove_file? } (a new file replaces the old one)
 //   DELETE /api/sessions?id=N
 //
 // Scheduled meetings and the admin's settings live here too — the Hobby plan's
@@ -20,11 +20,10 @@ import { withErrors, json, requireAuth } from "./_lib/util.js";
 import { handleMeetings, handleSettings } from "./_lib/meetings.js";
 import { adminPortal } from "./_lib/portal.js";
 import { handleEstate } from "./_lib/estate.js";
-import { handleUpload, checkUpload, attachUpload, dropUpload, parseInline } from "./_lib/files.js";
+import { handleUpload, checkUpload, attachUpload, dropUpload } from "./_lib/files.js";
 
 
-/** The file sent with a save: pieces already uploaded (file_upload_id), or a
- *  small one inline (pdf_base64, the old way). Returns null, { upload } / { inline }, or an error string. */
+/** The file sent with a save: pieces already uploaded (file_upload_id). Returns null, { upload }, or an error string. */
 async function readFile(sql, b) {
   if (b.file_upload_id) {
     const file = await checkUpload(sql, b.file_upload_id, b.file_name || b.pdf_name);
@@ -32,17 +31,11 @@ async function readFile(sql, b) {
     if (typeof file === "string") { await dropUpload(sql, b.file_upload_id); return file; }
     return { upload: b.file_upload_id, file };
   }
-  if (b.pdf_base64) {
-    const file = parseInline(b.pdf_base64, b.pdf_name || "minutes.pdf");
-    return typeof file === "string" ? file : { inline: file };
-  }
   return null;
 }
 
 async function saveFile(sql, sessionId, f) {
-  if (f.upload) return attachUpload(sql, sessionId, f.upload, f.file);
-  await sql`UPDATE client_sessions SET pdf = ${f.inline.hex}::bytea, pdf_name = ${f.inline.name},
-    file_type = ${f.inline.type}, file_size = ${f.inline.size} WHERE id = ${sessionId}`;
+  return attachUpload(sql, sessionId, f.upload, f.file);
 }
 
 async function one(sql, id) {
@@ -72,12 +65,17 @@ export default withErrors(async (req, res) => {
     const date = String(b.session_date || "").slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(res, 400, { error: "session_date must be YYYY-MM-DD" });
 
+    const [cl] = await sql`SELECT id FROM clients WHERE id = ${clientId}`;
+    if (!cl) return json(res, 404, { error: "Client not found" });
+    // the scheduled meeting this record is for, when it came from one (it then stops asking "did it happen?")
+    const [mt] = b.meeting_id ? await sql`SELECT id FROM meetings WHERE id = ${Number(b.meeting_id) || 0} AND client_id = ${clientId}` : [];
     const file = await readFile(sql, b);
     if (typeof file === "string") return json(res, 400, { error: file });
 
-    const [made] = await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic)
-      VALUES (${clientId}, ${date}::date, ${hours}, ${b.topic ? String(b.topic).slice(0, 1000) : null})
+    const [made] = await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic, meeting_id)
+      VALUES (${clientId}, ${date}::date, ${hours}, ${b.topic ? String(b.topic).slice(0, 1000) : null}, ${mt ? mt.id : null})
       RETURNING id`;
+    if (mt) await sql`UPDATE missed_meetings SET who = 'held', answered_at = coalesce(answered_at, now()) WHERE meeting_id = ${mt.id} AND who IS NULL`.catch(() => {});
     if (file) await saveFile(sql, made.id, file);
     return json(res, 201, { session: await one(sql, made.id) });
   }

@@ -46,16 +46,6 @@ export function kindOf(name, head) {
   return { type: kind.type };
 }
 
-/** One small file sent whole in the request (the old way, still accepted). */
-export function parseInline(base64, name) {
-  const buf = Buffer.from(String(base64), "base64");
-  if (!buf.length) return "Could not read the file";
-  if (buf.length > CHUNK_BYTES * 1.25) return "Send a file this big in pieces";
-  const kind = kindOf(name, buf);
-  if (typeof kind === "string") return kind;
-  return { hex: "\\x" + buf.toString("hex"), name: cleanName(name), type: kind.type, size: buf.length };
-}
-
 /** POST /api/sessions?resource=upload { upload_id, index, data_base64 } — one piece. */
 export async function handleUpload(req, res, sql) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });

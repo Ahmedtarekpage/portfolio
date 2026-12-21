@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=41" />
+  <link rel="stylesheet" href="css/tools/app.css?v=44" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=50" />
@@ -182,6 +182,12 @@
         </form>
       </div>
 
+      <!-- 👥 clients / 💰 selling (owner, 2026-12-21: what I use every day first, the price setup on its own tab) -->
+      <div class="seg seg--big" id="listTabs" role="tablist">
+        <button type="button" data-ltab="clients" aria-pressed="true" data-ar="👥 العملاء">👥 Clients</button>
+        <button type="button" data-ltab="sell" aria-pressed="false" data-ar="💰 الباقات والأسعار">💰 Packages &amp; prices</button>
+      </div>
+
       <section class="agenda" id="agenda" hidden>
         <div class="section-head">
           <h2 data-ar="📅 الاجتماعات الجاية">📅 Upcoming meetings</h2>
@@ -251,6 +257,7 @@
         <h2><span data-ar="كل العملاء">All clients</span> <span class="count" id="clientCount"></span></h2>
         <input type="search" id="clientSearch" class="search" placeholder="Search by name, phone, email or country" data-ar-placeholder="دوّر بالاسم أو التليفون أو الإيميل أو البلد" aria-label="Search clients" data-ar-aria-label="دوّر في العملاء" />
       </div>
+      <div class="agenda-filter list-filter" id="listFilter" role="group" aria-label="Show clients" data-ar-aria-label="اعرض العملاء"></div>
       <div class="client-grid" id="clientGrid"></div>
       <p id="clientsEmpty" class="muted center" hidden data-ar="مفيش عملاء لسه — ضيف أول واحد من فوق.">No clients yet — add your first one above.</p>
       <p id="clientsNoMatch" class="muted center" hidden data-ar="مفيش عميل مطابق للبحث ده.">No client matches that search.</p>
@@ -263,10 +270,17 @@
       <header class="topbar">
         <button id="btnBack" class="btn btn--ghost btn--sm" data-ar="→ العملاء">← Clients</button>
         <div class="topbar__actions">
-          <button id="btnShare" class="btn btn--ghost btn--sm" title="Copy a read-only link for this client" data-ar-title="انسخ لينك للقراءة بس للعميل ده" data-ar="🔗 لينك المشاركة">🔗 Share link</button>
-          <button id="btnRevokeShare" class="btn btn--ghost btn--sm" hidden title="Disable the shared link" data-ar-title="وقّف لينك المشاركة" data-ar="الغي اللينك">Revoke link</button>
-          <button id="btnEditClient" class="btn btn--ghost btn--sm" data-ar="تعديل">Edit</button>
-          <button id="btnDeleteClient" class="btn btn--danger btn--sm" data-ar="مسح">Delete</button>
+          <button id="btnPreviewClient" class="btn btn--ghost btn--sm" hidden title="See their page exactly as they see it (read-only)" data-ar-title="شوف صفحته زي ما هو شايفها بالظبط (من غير ما يتحفظ حاجة)" data-ar="👁 شوف صفحته">👁 See their page</button>
+          <details class="more" id="clientMore">
+            <summary class="btn btn--ghost btn--sm" aria-label="More" data-ar-aria-label="أكتر">⋯</summary>
+            <div class="more__menu">
+          <button id="btnShare" class="btn btn--ghost btn--sm" title="Copy the link to this client's page (they book, pay, cancel and chat there)" data-ar-title="انسخ لينك صفحة العميل (بيحجز ويدفع ويلغي ويكلّمك منها)" data-ar="🔗 لينك صفحة العميل">🔗 Client page link</button>
+          <button id="btnRevokeShare" class="btn btn--ghost btn--sm" hidden title="Close the client's page link" data-ar-title="اقفل لينك صفحة العميل" data-ar="اقفل اللينك">Close link</button>
+          <button id="btnEditClient" class="btn btn--ghost btn--sm" data-ar="✏️ تعديل بياناته">✏️ Edit details</button>
+          <button id="btnArchiveClient" class="btn btn--ghost btn--sm" data-ar="📦 أرشفة">📦 Archive</button>
+          <button id="btnDeleteClient" class="btn btn--danger btn--sm" data-ar="🗑 مسح">🗑 Delete</button>
+            </div>
+          </details>
         </div>
       </header>
 
@@ -310,6 +324,7 @@
                 <option value="Other" data-glyph="✨" data-ar="حاجة تانية">Other</option>
               </select>
             <label><span data-ar="الجنسية">Nationality</span><input name="nationality" /></label>
+            <label><span data-ar="منطقته الزمنية (وقته)">Their time zone</span><select name="client_tz"></select></label>
           </fieldset>
           <fieldset class="go-wiz__step" data-title="Notes" data-title-ar="ملاحظات" data-glyph="📝" data-optional>
             <label><span data-ar="ملاحظات">Notes</span><input name="notes" /></label>
@@ -323,11 +338,23 @@
 
       <div class="tiles" id="tiles"></div>
 
-      <div class="card aportal" id="portalCard"></div>
+      <!-- ⚡ the four things I do most, one tap each (owner, 2026-12-21) -->
+      <div class="quick" id="quickBar">
+        <button type="button" class="quick__b" data-quick-act="book"><b>📅</b><span data-ar="احجز حصة">Book a lesson</span></button>
+        <button type="button" class="quick__b" data-quick-act="record"><b>✅</b><span data-ar="سجّل حصة اتعملت">Record a lesson</span></button>
+        <button type="button" class="quick__b" data-quick-act="hours"><b>➕</b><span data-ar="ضيف ساعات">Add hours</span></button>
+        <button type="button" class="quick__b" data-quick-act="chat"><b>💬</b><span data-ar="ابعتله رسالة">Message</span><i class="quick__n" id="quickChatN" hidden></i></button>
+      </div>
+      <div class="seg seg--big ctabs" id="clientTabs" role="tablist">
+        <button type="button" data-ctab="lessons" aria-pressed="true" data-ar="📅 الحصص">📅 Lessons</button>
+        <button type="button" data-ctab="hours" aria-pressed="false" data-ar="⏱ الساعات والفلوس">⏱ Hours</button>
+        <button type="button" data-ctab="portal" aria-pressed="false"><span data-ar="💬 الرسايل">💬 Messages</span> <i class="quick__n" id="tabPortalN" hidden></i></button>
+      </div>
 
-      <div class="card exam" id="examCard"></div>
+      <div class="card aportal" id="portalCard" data-in-tab="portal"></div>
 
-      <div class="card" id="meetingsCard">
+
+      <div class="card" id="meetingsCard" data-in-tab="lessons">
         <div class="card__head">
           <h2 data-ar="الاجتماعات">Meetings</h2>
           <div class="card__tools">
@@ -448,7 +475,7 @@
         </details>
       </div>
 
-      <div class="card">
+      <div class="card" data-in-tab="hours">
         <div class="card__head">
           <h2 data-ar="رصيد الساعات">Hours balance</h2>
           <div class="chart-key muted">
@@ -473,10 +500,10 @@
         <div id="chartDetail" class="chart-detail" hidden></div>
       </div>
 
-      <div class="cols">
-        <div class="card">
-          <div class="card__head"><h2 data-ar="الساعات المشتراة">Hours purchased</h2></div>
-          <form id="addPackageForm" class="form" data-wizard data-review-title="Add these hours?" data-review-title-ar="نضيف الساعات دي؟">
+      <div class="cols cols--one">
+        <div class="card" data-in-tab="hours" id="packagesCard">
+          <div class="card__head"><h2 data-ar="الساعات المشتراة">Hours purchased</h2><button type="button" class="btn btn--ghost btn--sm" data-unfold="addPackageForm" data-ar="+ ضيف ساعات">+ Add hours</button></div>
+          <form id="addPackageForm" hidden class="form" data-wizard data-review-title="Add these hours?" data-review-title-ar="نضيف الساعات دي؟">
             <fieldset class="go-wiz__step" data-title="How many hours?" data-title-ar="كام ساعة؟" data-glyph="⏱">
               <label><span data-ar="الساعات">Hours</span><input name="hours" type="number" min="0.5" step="0.5" required data-quick="1,5,10,20" data-quick-suffix="h" data-quick-suffix-ar="س" /></label>
             </fieldset>
@@ -502,9 +529,9 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="card__head"><h2 data-ar="الجلسات">Sessions</h2></div>
-          <form id="addSessionForm" class="form" data-wizard data-review-title="Record it?" data-review-title-ar="نسجّلها؟">
+        <div class="card" data-in-tab="lessons" id="sessionsCard">
+          <div class="card__head"><h2 data-ar="الحصص اللي اتعملت">Lessons done</h2><button type="button" class="btn btn--ghost btn--sm" data-unfold="addSessionForm" data-ar="+ سجّل حصة">+ Record a lesson</button></div>
+          <form id="addSessionForm" hidden class="form" data-wizard data-review-title="Record it?" data-review-title-ar="نسجّلها؟">
             <fieldset class="go-wiz__step" data-title="When, and how long?" data-title-ar="إمتى، وقد إيه؟" data-glyph="🗓" data-two>
               <label><span data-ar="التاريخ">Date</span><input name="session_date" type="date" required /></label>
               <label><span data-ar="المدة (ساعات)">Duration (hours)</span><input name="hours" type="number" min="0.25" step="0.25" value="1" required data-quick="0.5,1,1.5,2" data-quick-suffix="h" data-quick-suffix-ar="س" /></label>
@@ -526,6 +553,8 @@
           </div>
         </div>
       </div>
+
+      <div class="card exam" id="examCard" data-in-tab="lessons"></div>
     </section>
 
     <dialog id="calDialog" class="dialog cal-dialog" aria-labelledby="calTitle">
@@ -570,7 +599,7 @@
   <script src="js/tools/files.js?v=3"></script>
   <script src="js/tools/invoice.js?v=3"></script>
   <script src="js/tools/quips.js?v=1"></script>
-  <script src="js/tools/admin.js?v=52"></script>
+  <script src="js/tools/admin.js?v=56"></script>
   <script src="js/tools/phone-cc.js?v=1"></script>
   <script src="js/tools/estate.js?v=7"></script>
 </body>

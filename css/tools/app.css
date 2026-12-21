@@ -1550,3 +1550,65 @@ body.ib-open .ib-tab { opacity: 0; pointer-events: none; }
 
 /* change all links: Google Meet or Zoom (2026-12-09) */
 .link-all__kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 2px; }
+
+/* ❓ did the lesson happen? (owner, 2026-12-21): one lesson at a time, can't be closed without an answer */
+.missdlg { max-width: 420px; width: calc(100% - 32px); }
+.miss__top { display: flex; align-items: center; gap: 12px; }
+.miss__top > div { display: flex; flex-direction: column; min-width: 0; }
+.miss__av { width: 56px; height: 56px; flex: 0 0 56px; font-size: 1.4rem; }
+.miss__name { font-size: 1.15rem; }
+.miss__when { margin-top: 12px; font-weight: 600; }
+.miss__q { margin-top: 14px; font-size: 1.1rem; }
+.miss__acts { flex-wrap: wrap; }
+.miss__acts--col { flex-direction: column; align-items: stretch; }
+.miss__acts--col .btn { text-align: start; white-space: normal; }
+
+/* ===== clients UX (owner, 2026-12-21): tabs, quick actions, filters, ⋯ menu ===== */
+.seg--big { display: flex; width: 100%; max-width: 640px; margin: 4px 0 16px; overflow-x: auto; scrollbar-width: none; }
+.seg--big button { flex: 1 0 auto; padding: 10px 14px; font-size: .9rem; white-space: nowrap; }
+#view-list[data-ltab="sell"] > :not(.topbar):not(#listTabs):not(#packsCard):not(#settingsCard) { display: none !important; }
+#view-list:not([data-ltab="sell"]) #packsCard { display: none !important; }
+#view-client[data-ctab="lessons"] [data-in-tab]:not([data-in-tab="lessons"]),
+#view-client[data-ctab="hours"] [data-in-tab]:not([data-in-tab="hours"]),
+#view-client[data-ctab="portal"] [data-in-tab]:not([data-in-tab="portal"]) { display: none !important; }
+.cols--one { grid-template-columns: minmax(0, 1fr); }
+
+.quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.quick__b { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; border-radius: 16px;
+  border: 1px solid var(--glass-brd); background: var(--glass); color: var(--ink); font: 700 .86rem var(--font-ui); cursor: pointer;
+  transition: transform .15s, border-color .15s, background .15s; }
+.quick__b b { font-size: 1.45rem; line-height: 1; }
+.quick__b:hover { transform: translateY(-2px); border-color: var(--blue); background: var(--wash-strong); }
+.quick__b:active { transform: scale(.97); }
+.quick__n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: #ef4444; color: #fff; font: 800 .72rem/1 var(--font-ui); font-style: normal; }
+.quick__b .quick__n { position: absolute; top: 8px; inset-inline-end: 10px; }
+@media (max-width: 560px) {
+  .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quick__b { flex-direction: row; justify-content: center; padding: 12px 8px; }
+  .quick__b b { font-size: 1.15rem; }
+}
+
+.list-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.list-filter .chip[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.14); border-color: var(--blue); color: var(--blue); }
+.list-filter .chip--hot:not([aria-pressed="true"]) { border-color: rgba(239, 68, 68, .55); }
+
+.more { position: relative; display: inline-block; }
+.more > summary { list-style: none; cursor: pointer; font-size: 1.1rem; letter-spacing: 1px; }
+.more > summary::-webkit-details-marker { display: none; }
+.more__menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 50; display: flex; flex-direction: column; gap: 4px; min-width: 220px; padding: 8px;
+  border-radius: 14px; background: var(--glass); border: 1px solid var(--glass-brd); box-shadow: var(--shadow-pop); }
+.more__menu .btn { justify-content: flex-start; width: 100%; text-align: start; }
+.more__menu .btn[hidden] { display: none; }
+@media (max-width: 560px) {
+  .seg--big button { flex: 1 1 0; min-width: 0; padding: 9px 6px; font-size: .8rem; }
+  .seg--big button .quick__n { min-width: 16px; height: 16px; font-size: .65rem; padding: 0 4px; }
+}
+@media (max-width: 560px) {
+  #view-client .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  #view-client .tile { padding: 10px 10px; }
+  #view-client .tile:first-child { grid-column: span 3; }
+  #view-client .tile .tile__label { font-size: .6rem; letter-spacing: .04em; }
+  #view-client .tile .tile__value { font-size: 1.15rem; }
+  #view-client .tile:not(:first-child) .tile__sub { display: none; }
+}
+.rh__tag.is-late { background: rgba(239, 68, 68, .15); color: #dc2626; }

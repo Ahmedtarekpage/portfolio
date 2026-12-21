@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 import { db } from "./_lib/db.js";
 import { withErrors, json, requireAuth } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
-import { clientMeetings, upcomingMeetings, getSettings, adminZone, todayIn, tombstone } from "./_lib/meetings.js";
+import { clientMeetings, upcomingMeetings, getSettings, adminZone, todayIn, tombstone, isZone } from "./_lib/meetings.js";
 
 const MAX_PHOTO_CHARS = 400_000; // ~300KB decoded — the browser sends a 320px square, far below this
 const MAX_CHARS = { name: 200, phone: 60, email: 200, nationality: 100, transaction_type: 100, notes: 5000 };
@@ -74,6 +74,25 @@ export default withErrors(async (req, res) => {
     return json(res, 200, { clients: list, meetings, settings });
   }
 
+  // archive / bring back (owner, 2026-12-21): instead of deleting someone who paid. Archiving closes their page,
+  // cancels the lessons still to come and their open requests; payments, invoices and history stay.
+  if (req.method === "POST" && req.query.archive != null) {
+    const id = Number(req.query.id);
+    if (!id) return json(res, 400, { error: "id is required" });
+    if (req.query.archive === "0") {
+      const [c] = await sql`UPDATE clients SET archived_at = NULL WHERE id = ${id} RETURNING *`;
+      return c ? json(res, 200, { client: c }) : json(res, 404, { error: "Client not found" });
+    }
+    const future = await sql`SELECT id FROM meetings WHERE client_id = ${id} AND starts_at > now()`;
+    if (future.length) {
+      await tombstone(sql, future);
+      await sql`DELETE FROM meetings WHERE id = ANY(${future.map((m) => Number(m.id))}::int[])`;
+    }
+    await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE client_id = ${id} AND status IN ('pending', 'countered')`;
+    const [c] = await sql`UPDATE clients SET archived_at = now(), share_token = NULL WHERE id = ${id} RETURNING *`;
+    return c ? json(res, 200, { client: c, cancelled: future.length }) : json(res, 404, { error: "Client not found" });
+  }
+
   if (req.method === "POST" && req.query.share) {
     const id = Number(req.query.id);
     if (!id) return json(res, 400, { error: "id is required" });
@@ -120,13 +139,20 @@ export default withErrors(async (req, res) => {
         nationality = COALESCE(${field(b, "nationality") ?? null}, nationality),
         transaction_type = COALESCE(${field(b, "transaction_type") ?? null}, transaction_type),
         notes = COALESCE(${field(b, "notes") ?? null}, notes),
-        gender = COALESCE(${["male", "female"].includes(b.gender) ? b.gender : null}, gender)
+        gender = COALESCE(${["male", "female"].includes(b.gender) ? b.gender : null}, gender),
+        timezone = COALESCE(${isZone(b.timezone) ? b.timezone : null}, timezone)
       WHERE id = ${id} RETURNING *`;
     if (!client) return json(res, 404, { error: "Client not found" });
     return json(res, 200, { client });
   }
 
   if (req.method === "DELETE") {
+    // money records are never deleted with a client (owner, 2026-12-21): someone who paid is archived instead
+    const [paid] = await sql`SELECT
+        (SELECT count(*)::int FROM portal_payments WHERE client_id = ${id} AND status = 'completed' AND NOT is_test) AS online,
+        (SELECT count(*)::int FROM hour_packages WHERE client_id = ${id} AND coalesce(amount_paid, 0) > 0 AND NOT EXISTS (
+          SELECT 1 FROM portal_payments p WHERE p.package_id = hour_packages.id AND p.is_test)) AS paid`;
+    if (paid && (paid.online || paid.paid)) return json(res, 409, { archive: true, error: "This client has payments on record, so they can't be deleted. Archive them instead: their page closes and their records stay." });
     // their meetings go with them, so the calendar feed has to be told
     await tombstone(sql, await sql`SELECT id FROM meetings WHERE client_id = ${id}`);
     await sql`DELETE FROM clients WHERE id = ${id}`;

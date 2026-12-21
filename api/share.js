@@ -11,7 +11,7 @@
 import { financeAlerts } from "./_lib/finance-alerts.js";
 import { push } from "./_lib/push.js";
 import { db } from "./_lib/db.js";
-import { withErrors, json, safeEqual } from "./_lib/util.js";
+import { withErrors, json, safeEqual, isAuthed } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
 import { serveSessionFile, serveMeetingFile, handleUpload } from "./_lib/files.js";
 import { clientPortal, portalSummary, ziinaWebhook, portalCron, clientAuth, clientSignedIn } from "./_lib/portal.js";
@@ -88,11 +88,21 @@ export default withErrors(async (req, res) => {
     return res.status(200).send(png);
   }
 
+  // 👁 Ahmed sees the page as the client does (owner, 2026-12-21): signed in as admin, read-only, leaves no trace
+  const preview = req.query.preview !== undefined;
+  if (preview) {
+    res.setHeader("Cache-Control", "no-store");
+    if (!isAuthed(req)) return json(res, 401, { error: "Log in to your admin page first to preview." });
+    if (req.method !== "GET") return json(res, 403, { error: "Preview only — nothing is saved. The client does this from their own page.", preview: true });
+    if (req.query.do === "auth") return json(res, 200, { has_pass: true, signed_in: true, must_change: false, preview: true, name: String(client.name || "").trim().split(/\s+/)[0], photo: client.photo || null });
+    req.query.peek = "1";   // reading the chat must not mark your messages as seen
+    req.preview = true;
+  }
   // the password (owner, 2026-12-02): everything below needs the client signed in with their own password
   const authReply = await clientAuth(req, res, sql, client);
-  if (authReply) return authReply;
+  if (authReply || res.writableEnded || res.headersSent) return;   // json() returns nothing, so check the reply itself
   const openCall = req.query.do === "ics" || req.query.do === "manifest";
-  if (!openCall && (!clientSignedIn(req, client) || client.pass_temp)) {
+  if (!openCall && !preview && (!clientSignedIn(req, client) || client.pass_temp)) {
     res.setHeader("Cache-Control", "no-store");
     return json(res, 401, { error: "Please log in to your page.", auth: !client.pass_hash ? "create" : clientSignedIn(req, client) ? "change" : "login" });
   }

@@ -44,14 +44,17 @@ export function computeClient(packages, sessions, now = new Date()) {
   events.sort((a, b) => a.t - b.t || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
 
   let balance = 0;
+  // hours used before any package covered them (owner, 2026-12-21): the next purchase pays them off first
+  let owed = 0;
   let snapshot = null; // state as of today, captured before the first future event
-  const asOfToday = { used: 0, expired: 0, overdraft: 0 };
+  const asOfToday = { used: 0, expired: 0 };
   const timeline = [];
 
   const takeSnapshot = () => {
     if (!snapshot) {
       snapshot = {
         balance,
+        owed,
         remaining: pkgs.map((p) => ({ id: p.id, remaining: p.remaining, expires: p.expires })),
       };
     }
@@ -64,10 +67,14 @@ export function computeClient(packages, sessions, now = new Date()) {
     if (future) takeSnapshot();
 
     if (ev.kind === "purchase") {
-      balance += ev.pkg.hours;
+      const settle = Math.min(owed, ev.pkg.remaining);
+      ev.pkg.remaining -= settle;
+      owed -= settle;
+      balance += ev.pkg.hours - settle;
+      if (!future) asOfToday.used += settle; // the unpaid session's hours now come out of this package
       timeline.push({
-        date: iso(ev.t), balance, kind: "purchase", delta: ev.pkg.hours,
-        label: `Bought ${fmt(ev.pkg.hours)}h`, future, packageId: ev.pkg.id,
+        date: iso(ev.t), balance, kind: "purchase", delta: ev.pkg.hours - settle,
+        label: `Bought ${fmt(ev.pkg.hours)}h${settle > 0 ? ` (${fmt(settle)}h paid off unpaid hours)` : ""}`, future, packageId: ev.pkg.id, settled: settle,
       });
     } else if (ev.kind === "session") {
       let needed = ev.hours;
@@ -83,10 +90,8 @@ export function computeClient(packages, sessions, now = new Date()) {
       }
       const consumed = ev.hours - needed;
       balance -= consumed;
-      if (!future) {
-        asOfToday.used += consumed;
-        if (needed > 0) asOfToday.overdraft += needed;
-      }
+      owed += needed;
+      if (!future) asOfToday.used += consumed;
       timeline.push({
         date: iso(ev.t), balance, kind: "session", delta: -consumed,
         label: `Session${ev.topic ? ` — ${ev.topic}` : ""} (−${fmt(ev.hours)}h)`,
@@ -125,7 +130,8 @@ export function computeClient(packages, sessions, now = new Date()) {
       purchased: pkgs.reduce((s, p) => s + p.hours, 0),
       used: asOfToday.used,
       expired: asOfToday.expired,
-      overdraft: asOfToday.overdraft,
+      // still unpaid as of today (a later purchase already paid off the rest)
+      overdraft: snapshot.owed,
       available: snapshot.balance,
       nextExpiry,
     },

@@ -22,6 +22,7 @@ import { computeClient } from "./hours.js";
 import { push } from "./push.js";
 import { xlsx } from "./xlsx.js";
 import { liveFx } from "./finance.js";
+import { getSettings, adminZone, dayIn } from "./meetings.js";
 
 /** EGP for 1 unit of each currency, at the moment the message is made: live market rates (Yahoo, via Floosy),
  *  falling back to the rates Floosy last saved (AED per unit). Owner, 2026-12-03: every number with its EGP. */
@@ -397,14 +398,18 @@ function clientMessage(c, dates, fx) {
 
 /* ───────────── missed lessons ───────────── */
 
-/** past meetings (last 21 days) with no session logged for that client within a day of it */
+/* A meeting counts as logged when a session record points at it (meeting_id). Records made before that link
+   existed (owner, 2026-12-21) still match by the same day, so old lessons are not asked about again. */
+const LOGGED = (m) => `EXISTS (SELECT 1 FROM client_sessions s WHERE s.client_id = ${m}.client_id AND (s.meeting_id = ${m}.meeting_id
+  OR (s.meeting_id IS NULL AND s.created_at < '2026-12-22' AND s.session_date IN ((${m}.starts_at AT TIME ZONE coalesce(${m}.tz, 'UTC'))::date, ${m}.starts_at::date))))`;
+
+/** past meetings (last 60 days) that have ended and have no session record yet */
 async function findMissed(sql) {
-  return sql`INSERT INTO missed_meetings (meeting_id, client_id, starts_at)
-    SELECT m.id, m.client_id, m.starts_at FROM meetings m
-    WHERE m.starts_at < now() - interval '3 hours' AND m.starts_at > now() - interval '21 days'
-      AND NOT EXISTS (SELECT 1 FROM client_sessions s WHERE s.client_id = m.client_id
-        AND s.session_date BETWEEN (m.starts_at::date - 1) AND (m.starts_at::date + 1))
-    ON CONFLICT (meeting_id) DO NOTHING RETURNING meeting_id`;
+  return sql.query(`INSERT INTO missed_meetings (meeting_id, client_id, starts_at)
+    SELECT x.meeting_id, x.client_id, x.starts_at FROM (SELECT m.id AS meeting_id, m.client_id, m.starts_at, m.timezone AS tz FROM meetings m
+      WHERE m.starts_at + (m.duration_min * interval '1 minute') < now() AND m.starts_at > now() - interval '60 days') x
+    WHERE NOT ${LOGGED("x")}
+    ON CONFLICT (meeting_id) DO NOTHING RETURNING meeting_id`);
 }
 
 /* ───────────── the daily run ───────────── */
@@ -486,16 +491,15 @@ export async function handleEstate(req, res, sql) {
 
   // owner, 2026-12-09: opening a client asks about each of their past sessions with nothing logged
   if (req.method === "GET" && req.query.part === "missed") {
-    const cid = Number(req.query.client_id);
-    if (!cid) return json(res, 400, { error: "client_id needed" });
+    // owner, 2026-12-21: asked as soon as the admin opens, for every client (cid optional), until each one is answered
+    const cid = Number(req.query.client_id) || 0;
     await findMissed(sql);
-    const missed = await sql`SELECT mm.meeting_id, mm.client_id, mm.starts_at, m.topic, m.duration_min, m.timezone
-      FROM missed_meetings mm LEFT JOIN meetings m ON m.id = mm.meeting_id
-      WHERE mm.who IS NULL AND mm.client_id = ${cid}
-        AND NOT EXISTS (SELECT 1 FROM client_sessions s WHERE s.client_id = mm.client_id
-          AND s.session_date BETWEEN (mm.starts_at::date - 1) AND (mm.starts_at::date + 1))
-      ORDER BY mm.starts_at`;
-    return json(res, 200, { missed });
+    const missed = await sql.query(`SELECT x.* FROM (SELECT mm.meeting_id, mm.client_id, mm.starts_at, m.topic, m.duration_min, m.timezone, m.timezone AS tz,
+        c.name AS client_name, c.photo AS client_photo, c.gender AS client_gender, c.timezone AS client_timezone
+      FROM missed_meetings mm JOIN meetings m ON m.id = mm.meeting_id JOIN clients c ON c.id = mm.client_id
+      WHERE mm.who IS NULL AND ($1 = 0 OR mm.client_id = $1)) x
+      WHERE NOT ${LOGGED("x")} ORDER BY x.starts_at`, [cid]);
+    return json(res, 200, { missed: missed.map(({ tz, ...r }) => r) });
   }
 
   if (req.method === "GET") {
@@ -534,8 +538,18 @@ export async function handleEstate(req, res, sql) {
   if (req.query.part === "missed" && req.method === "POST") {
     const mid = Number(b.meeting_id), who = String(b.who || "");
     if (!["client", "me", "held"].includes(who)) return json(res, 400, { error: "who = client | me | held" });
-    const [mm] = await sql`SELECT * FROM missed_meetings WHERE meeting_id = ${mid}`;
-    if (!mm) return json(res, 404, { error: "not found" });
+    // claim the answer first, so a second tap or a second device can't log the lesson twice
+    const [mm] = await sql`UPDATE missed_meetings SET answered_at = now() WHERE meeting_id = ${mid} AND who IS NULL AND answered_at IS NULL RETURNING *`;
+    if (!mm) return json(res, 409, { error: "This lesson was already answered." });
+    const [mt] = await sql`SELECT * FROM meetings WHERE id = ${mid}`;
+    const hours = Math.round(((mt && mt.duration_min) || 60) / 15) / 4 || 1;
+    const day = dayIn(mm.starts_at, adminZone(await getSettings(sql))); // the admin's calendar, like every other session record
+    // it happened → its hours are used, in the same step (owner, 2026-12-21: no form left open to forget)
+    // the client missed it or cancelled without notice → it counts like a late cancellation: the hours are used
+    if (who === "held" || who === "client") {
+      const topic = who === "held" ? (mt && mt.topic) || null : "Missed by the client (counts like a late cancellation)";
+      await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic, meeting_id) VALUES (${mm.client_id}, ${day}::date, ${hours}, ${topic}, ${mid})`;
+    }
     const extend = who === "me" ? Math.min(90, Math.max(1, Number(b.days) || 7)) : 0;
     if (extend) {
       // time justice: every package of theirs that was running on the day of the lesson lasts that much longer
@@ -543,7 +557,7 @@ export async function handleEstate(req, res, sql) {
         WHERE client_id = ${mm.client_id} AND purchased_at <= ${isoDay(mm.starts_at)}::date AND expires_at >= ${isoDay(mm.starts_at)}::date`;
     }
     await sql`UPDATE missed_meetings SET who = ${who}, extend_days = ${extend}, answered_at = now() WHERE meeting_id = ${mid}`;
-    return json(res, 200, { ok: true, extended: extend });
+    return json(res, 200, { ok: true, extended: extend, hours: who === "me" ? 0 : hours });
   }
 
   // send the trusted person's statement to the owner only, to see exactly what they would get

@@ -37,7 +37,9 @@
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) {
           if (r.status === 401 && path.indexOf("action=me") === -1) { show("view-login"); }
-          throw new Error(data.error || T("Request failed (" + r.status + ")", "الطلب فشل (" + r.status + ")"));
+          var err = new Error(data.error || T("Request failed (" + r.status + ")", "الطلب فشل (" + r.status + ")"));
+          err.data = data; err.status = r.status;
+          throw err;
         }
         return data;
       });
@@ -68,7 +70,9 @@
     return (Number.isInteger(n) ? n : n.toFixed(1)) + T("h", " س");
   }
 
+  // today on your own calendar (the zone in settings), the same day the server counts balances by
   function todayISO() {
+    try { if (state.settings) return Meet.localFields(new Date(), myZone()).date; } catch (e) {}
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
@@ -338,13 +342,34 @@
   function renderClientGrid(animate) {
     var q = $("#clientSearch").value.trim().toLowerCase();
     $("#clientGrid").classList.toggle("stagger", animate === true);
-    var shown = state.clients.filter(function (c) {
+    // archived clients (owner, 2026-12-21) only show when asked for
+    // quick filters (owner, 2026-12-21): who needs something from me first
+    var flagOf = function (c) { return (window.__inboxRows || []).filter(function (x) { return x.id === c.id; })[0] || {}; };
+    var TESTS = {
+      all: function (c) { return !c.archived_at; },
+      act: function (c) { var f = flagOf(c); return !c.archived_at && (f.pending > 0 || f.unread > 0); },
+      low: function (c) { var t = c.totals || {}; if (c.archived_at || !(t.purchased > 0)) return false; var e = t.nextExpiry && t.nextExpiry.hours > 0 ? (new Date(t.nextExpiry.date) - new Date(todayISO())) / 864e5 : 99; return t.available < 2 || e <= 7; },
+      owe: function (c) { return !c.archived_at && (c.totals || {}).overdraft > 0; },
+      arch: function (c) { return !!c.archived_at; },
+    };
+    var LABEL = { all: T("All", "الكل"), act: T("🔔 Waiting for you", "🔔 مستنيين ردك"), low: T("⏳ Hours running out", "⏳ ساعاتهم قربت تخلص"), owe: T("💸 Unpaid hours", "💸 عليهم ساعات"), arch: T("📦 Archived", "📦 المؤرشفين") };
+    var lf = state.listFilter || "all";
+    var counts = {}; Object.keys(TESTS).forEach(function (k) { counts[k] = state.clients.filter(TESTS[k]).length; });
+    if (lf !== "all" && !counts[lf]) lf = state.listFilter = "all";
+    $("#listFilter").innerHTML = state.clients.length < 2 && !counts.arch ? "" : Object.keys(TESTS).filter(function (k) { return k === "all" || counts[k]; }).map(function (k) {
+      return '<button type="button" class="chip' + (k === "act" ? " chip--hot" : "") + '" data-lf="' + k + '" aria-pressed="' + (k === lf) + '">' + esc(LABEL[k]) + ' <span class="chip__n">' + counts[k] + "</span></button>";
+    }).join("");
+    var rank = function (c) { var f = flagOf(c); return (f.pending || f.unread ? 0 : (c.totals || {}).overdraft > 0 ? 1 : 2); };
+    var shown = state.clients.filter(TESTS[lf]).filter(function (c) {
       if (!q) return true;
       var where = Country.of(c);
       return [c.name, c.phone, c.email, c.nationality, where ? where.name : ""].join(" ").toLowerCase().indexOf(q) !== -1;
     });
+    shown = shown.slice().sort(function (a, b) { return rank(a) - rank(b); });
     $("#clientGrid").innerHTML = shown.map(clientCardHtml).join("");
-    $("#clientCount").textContent = state.clients.length ? String(state.clients.length) : "";
+    var nArch = counts.arch;
+    var nAct = state.clients.length - nArch;
+    $("#clientCount").textContent = nAct ? String(nAct) : "";
     $("#clientsEmpty").hidden = state.clients.length > 0;
     $("#clientsNoMatch").hidden = !(state.clients.length > 0 && shown.length === 0);
     $("#clientSearch").hidden = state.clients.length < 2;
@@ -506,6 +531,7 @@
       renderHome();
       show(state.route === "home" ? "view-home" : "view-list");
       aportal.inbox(); aportal.packs(); aportal.reqHome();
+      missedGate();
     }).catch(function (e) { toast(e.message, true); show(state.route === "home" ? "view-home" : "view-list"); });
   }
 
@@ -615,7 +641,6 @@
       renderClient(data);
       renderMeetings(!refresh);
       show("view-client");
-      if (!refresh) askMissed(id);
       renderChart(data.timeline);
       if (anchor) anchor();
     }).catch(function (e) { toast(e.message, true); nav({ name: "clients" }, true, true); });
@@ -690,6 +715,9 @@
   function renderClient(data) {
     var c = data.client, t = data.totals;
     $("#btnRevokeShare").hidden = !c.share_token;
+    $("#btnShare").hidden = !!c.archived_at;
+    $("#btnPreviewClient").hidden = !c.share_token;
+    $("#btnArchiveClient").textContent = c.archived_at ? "↩ " + T("Bring back", "رجّعه") : "📦 " + T("Archive", "أرشفة");
     $("#cAvatar").outerHTML = avatarHtml(c, "avatar--lg").replace('class="', 'id="cAvatar" class="');
     $("#btnPhoto").title = c.photo ? T("Change photo", "غيّر الصورة") : T("Upload a photo", "ارفع صورة");
     $("#btnPhoto").setAttribute("aria-label", $("#btnPhoto").title);
@@ -705,6 +733,14 @@
       .map(function (x, i) { return '<span class="client-chip' + (i === 0 && where ? " client-chip--country" : "") + '"><span aria-hidden="true">' + x[0] + "</span>" + esc(x[1]) + "</span>"; });
     $("#cMeta").innerHTML = chips.join("") || '<span class="client-chip client-chip--empty">' + T("No contact details yet", "مفيش بيانات تواصل لسه") + '</span>';
     $("#editClientForm").hidden = true;
+    $("#clientMore").open = false;
+    // a new client opens on what needs me: their messages if something waits, else their lessons
+    if (state.tabFor !== c.id) {
+      state.tabFor = c.id;
+      var fq = window.__paintQuick ? window.__paintQuick() || {} : {};
+      clientTab(fq.pending || fq.unread ? "portal" : "lessons");
+      foldForms();
+    } else if (window.__paintQuick) window.__paintQuick();
     state.editingMeetingId = null;
     $("#meetingForm").hidden = true;
     $("#btnNewMeeting").hidden = false;
@@ -826,11 +862,12 @@
     $("#btnSessionSubmit").textContent = T("Update session", "حدّث الجلسة");
     $("#btnCancelEdit").hidden = false;
     Go.wizard.review(form);
-    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    clientTab("lessons"); unfold("addSessionForm");
   }
 
   function stopEditSession() {
     state.editingSessionId = null;
+    state.recordMeetingId = null;
     var form = $("#addSessionForm");
     form.reset();
     form.elements.session_date.value = todayISO();
@@ -1385,44 +1422,69 @@
     $("#meetingForm").elements[k].addEventListener("change", planSeries);
   });
 
-  /* ❓ Every time a client opens (owner, 2026-12-09): each past session of theirs with nothing logged asks
-     what happened. It happened → it is logged (the record form opens, filled in) · they missed → nothing
-     changes · I missed → their running packages last that many days longer (api/_lib/estate.js). */
-  function askMissed(cid) {
-    api("/api/sessions?resource=estate&part=missed&client_id=" + cid).then(function (r) {
-      var list = (r && r.missed) || [], name = firstName(state.detail && state.detail.client && state.detail.client.name) || T("the client", "العميل");
-      var next = function (i) {
-        if (i >= list.length || state.clientId !== cid || $("#view-client").hidden) return;
-        var m = list[i], d = new Date(m.starts_at), z = myZone();
-        var when = Meet.fmt(d, z, { weekday: "long", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(d, z);
-        ask("❓ " + T("Did this session happen?", "الجلسة دي حصلت؟") + (list.length > 1 ? " (" + (i + 1) + "/" + list.length + ")" : ""),
-          when + (m.topic ? " · " + m.topic : "") + " — " + T("Nothing is logged for it. If it was missed, who missed it?", "مفيش حاجة متسجّلة ليها. لو اتلغت، مين اللي غاب؟"),
-          [{ value: "held", label: "✅ " + T("It happened: log it", "حصلت: سجّلها"), cls: "btn--primary" },
-           { value: "client", label: "🙋 " + T(name + " missed it", name + " غاب") },
-           { value: "me", label: "🧑‍🏫 " + T("I missed it (+7 days on their package)", "أنا غبت (+7 أيام على باقته)") },
-           { value: "later", label: T("Later", "بعدين") }]
-        ).then(function (v) {
-          if (!v || v === "later") return;
-          return api("/api/sessions?resource=estate&part=missed", { method: "POST", body: { meeting_id: m.meeting_id, who: v, days: 7 } }).then(function (x) {
-            if (v === "held") {
-              var form = $("#addSessionForm");
-              stopEditSession();
-              form.elements.session_date.value = Meet.localFields(d, z).date;
-              form.elements.hours.value = Math.max(0.25, Math.round((m.duration_min || 60) / 15) / 4);
-              form.elements.topic.value = m.topic || "";
-              Go.wizard.review(form);
-              form.scrollIntoView({ behavior: "smooth", block: "center" });
-              return; // the rest wait for the next time the client opens, so the log is not lost under another popup
-            }
-            toast(v === "me" ? T("✅ Their package got " + (x.extended || 7) + " more days", "✅ باقته اتمدّت " + (x.extended || 7) + " أيام") : T("✅ Marked: " + name + " missed it", "✅ اتسجّل: " + name + " غاب"));
-            if (v === "me") openClient(cid);
-            next(i + 1);
-          });
-        }).catch(function (e) { toast(e.message, true); });
-      };
-      next(0);
-    }).catch(function () {});
+  /* ❓ Did the lesson happen? (owner, 2026-12-21: "a popup I can't close, as soon as I open, with the client's name and
+     photo, without going into the client; ask if it happened or not, and who cancelled it").
+     Every lesson that has ended with nothing logged is asked here, one after another, and the popup stays until each is answered:
+     it happened → its hours are used · the client missed or cancelled late → its hours are used too · I cancelled → no hours, +7 days. */
+  function whenBoth(d, ctz) {
+    var z = myZone(), city = function (x) { return String(x).split("/").pop().replace(/_/g, " "); };
+    var mine = Meet.fmt(d, z, { weekday: "long", day: "numeric", month: "short" }) + " · " + Meet.fmtTime(d, z) + " (" + T("your time", "وقتك") + " · " + city(z) + ")";
+    if (!ctz || ctz === z || !Meet.isZone(ctz)) return mine;
+    var sameDay = Meet.fmt(d, ctz, { day: "numeric" }) === Meet.fmt(d, z, { day: "numeric" });
+    return mine + "\n" + (sameDay ? "" : Meet.fmt(d, ctz, { weekday: "short", day: "numeric", month: "short" }) + " · ") + Meet.fmtTime(d, ctz) + " (" + T("their time", "وقته") + " · " + city(ctz) + ")";
   }
+  var gate = { busy: false };
+  function missedGate() {
+    if (gate.busy) return;
+    gate.busy = true;
+    api("/api/sessions?resource=estate&part=missed").then(function (r) {
+      var list = (r && r.missed) || [];
+      if (!list.length) { gate.busy = false; return; }
+      var dlg = document.getElementById("missedDialog");
+      if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "missedDialog"; dlg.className = "dialog missdlg"; document.body.appendChild(dlg); }
+      // Escape does nothing: the only way out is an answer
+      dlg.addEventListener("cancel", function (ev) { ev.preventDefault(); });
+      var i = 0, step = 1;
+      var draw = function () {
+        var m = list[i], d = new Date(m.starts_at), h = Math.max(0.25, Math.round((m.duration_min || 60) / 15) / 4);
+        var c = { name: m.client_name, photo: m.client_photo, gender: m.client_gender }, first = firstName(m.client_name) || m.client_name;
+        dlg.innerHTML = '<div class="miss__top">' + avatarHtml(c, "miss__av") + '<div><b class="miss__name">' + esc(m.client_name) + "</b>" +
+          (list.length > 1 ? '<small class="muted">' + esc(T("Lesson " + (i + 1) + " of " + list.length, "حصة " + (i + 1) + " من " + list.length)) + "</small>" : "") + "</div></div>" +
+          '<p class="miss__when">' + esc(whenBoth(d, m.client_timezone || m.timezone)).replace(/\n/g, "<br>") + "</p>" +
+          '<p class="muted">' + esc("⏱ " + fmtH(h) + (m.topic ? " · " + m.topic : "")) + "</p>" +
+          (step === 1
+            ? '<h2 class="miss__q">' + esc(T("Did this lesson happen?", "الحصة دي اتعملت؟")) + "</h2>" +
+              '<div class="dialog__actions miss__acts"><button type="button" class="btn btn--primary" data-v="held">✅ ' + esc(T("Yes, it happened", "أيوه، اتعملت")) + "</button>" +
+              '<button type="button" class="btn btn--ghost" data-v="no">❌ ' + esc(T("No, it didn't", "لأ، ما اتعملتش")) + "</button></div>"
+            : '<h2 class="miss__q">' + esc(T("Who cancelled it?", "مين اللي لغاها؟")) + "</h2>" +
+              '<div class="dialog__actions miss__acts miss__acts--col"><button type="button" class="btn btn--ghost" data-v="client">🙋 ' + esc(T(first + " (missed it or cancelled late: " + fmtH(h) + " used)", first + " (غاب أو لغى متأخر: " + fmtH(h) + " بتتخصم)")) + "</button>" +
+              '<button type="button" class="btn btn--ghost" data-v="me">🧑‍🏫 ' + esc(T("Me (no hours used, +7 days on their package)", "أنا (مفيش خصم، و+7 أيام على باقته)")) + "</button>" +
+              '<button type="button" class="btn btn--link" data-v="back">↩ ' + esc(T("Back", "رجوع")) + "</button></div>");
+      };
+      dlg.onclick = function (ev) {
+        var b = ev.target.closest("button[data-v]");
+        if (!b || b.disabled) return;
+        var v = b.getAttribute("data-v"), m = list[i];
+        if (v === "no") { step = 2; return draw(); }
+        if (v === "back") { step = 1; return draw(); }
+        dlg.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+        api("/api/sessions?resource=estate&part=missed", { method: "POST", body: { meeting_id: m.meeting_id, who: v, days: 7 } }).then(function (x) {
+          toast(v === "held" ? T("✅ Logged: " + fmtH(x.hours) + " used", "✅ اتسجّلت: اتخصم " + fmtH(x.hours))
+            : v === "client" ? T("✅ " + fmtH(x.hours) + " used (missed by the client)", "✅ اتخصم " + fmtH(x.hours) + " (العميل غاب)")
+            : T("✅ No hours used · their package got " + (x.extended || 7) + " more days", "✅ مفيش خصم · باقته اتمدّت " + (x.extended || 7) + " أيام"));
+        }, function (e) { if (!/already answered/.test(e.message || "")) { toast(e.message, true); dlg.querySelectorAll("button").forEach(function (x) { x.disabled = false; }); throw e; } })
+          .then(function () {
+            i++; step = 1;
+            if (i < list.length) return draw();
+            dlg.close(); gate.busy = false;
+            if (state.route === "client" && state.clientId) openClient(state.clientId); else if (state.loaded) loadClients();
+          }).catch(function () {});
+      };
+      draw();
+      if (!dlg.open) dlg.showModal();
+    }).catch(function () { gate.busy = false; });
+  }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && state.loaded) missedGate(); });
 
   /* A question with more than two answers, which confirm() cannot ask.
      Resolves to the chosen button's value, or null if it was dismissed. */
@@ -1613,6 +1675,7 @@
     if (!go) return;
     // only what you were shown and confirmed is let through; with no preview the server still checks
     if (seen) body.allow_overlap = true;
+    if (state.beyondOk) { body.beyond_credit = true; state.beyondOk = false; }
     busy(btn, true);
     uploadLectures(btn).then(function (lectures) {
       btn.textContent = T("Saving…", "بيتحفظ…");
@@ -1637,7 +1700,11 @@
           : made.length > 1 ? T(made.length + " meetings scheduled ✓", I18N.N(made.length, "meeting", "meetings", ["اجتماع واحد", "اجتماعين", "اجتماعات", "اجتماع"]) + " اتحجزوا ✓") : T("Meeting scheduled ✓", "الاجتماع اتحجز ✓"));
         closeMeetingForm();
       })
-      .catch(function (e) { toast(e.message, true); })
+      .catch(function (e) {
+        // owner, 2026-12-21: the client's hours don't cover it: say so, book only if you say yes
+        if (/Book it anyway/.test(e.message || "") && confirm(T(e.message, "ساعات العميل مش مغطية الجلسة دي. لو حجزت، هتظهر \"مش مدفوعة\" لحد ما يشتري. تحجز برضه؟"))) { state.beyondOk = true; setTimeout(function () { form.requestSubmit(); }, 0); return; }
+        toast(e.message, true);
+      })
       .finally(function () { busy(btn, false); btn.textContent = label; });
     });
   });
@@ -1661,10 +1728,11 @@
       var form = $("#addSessionForm");
       stopEditSession();
       form.elements.session_date.value = Meet.localFields(new Date(m.starts_at), myZone()).date;
+      state.recordMeetingId = m.id;
       form.elements.hours.value = Math.max(0.25, Math.round(m.duration_min / 15) / 4);
       form.elements.topic.value = m.topic || "";
       Go.wizard.review(form);
-      form.scrollIntoView({ behavior: "smooth", block: "center" });
+      unfold("addSessionForm");
       return;
     }
     if (act === "delete") {
@@ -1684,6 +1752,11 @@
     if (!$("#view-list").hidden) { renderAgenda(); }
   }, 60000);
 
+  // 👁 see their page the way they see it (owner, 2026-12-21)
+  $("#btnPreviewClient").addEventListener("click", function () {
+    var c = state.detail && state.detail.client;
+    if (c && c.share_token) window.open("/share.html?token=" + encodeURIComponent(c.share_token) + "&preview=1", "_blank", "noopener");
+  });
   $("#btnShare").addEventListener("click", function () {
     var btn = this;
     busy(btn, true);
@@ -1693,8 +1766,8 @@
         state.detail.client.share_token = r.token;
         $("#btnRevokeShare").hidden = false;
         return navigator.clipboard.writeText(url).then(
-          function () { toast(T("Read-only link copied — send it to the client ✓", "لينك المشاهدة اتنسخ — ابعته للعميل ✓")); },
-          function () { prompt(T("Copy this read-only link:", "انسخ لينك المشاهدة ده:"), url); }
+          function () { toast(T("Client page link copied — send it to them ✓", "لينك صفحة العميل اتنسخ — ابعتهوله ✓")); },
+          function () { prompt(T("Copy the client page link:", "انسخ لينك صفحة العميل:"), url); }
         );
       })
       .catch(function (e) { toast(e.message, true); })
@@ -1702,14 +1775,15 @@
   });
 
   $("#btnRevokeShare").addEventListener("click", function () {
-    if (!confirm(T("Disable the shared link? The client will lose access until you share a new one.", "توقف لينك المشاركة؟ العميل مش هيقدر يدخل لحد ما تشارك لينك جديد."))) return;
+    if (!confirm(T("Close the client's page link?\n\nThey can't open their page any more, and a new link will be different: their calendar subscription, the installed app and the links in old emails stop working.",
+      "تقفل لينك صفحة العميل؟\n\nمش هيقدر يفتح صفحته تاني، ولو عملت لينك جديد هيبقى مختلف: التقويم اللي مشترك فيه، والتطبيق اللي نزّله، واللينكات اللي في الإيميلات القديمة هيبطلوا يشتغلوا."))) return;
     var btn = this;
     busy(btn, true);
     api("/api/clients?id=" + state.clientId + "&share=revoke", { method: "POST", body: {} })
       .then(function () {
         state.detail.client.share_token = null;
         $("#btnRevokeShare").hidden = true;
-        toast(T("Share link disabled", "لينك المشاركة اتوقف"));
+        toast(T("Client page link closed", "لينك صفحة العميل اتقفل"));
       })
       .catch(function (e) { toast(e.message, true); })
       .finally(function () { busy(btn, false); });
@@ -1760,6 +1834,8 @@
       ["name", "phone", "email", "gender", "nationality", "transaction_type", "notes"].forEach(function (k) {
         if (form.elements[k]) form.elements[k].value = c[k] || "";
       });
+      // their clock is set here, on purpose (owner, 2026-12-21) — the lesson form no longer changes it
+      Meet.fillZoneSelect(form.elements.client_tz, c.timezone || myZone(), [c.timezone || myZone(), myZone()]);
       Go.wizard.review(form);
       Go.play("open");
     }
@@ -1770,7 +1846,8 @@
     ev.preventDefault();
     var btn = this.querySelector("button[type=submit]");
     busy(btn, true);
-    api("/api/clients?id=" + state.clientId, { method: "PATCH", body: formData(this) })
+    var fd = formData(this); fd.timezone = fd.client_tz; delete fd.client_tz;
+    api("/api/clients?id=" + state.clientId, { method: "PATCH", body: fd })
       .then(function () { toast(T("Saved ✓", "اتحفظ ✓")); return openClient(state.clientId); })
       .catch(function (e) { toast(e.message, true); })
       .finally(function () { busy(btn, false); });
@@ -1781,8 +1858,80 @@
     if (!confirm(T('Delete "' + c.name + '" and ALL their purchases, sessions and scheduled meetings? This cannot be undone.', 'تمسح "' + c.name + '" وكل مشترياته وجلساته واجتماعاته المحجوزة؟ مفيش رجوع في ده.'))) return;
     api("/api/clients?id=" + state.clientId, { method: "DELETE" })
       .then(function () { toast(T("Client deleted", "العميل اتمسح")); return nav({ name: "clients" }, true, true); })
-      .catch(function (e) { toast(e.message, true); });
+      .catch(function (e) {
+        // someone who paid can't be deleted: offer the archive instead
+        if (/Archive them instead/.test(e.message || "")) { if (confirm(T(e.message, "العميل ده عنده مدفوعات متسجّلة، فمينفعش يتمسح. تأرشفه بدل كده؟ صفحته هتتقفل ومدفوعاته وفواتيره هتفضل محفوظة."))) archiveClient(true); return; }
+        toast(e.message, true);
+      });
   });
+
+  // 📦 archive (owner, 2026-12-21): out of the lists, page link closed, lessons still to come cancelled; records stay
+  function archiveClient(sure) {
+    var c = state.detail.client, back = !!c.archived_at;
+    if (!sure && !confirm(back ? T('Bring "' + c.name + '" back to your active clients?', 'ترجّع "' + c.name + '" للعملاء الحاليين؟')
+      : T('Archive "' + c.name + '"?\n\nTheir page link closes, the lessons still to come are cancelled and their open requests are withdrawn. Payments, invoices and history stay.',
+        'تأرشف "' + c.name + '"؟\n\nلينك صفحته هيتقفل، والحصص الجاية هتتلغي، وطلباته المفتوحة هتتسحب. مدفوعاته وفواتيره وتاريخه هيفضلوا محفوظين.'))) return;
+    api("/api/clients?id=" + state.clientId + "&archive=" + (back ? "0" : "1"), { method: "POST", body: {} })
+      .then(function (r) {
+        toast(back ? T("Back with your active clients ✓", "رجع للعملاء الحاليين ✓") : T("Archived ✓", "اتأرشف ✓") + (r.cancelled ? " · " + T(r.cancelled + " lessons cancelled", "اتلغى " + r.cancelled + " حصة") : ""));
+        state.listFilter = "all";
+        return nav({ name: "clients" }, true, true);
+      })
+      .catch(function (e) { toast(e.message, true); });
+  }
+  $("#btnArchiveClient").addEventListener("click", function () { archiveClient(false); });
+  $("#listFilter").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-lf]"); if (!b) return;
+    state.listFilter = b.getAttribute("data-lf"); renderClientGrid(true);
+  });
+  // 👥 clients / 💰 packages & prices
+  function listTab(k) {
+    $("#view-list").setAttribute("data-ltab", k);
+    document.querySelectorAll("#listTabs [data-ltab]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-ltab") === k)); });
+  }
+  $("#listTabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-ltab]"); if (b) listTab(b.getAttribute("data-ltab")); });
+  listTab("clients");
+
+  // the client page in three tabs (owner, 2026-12-21)
+  function clientTab(k) {
+    state.clientTab = k;
+    $("#view-client").setAttribute("data-ctab", k);
+    document.querySelectorAll("#clientTabs [data-ctab]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-ctab") === k)); });
+    if (k === "hours" && window.dispatchEvent) setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 30);   // the chart measures itself
+  }
+  $("#clientTabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-ctab]"); if (b) clientTab(b.getAttribute("data-ctab")); });
+  function unfold(id) {
+    var f = document.getElementById(id); if (!f) return;
+    f.hidden = false;
+    var b = document.querySelector('[data-unfold="' + id + '"]'); if (b) b.hidden = true;
+    setTimeout(function () { f.scrollIntoView({ behavior: "smooth", block: "center" }); var i = f.querySelector("input:not([type=hidden]):not([type=file])"); if (i) try { i.focus({ preventScroll: true }); } catch (e) {} }, 60);
+  }
+  function foldForms() {
+    ["addPackageForm", "addSessionForm"].forEach(function (id) {
+      document.getElementById(id).hidden = true;
+      var b = document.querySelector('[data-unfold="' + id + '"]'); if (b) b.hidden = false;
+    });
+  }
+  document.querySelectorAll("[data-unfold]").forEach(function (b) { b.addEventListener("click", function () { unfold(b.getAttribute("data-unfold")); }); });
+  $("#quickBar").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-quick-act]"); if (!b) return;
+    var a = b.getAttribute("data-quick-act");
+    if (a === "book") { clientTab("lessons"); openMeetingForm(null); return; }
+    if (a === "record") { clientTab("lessons"); stopEditSession(); unfold("addSessionForm"); return; }
+    if (a === "hours") { clientTab("hours"); unfold("addPackageForm"); return; }
+    if (a === "chat") { var fab = document.querySelector(".achat-fab"); if (fab) fab.click(); }
+  });
+  // the ⋯ menu closes once something in it is picked, or on a tap outside
+  $("#clientMore").addEventListener("click", function (ev) { if (ev.target.closest(".more__menu button")) $("#clientMore").open = false; });
+  document.addEventListener("click", function (ev) { var m = $("#clientMore"); if (m.open && !m.contains(ev.target)) m.open = false; });
+  window.__paintQuick = function () {
+    if (!state.detail) return;
+    var f = (window.__inboxRows || []).filter(function (x) { return x.id === state.detail.client.id; })[0] || {};
+    var n1 = $("#quickChatN"), n2 = $("#tabPortalN");
+    n1.hidden = !f.unread; n1.textContent = f.unread || "";
+    n2.hidden = !(f.unread || f.pending); n2.textContent = (f.unread || 0) + (f.pending || 0);
+    return f;
+  };
 
   $("#addPackageForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -1805,7 +1954,7 @@
     busy(btn, true);
     ready
       .then(function () { return api("/api/packages", { method: "POST", body: b }); })
-      .then(function () { form.reset(); toast(T("Hours added ✓", "الساعات اتضافت ✓")); return openClient(state.clientId); })
+      .then(function () { form.reset(); foldForms(); toast(T("Hours added ✓", "الساعات اتضافت ✓")); return openClient(state.clientId); })
       .catch(function (e) { toast(e.message, true); })
       .finally(function () { busy(btn, false); });
   });
@@ -1818,6 +1967,7 @@
     var b = formData(form);
     b.client_id = state.clientId;
     delete b.pdf;
+    if (state.recordMeetingId && !editingId) b.meeting_id = state.recordMeetingId;
     var file = form.elements.pdf.files[0];
 
     var ready = Promise.resolve();
@@ -1839,7 +1989,7 @@
           ? api("/api/sessions?id=" + editingId, { method: "PATCH", body: b })
           : api("/api/sessions", { method: "POST", body: b });
       })
-      .then(function () { toast(editingId ? T("Session updated ✓", "الجلسة اتحدّثت ✓") : T("Session recorded ✓", "الجلسة اتسجّلت ✓")); return openClient(state.clientId); })
+      .then(function () { foldForms(); toast(editingId ? T("Session updated ✓", "الجلسة اتحدّثت ✓") : T("Session recorded ✓", "الجلسة اتسجّلت ✓")); return openClient(state.clientId); })
       .catch(function (e) { toast(e.message, true); })
       .finally(function () { busy(btn, false); if (/Uploading|Saving|بيترفع|بيتحفظ/.test(btn.textContent)) btn.textContent = label; });
   });
@@ -2665,7 +2815,7 @@
         '<button type="button" class="ap-tab" data-pop-open>💬 ' + esc(T("Chat", "الشات")) + "</button>" +
         tabBtn("req", "📅 " + T("Requests", "الطلبات") + (nReq ? ' <i class="ap-n">' + nReq + "</i>" : "")) +
         tabBtn("act", "📊 " + T("Activity & offers", "النشاط والعروض") + (nSig ? ' <i class="ap-n ap-n--warm">' + nSig + "</i>" : "")) +
-        '<a class="btn btn--ghost btn--sm ap-open" target="_blank" rel="noopener" href="' + (cur.share_token ? "/c/" + esc(cur.share_token) : "#") + '"' + (cur.share_token ? "" : ' hidden') + ">↗ " + esc(T("Their page", "صفحته")) + "</a></div>";
+        '<a class="btn btn--ghost btn--sm ap-open" target="_blank" rel="noopener" href="' + (cur.share_token ? "/share.html?token=" + esc(cur.share_token) + "&preview=1" : "#") + '"' + (cur.share_token ? "" : ' hidden') + ">↗ " + esc(T("See their page", "شوف صفحته")) + "</a></div>";
     }
     function tabBtn(k, label) { return '<button type="button" class="ap-tab' + (view === k ? " is-on" : "") + '" data-ap-tab="' + k + '">' + label + "</button>"; }
     function rel(iso) { var m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 2 ? T("just now", "دلوقتي") : m < 60 ? T(m + " min ago", "من " + m + " دقيقة") : m < 1440 ? T(Math.round(m / 60) + "h ago", "من " + Math.round(m / 60) + " ساعة") : T(Math.round(m / 1440) + " days ago", "من " + Math.round(m / 1440) + " يوم"); }
@@ -2768,6 +2918,8 @@
           '<div class="areq__acts"><button type="button" class="btn btn--ghost btn--sm" data-ap-counter="' + r.id + '">🕐 ' + esc(T("Send this time", "ابعت الوقت ده")) + '</button><button type="button" class="btn btn--ghost btn--sm areq__no" data-ap-no="' + r.id + '">❌ ' + esc(T("Decline", "ارفض")) + "</button></div></details></div>";
       }).join("");
     }
+    // OK = it counts as a late cancel; Cancel = move it for free
+    function lateMoveQ(msg) { return T(msg + "\n\nOK = count it (hours used) · Cancel = move it for free", "العميل طلب يغيّر الميعاد متأخر (جوه مهلة الإلغاء المجاني).\n\nOK = يتحسب إلغاء متأخر (ساعاته تتخصم)\nCancel = غيّره ببلاش"); }
     function decide(body, btn) {
       busy(btn, true);
       return api(P + "&do=decide", { method: "POST", body: Object.assign({ client_id: cur.id }, body) }).then(function () {
@@ -2777,6 +2929,8 @@
       }).catch(function (e) {
         busy(btn, false);
         if (e.message && /overlap/i.test(e.message) && confirm(e.message + "\n\n" + T("Book anyway?", "تحجز برضه؟"))) { body.allow_overlap = true; return decide(body, btn); }
+        if (e.data && e.data.late_move) { body.charge_late = confirm(lateMoveQ(e.message)); return decide(body, btn); }
+        if (e.message && /Book it anyway/.test(e.message)) { if (confirm(T(e.message, "الحصص دي أكتر من الساعات اللي العميل دافعها. لو حجزت، الزيادة هتظهر \"مش مدفوعة\" لحد ما يشتري.\n\n" + e.message) )) { body.beyond_credit = true; return decide(body, btn); } return; }
         toast(e.message, true);
       });
     }
@@ -2800,7 +2954,8 @@
         ((ov.payments || []).length ? ov.payments.map(function (p) { return '<div class="aact__row"><span>' + esc(fmtDate(p.created_at)) + " · " + fmtH(p.hours) + " · " + Number(p.amount) + " " + esc(p.currency) + (Number(p.vat) ? ' <small class="muted">(' + esc(T("incl. VAT ", "شامل ضريبة ")) + Number(p.vat) + ")</small>" : "") + '</span><b class="' + (p.status === "completed" ? "ok" : "") + '">' + esc(p.status) + (p.status === "completed" ? ' <button type="button" class="btn btn--ghost btn--sm" data-ap-inv="' + p.id + '">🧾</button>' : "") + "</b></div>"; }).join("") : '<p class="muted">' + esc(T("No online payments yet.", "مفيش مدفوعات أونلاين لسه.")) + "</p>") +
         '<h3 class="aact__h">' + esc(T("Recent activity", "آخر نشاط")) + "</h3>" +
         (evs.length ? '<ul class="aact__tl">' + evs.map(function (e) { return "<li><span>" + esc(KIND[e.kind]) + "</span><small>" + esc(rel(e.at)) + "</small></li>"; }).join("") + "</ul>" : '<p class="muted">' + esc(T("Nothing yet.", "لسه مفيش.")) + "</p>") +
-        '<div class="aact__test"><label class="sx-chk"><input type="checkbox" data-ap-testbuyer' + (ov.profile.test_buyer ? " checked" : "") + " /> 🧪 " + esc(T("Test buyer — show a “Test buy (no money)” button on their page (Ziina test mode)", "مشتري تجريبي — يظهر زرار «شراء تجريبي (من غير فلوس)» في صفحته (Ziina وضع التجربة)")) + "</label></div>" +
+        '<div class="aact__test"><label class="sx-chk"><input type="checkbox" data-ap-testbuyer' + (ov.profile.test_buyer ? " checked" : "") + " /> 🧪 " + esc(T("Test buyer — show a “Test buy (no money)” button on their page (Ziina test mode)", "مشتري تجريبي — يظهر زرار «شراء تجريبي (من غير فلوس)» في صفحته (Ziina وضع التجربة)")) + "</label>" +
+          ((ov.payments || []).some(function (x) { return x.is_test; }) ? ' <button type="button" class="btn btn--ghost btn--sm" data-ap-purgetest>🧹 ' + esc(T("Delete test purchases", "امسح المشتريات التجريبية")) + "</button>" : "") + "</div>" +
         '<p class="muted aact__prof">' + (ov.profile.onboarded ? "✅ " + esc(T("Filled in their details", "كتب بياناته")) : "⏳ " + esc(T("Hasn't filled in their details yet", "لسه مكتبش بياناته"))) + "</p>";
     }
     function stat(n, label) { return '<div class="aact__stat"><b>' + n + "</b><small>" + esc(label) + "</small></div>"; }
@@ -2816,6 +2971,13 @@
       var v;
       if (b.hasAttribute("data-pop-open")) return openPop();
       if (b.hasAttribute("data-ap-resetpass")) return resetPass(cur, b);
+      if (b.hasAttribute("data-ap-purgetest")) {
+        if (!confirm(T("Delete this client's test purchases and the hours they added?", "تمسح المشتريات التجريبية بتاعة العميل ده والساعات اللي ضافتها؟"))) return;
+        busy(b, true);
+        return api(P + "&do=purge_test", { method: "POST", body: { client_id: cur.id } })
+          .then(function (r) { toast(T("🧹 " + r.payments + " test purchases deleted", "🧹 اتمسح " + r.payments + " شراء تجريبي")); return openClient(cur.id); })
+          .catch(function (e) { toast(e.message, true); busy(b, false); });
+      }
       if (b.hasAttribute("data-ap-testtoggle")) {
         var on = !(ov && ov.profile && ov.profile.test_buyer);
         busy(b, true);
@@ -2909,9 +3071,12 @@
         if (Go.play) Go.play("coin");
         reqHome(); inbox();
         if (state.route === "client" && cur && cur.id === clientId) return openClient(clientId);
+        if (state.route !== "client") return loadClients();   // the agenda and the cards show the new lesson at once
       }).catch(function (e) {
         busy(btn, false);
         if (e.message && /overlap/i.test(e.message) && confirm(e.message + "\n\n" + T("Book anyway?", "تحجز برضه؟"))) { body.allow_overlap = true; return decideFor(clientId, body, btn); }
+        if (e.data && e.data.late_move) { body.charge_late = confirm(lateMoveQ(e.message)); return decideFor(clientId, body, btn); }
+        if (e.message && /Book it anyway/.test(e.message)) { if (confirm(T(e.message, "الحصص دي أكتر من الساعات اللي العميل دافعها. لو حجزت، الزيادة هتظهر \"مش مدفوعة\" لحد ما يشتري.\n\n" + e.message) )) { body.beyond_credit = true; return decideFor(clientId, body, btn); } return; }
         toast(e.message, true);
       });
     }
@@ -2923,6 +3088,7 @@
       var tags = [];
       if (r.kind === "reschedule") tags.push(r.scope === "following" ? ["is-all", T("this day + all after it", "اليوم ده وكل اللي بعده")] : inSeries ? ["is-one", T("this day only", "اليوم ده بس")] : ["is-one", T("one lesson", "درس واحد")]);
       if (r.kind === "reschedule" && r.current) tags.push(["is-day", T("from ", "من ") + when(r.current.starts_at, mine)]);
+      if (r.late) tags.push(["is-late", T("⚠️ late move — inside the free-cancel window", "⚠️ تغيير متأخر — جوه مهلة الإلغاء المجاني")]);
       if (r.kind !== "reschedule" && rp) tags.push(["is-all", T(r.slots.length + " time" + (r.slots.length === 1 ? "" : "s") + " a week", r.slots.length + " مرة في الأسبوع")]);
       var first = String(client.name || "").split(" ")[0];
       var says = r.kind === "reschedule"
@@ -3149,7 +3315,9 @@
           try { new Notification(T("New from a client", "جديد من عميل"), { body: items.map(function (x) { return x.name + (x.pending ? " · 📅" : "") + (x.unread ? " · 💬" + x.unread : ""); }).join("\n"), icon: "/logo/icon-192.png", tag: "admin-inbox" }); } catch (e) {}
         }
         lastUnread = total;
-        lastInbox = d.inbox || []; paintFlags();
+        lastInbox = d.inbox || []; window.__inboxRows = lastInbox; paintFlags();
+        if (state.route === "client" && window.__paintQuick) window.__paintQuick();
+        if (state.route !== "client" && state.clients && state.clients.length) renderClientGrid();
         inboxData = d; fab.hidden = false; fabCount(d.unread || 0); drawList();
         document.title = (total ? "(" + total + ") " : "") + document.title.replace(/^\(\d+\) /, "");
         ibTab.hidden = true;

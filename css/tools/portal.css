@@ -638,3 +638,10 @@ img.pt-brand__mark { background: none !important; } /* the old black square behi
 .mw__t.used .mw__why { color: #15803d; }
 .mw__info { margin: 0; padding: 8px 12px; border-radius: 12px; background: #fff7ed; color: #9a3412; font-size: .8rem; font-weight: 600; }
 .pt-time.is-mine { cursor: not-allowed; }
+
+/* 👁 Ahmed's read-only preview (owner, 2026-12-21) */
+.pt-preview{position:sticky;top:0;z-index:999;background:#fde68a;color:#422006;font:600 13px/1.4 system-ui,sans-serif;text-align:center;padding:8px 12px;border-bottom:1px solid #f59e0b}
+.cols--one { grid-template-columns: minmax(0, 1fr); }
+/* the "Ahmed says" bubble steps aside while a window is open (owner, 2026-12-21: it covered buttons on phones) */
+body:has(#modal:not([hidden])) .qp { opacity: 0 !important; pointer-events: none !important; visibility: hidden; }
+.pt-me__more { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(127,127,127,.2); }
