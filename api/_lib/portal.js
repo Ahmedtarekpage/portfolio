@@ -225,7 +225,8 @@ async function serveFile(sql, res, msg) {
 
 /* 🧪 test buyers (owner, 2026-12-02: "only for this account add a test button to buy"): the emails live in the
    TEST_BUYER_EMAILS setting in Vercel, never in this code. Their test purchases go through Ziina test mode. */
-const isTestBuyer = (c) => !!(c && c.test_buyer) || !!(c && c.email) && String(process.env.TEST_BUYER_EMAILS || "").toLowerCase().split(/[,\s]+/).filter(Boolean).includes(String(c.email).toLowerCase());
+// Only the admin's own switch counts. The email list was dropped: a client sets their own email, so it let anyone become a test buyer.
+const isTestBuyer = (c) => !!(c && c.test_buyer);
 
 /* ---------------- exchange rates (owner, 2026-12-02: "choose a currency to see the pricing") ----------------
    Prices are set and paid in AED; a client can see them in their own currency. Rates from AED, kept for 12 hours. */

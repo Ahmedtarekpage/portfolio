@@ -16,6 +16,9 @@ const MAX_PHOTO_CHARS = 400_000; // ~300KB decoded — the browser sends a 320px
 const MAX_CHARS = { name: 200, phone: 60, email: 200, nationality: 100, transaction_type: 100, notes: 5000 };
 
 // A text field cut to its limit; undefined/null pass through (not sent / no value)
+// A client row as the admin page gets it: never the password hash or lockout fields
+const pub = (c) => { if (!c) return c; const o = {}; for (const k in c) if (!/^pass_/.test(k)) o[k] = c[k]; o.has_pass = !!c.pass_hash; return o; };
+
 const field = (b, k) => (b[k] == null ? b[k] : String(b[k]).slice(0, MAX_CHARS[k]));
 
 // undefined = not sent (leave as is), null = remove, string = the new photo, false = rejected
@@ -47,7 +50,7 @@ export default withErrors(async (req, res) => {
     // "today" is the admin's calendar day, not the server's UTC one
     const { timeline, totals } = computeClient(packages, sessions, todayIn(adminZone(settings)));
     const meetings = await clientMeetings(sql, id, { admin: true });
-    return json(res, 200, { client, packages, sessions, timeline, totals, meetings, settings });
+    return json(res, 200, { client: pub(client), packages, sessions, timeline, totals, meetings, settings });
   }
 
   // 📊 my own numbers as a teacher, month by month for the last 12 (owner, 2026-12-21)
@@ -86,7 +89,7 @@ export default withErrors(async (req, res) => {
     const today = todayIn(adminZone(settings));
     const list = clients.map((c) => {
       const { totals } = computeClient(pkgMap.get(c.id) || [], sesMap.get(c.id) || [], today);
-      return { ...c, totals };
+      return { ...pub(c), totals };
     });
     const meetings = await upcomingMeetings(sql);
     return json(res, 200, { clients: list, meetings, settings });
@@ -99,7 +102,7 @@ export default withErrors(async (req, res) => {
     if (!id) return json(res, 400, { error: "id is required" });
     if (req.query.archive === "0") {
       const [c] = await sql`UPDATE clients SET archived_at = NULL WHERE id = ${id} RETURNING *`;
-      return c ? json(res, 200, { client: c }) : json(res, 404, { error: "Client not found" });
+      return c ? json(res, 200, { client: pub(c) }) : json(res, 404, { error: "Client not found" });
     }
     const future = await sql`SELECT id FROM meetings WHERE client_id = ${id} AND starts_at > now()`;
     if (future.length) {
@@ -108,7 +111,7 @@ export default withErrors(async (req, res) => {
     }
     await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE client_id = ${id} AND status IN ('pending', 'countered')`;
     const [c] = await sql`UPDATE clients SET archived_at = now(), share_token = NULL WHERE id = ${id} RETURNING *`;
-    return c ? json(res, 200, { client: c, cancelled: future.length }) : json(res, 404, { error: "Client not found" });
+    return c ? json(res, 200, { client: pub(c), cancelled: future.length }) : json(res, 404, { error: "Client not found" });
   }
 
   if (req.method === "POST" && req.query.share) {
@@ -138,7 +141,7 @@ export default withErrors(async (req, res) => {
       VALUES (${field(b, "name").trim()}, ${field(b, "phone") || null}, ${field(b, "email") || null},
               ${field(b, "nationality") || null}, ${field(b, "transaction_type") || null}, ${field(b, "notes") || null}, ${gender}, ${photo || null})
       RETURNING *`;
-    return json(res, 201, { client });
+    return json(res, 201, { client: pub(client) });
   }
 
   const id = Number(req.query.id);
@@ -161,7 +164,7 @@ export default withErrors(async (req, res) => {
         timezone = COALESCE(${isZone(b.timezone) ? b.timezone : null}, timezone)
       WHERE id = ${id} RETURNING *`;
     if (!client) return json(res, 404, { error: "Client not found" });
-    return json(res, 200, { client });
+    return json(res, 200, { client: pub(client) });
   }
 
   if (req.method === "DELETE") {

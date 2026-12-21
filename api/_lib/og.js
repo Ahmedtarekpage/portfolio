@@ -71,11 +71,13 @@ export async function sharePage(client, token) {
   const v = String((client.photo || "").length) + "-" + String(client.name || "").length;
   const img = `${SITE()}/api/share?token=${encodeURIComponent(token)}&do=og&v=${v}`;
   const title = `${name ? name + "'s" : "Your"} lessons with Ahmed Tarek`;
-  html = html
-    .replace(/(<meta property="og:image" content=")[^"]*(")/, `$1${img}$2`)
-    .replace(/(<meta name="twitter:image" content=")[^"]*(")/, `$1${img}$2`)
-    .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${title.replace(/"/g, "&quot;")}$2`)
-    .replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${title.replace(/"/g, "&quot;")}$2`)
-    .replace(/(<meta property="og:image:alt" content=")[^"]*(")/, `$1Ahmed Tarek and ${name.replace(/"/g, "&quot;") || "you"}$2`);
+  // replacer functions, never replacement strings: a name can't use $-patterns to inject markup
+  const at = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  const put = (re, val) => { html = html.replace(re, (_, a, b) => a + at(val) + b); };
+  put(/(<meta property="og:image" content=")[^"]*(")/, img);
+  put(/(<meta name="twitter:image" content=")[^"]*(")/, img);
+  put(/(<meta property="og:title" content=")[^"]*(")/, title);
+  put(/(<meta name="twitter:title" content=")[^"]*(")/, title);
+  put(/(<meta property="og:image:alt" content=")[^"]*(")/, "Ahmed Tarek and " + (name || "you"));
   return html;
 }
