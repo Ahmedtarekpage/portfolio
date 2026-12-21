@@ -52,7 +52,7 @@ export async function ensureRoutineTables(sql) {
 
 function readRoutine(b, existing) {
   const out = {};
-  const title = b.title !== undefined ? String(b.title || "").trim().slice(0, 200) : existing?.title;
+  const title = b.title !== undefined ? (typeof b.title === "string" ? b.title.trim().slice(0, 200) : "") : existing?.title;
   if (!title) return { error: "Give it a name" };
   out.title = title;
   out.icon = b.icon !== undefined ? (b.icon ? String(b.icon).slice(0, 8) : null) : existing?.icon ?? null;
@@ -131,10 +131,11 @@ export async function syncDay(sql, date, tz) {
     if (skips.has(key)) continue;
     const t = byKey.get(key);
     if (!t) {
-      await sql`INSERT INTO tasks (task_date, title, icon, category_id, time_from, time_to, auto_key, position)
+      const made = await sql`INSERT INTO tasks (task_date, title, icon, category_id, time_from, time_to, auto_key, position)
         VALUES (${date}::date, ${r.title}, ${r.icon}, ${r.category_id}, ${r.time_from}, ${r.time_to}, ${key},
-          (SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE task_date = ${date}::date))`;
-      changed++;
+          (SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE task_date = ${date}::date))
+        ON CONFLICT (task_date, (regexp_replace(auto_key, ':hand$', ''))) WHERE auto_key IS NOT NULL DO NOTHING RETURNING id`;
+      changed += made.length;
     }
   }
 
@@ -162,10 +163,11 @@ export async function syncDay(sql, date, tz) {
       if (!skips.has(pk) && dayIn(pf, tz) === date) {
         const pt = byKey.get(pk), pFrom = hmIn(pf, tz), pTitle = ("Prep: " + m.client_name).slice(0, 300);
         if (!pt) {
-          await sql`INSERT INTO tasks (task_date, title, icon, time_from, time_to, time_note, auto_key, position)
+          const made = await sql`INSERT INTO tasks (task_date, title, icon, time_from, time_to, time_note, auto_key, position)
             VALUES (${date}::date, ${pTitle}, ${"📝"}, ${pFrom}, ${from}, ${"before the meeting"}, ${pk},
-              (SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE task_date = ${date}::date))`;
-          changed++;
+              (SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE task_date = ${date}::date))
+            ON CONFLICT (task_date, (regexp_replace(auto_key, ':hand$', ''))) WHERE auto_key IS NOT NULL DO NOTHING RETURNING id`;
+          changed += made.length;
         } else if (!pt.done && !pt.half && !/:hand$/.test(pt.auto_key) && (pt.time_from !== pFrom || pt.time_to !== from || pt.title !== pTitle)) {
           await sql`UPDATE tasks SET time_from = ${pFrom}, time_to = ${from}, title = ${pTitle} WHERE id = ${pt.id}`;
           changed++;
@@ -173,10 +175,11 @@ export async function syncDay(sql, date, tz) {
       }
       const t = byKey.get(key);
       if (!t) {
-        await sql`INSERT INTO tasks (task_date, title, icon, time_from, time_to, time_note, link, auto_key, position)
+        const made = await sql`INSERT INTO tasks (task_date, title, icon, time_from, time_to, time_note, link, auto_key, position)
           VALUES (${date}::date, ${title}, ${"🗣️"}, ${from}, ${to}, ${note}, ${m.link || null}, ${key},
-            (SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE task_date = ${date}::date))`;
-        changed++;
+            (SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE task_date = ${date}::date))
+          ON CONFLICT (task_date, (regexp_replace(auto_key, ':hand$', ''))) WHERE auto_key IS NOT NULL DO NOTHING RETURNING id`;
+        changed += made.length;
       } else if (!t.done && !t.half && !/:hand$/.test(t.auto_key) &&
         (t.time_from !== from || t.time_to !== to || t.time_note !== note || t.title !== title || (t.link || null) !== (m.link || null))) {
         await sql`UPDATE tasks SET time_from = ${from}, time_to = ${to}, time_note = ${note}, title = ${title}, link = ${m.link || null} WHERE id = ${t.id}`;
@@ -194,6 +197,9 @@ export async function syncDay(sql, date, tz) {
   }
   return changed;
 }
+
+// the conflict target of the one-per-key-per-day index (db.js, tasks_auto_uniq): ":hand" is the same key
+export const AUTO_CONFLICT = "ON CONFLICT (task_date, (regexp_replace(auto_key, ':hand$', ''))) WHERE auto_key IS NOT NULL DO NOTHING";
 
 /** A deleted automatic task stays deleted on that day. */
 export async function rememberSkips(sql, rows) {

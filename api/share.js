@@ -2,6 +2,7 @@
 //   GET /api/share?token=T          -> client name + hours data (no admin notes/contact info)
 //   GET /api/share?token=T&pdf=N    -> download that client's session-minutes PDF
 //   GET|POST /api/share?cron=reminders -> send whatever meeting reminders have come due
+//   GET|POST /api/share?cron=portal    -> the daily clean-up; needs Authorization: Bearer <CRON_SECRET> -> { ok }
 //
 // The reminder run is here because it has to be callable without a login (a
 // scheduler has no passkey) and this is the one function that already is. It
@@ -32,16 +33,32 @@ export default withErrors(async (req, res) => {
     return json(res, 200, { ok: true, sent: r.sent });
   }
 
-  // the client portal's daily clean-up: 30-day-old files go, Ziina payments nobody came back for are checked
+  // the client portal's daily clean-up: 30-day-old files go, Ziina payments nobody came back for are checked.
+  // Vercel Cron calls it with "Authorization: Bearer <CRON_SECRET>" (sent by itself once CRON_SECRET is set),
+  // and that secret is its only guard: without one configured it refuses everything. It answers nothing but ok.
   if (req.query.cron === "portal" && (req.method === "GET" || req.method === "POST")) {
-    const sql = await db();
-    const r = await portalCron(sql);
-    // 🕊 the estate switch rides on this daily run (see _lib/estate.js)
-    const estate = await estateCron(sql).catch((e) => { console.error("estate cron", e.message); return { error: true }; });
-    // 💳 Floosy: debts and bills due in the next days, as one notification (only if switched on there)
-    const money = await financeAlerts(sql, push).catch((e) => { console.error("finance alerts", e.message); return { error: true }; });
     res.setHeader("Cache-Control", "no-store");
-    return json(res, 200, { ok: true, ...r, estate, money });
+    const secret = process.env.CRON_SECRET;
+    if (!secret) return json(res, 503, { error: "not configured" });
+    if (!safeEqual(String(req.headers.authorization || ""), `Bearer ${secret}`)) return json(res, 401, { error: "unauthorised" });
+    const sql = await db();
+    await portalCron(sql);
+    // 🕊 the estate switch rides on this daily run (see _lib/estate.js)
+    await estateCron(sql).catch((e) => { console.error("estate cron", e.message); });
+    // 💳 Floosy: debts and bills due in the next days, as one notification (only if switched on there) —
+    // once per Dubai day, however often this is called: the day is claimed before the push goes out
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
+    const claimed = await sql`INSERT INTO app_settings (key, value) VALUES ('finance_alerts_day', ${today})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value WHERE app_settings.value IS DISTINCT FROM EXCLUDED.value
+      RETURNING key`;
+    if (claimed.length) {
+      await financeAlerts(sql, push).catch(async (e) => {
+        console.error("finance alerts", e.message);
+        // not sent: hand the day back so the next run tries again
+        await sql`DELETE FROM app_settings WHERE key = 'finance_alerts_day' AND value = ${today}`.catch(() => {});
+      });
+    }
+    return json(res, 200, { ok: true });
   }
   // 🕊 "I'm here" — from the 30-day warning email or the trusted person's statement
   if (req.query.alive !== undefined && req.method === "GET") return alive(req, res, await db());

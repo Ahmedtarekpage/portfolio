@@ -2,7 +2,6 @@
 import { neon } from "@neondatabase/serverless";
 import crypto from "node:crypto";
 import { ensureRoutineTables } from "./routines.js";
-import { backfillGoalHistory } from "./goal-backfill.js";
 
 let _sql = null;
 let _ready = null;
@@ -339,6 +338,38 @@ async function migrate(sql) {
   await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS time_note TEXT`;
   await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS auto_key TEXT`;
   await ensureRoutineTables(sql);
+  // One automatic task per key per day (owner-approved fix, 2026-12-21): two tabs opening the same day at
+  // once both read "no prayer:fajr yet" and both added one. Once, guarded by its flag: the duplicates already
+  // made are merged — of each (day, key) the most valuable row stays (done, then half, then one with actual
+  // hours, a time moved by hand, a link or a note, else the oldest) and only the other copies of that exact
+  // day+key go — then a unique index makes a second copy impossible ("prayer:fajr" and "prayer:fajr:hand"
+  // are the same key). Inserts use ON CONFLICT DO NOTHING against this index.
+  const [uniq] = await sql`SELECT 1 FROM app_settings WHERE key = 'auto_task_unique_v1'`;
+  if (!uniq) {
+    await sql`DELETE FROM tasks t USING (
+        SELECT id, ROW_NUMBER() OVER (
+          PARTITION BY task_date, regexp_replace(auto_key, ':hand$', '')
+          ORDER BY done DESC, half DESC, (actual_hours IS NOT NULL) DESC, (auto_key LIKE '%:hand') DESC,
+            (link IS NOT NULL) DESC, (time_note IS NOT NULL) DESC, id ASC) AS rn
+        FROM tasks WHERE auto_key IS NOT NULL
+      ) d
+      WHERE t.id = d.id AND d.rn > 1`;
+    await sql`CREATE UNIQUE INDEX IF NOT EXISTS tasks_auto_uniq ON tasks (task_date, (regexp_replace(auto_key, ':hand$', ''))) WHERE auto_key IS NOT NULL`;
+    await sql`INSERT INTO app_settings (key, value) VALUES ('auto_task_unique_v1', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
+  }
+  // the passkey's challenge, kept here between its two steps and deleted when used (one use, 5 minutes)
+  await sql`CREATE TABLE IF NOT EXISTS wa_challenges (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    challenge TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL
+  )`;
+  // failed passkey sign-ins, for the 10-in-10-minutes limit (kept a day)
+  await sql`CREATE TABLE IF NOT EXISTS auth_fails (
+    ip TEXT NOT NULL,
+    at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS auth_fails_ip_idx ON auth_fails (ip, at)`;
   // the abandoned rebuild also re-pointed tasks.category_id at its new "categories"
   // table -- re-point it back at quarter_categories, nulling out any rows whose
   // id no longer resolves (those two tables use unrelated id sequences)
@@ -385,6 +416,10 @@ async function migrate(sql) {
   // learn), so the quarter can hand its goals due dates from the plan's
   // "in series" stretches (owner, 2026-10-21). Null: guessed from the name.
   await sql`ALTER TABLE quarter_categories ADD COLUMN IF NOT EXISTS track TEXT`;
+  // which My week block categories (js/tools/week.js CAT keys: product, learn, job …) count as this
+  // category's hours: its Logged hours and burn-up come from those blocks ticked ✓ (owner, 2026-12-21).
+  // Null: guessed from the name in the page.
+  await sql`ALTER TABLE quarter_categories ADD COLUMN IF NOT EXISTS week_cats TEXT[]`;
   // which plan phase's hours a day the quarter runs on (1-4); null follows the
   // plan's ticked milestones (owner, 2026-10-21: "choose from plan the phase")
   await sql`ALTER TABLE quarters ADD COLUMN IF NOT EXISTS plan_phase INTEGER`;
@@ -511,16 +546,13 @@ async function migrate(sql) {
     UNIQUE (day, slot)
   )`;
   await sql`CREATE INDEX IF NOT EXISTS pomodoros_day_idx ON pomodoros (day)`;
-
-  // last, so it sees the goal_log seed readings it has to arrive at
-  await backfillGoalHistory(sql);
 }
 
 /* The schema's fingerprint: a hash of the migration code itself. A cold start reads one row and, when the
    database already has this exact schema, skips the 100-odd CREATE/ALTER statements (each a network round trip —
    seconds in all; owner, 2026-12-02: "page speed is affected"). Change the migrations and the hash changes, so
    they run once more, then the new stamp is written. */
-const SCHEMA_V = crypto.createHash("sha1").update(migrate.toString() + ensureRoutineTables.toString() + backfillGoalHistory.toString()).digest("hex").slice(0, 16);
+const SCHEMA_V = crypto.createHash("sha1").update(migrate.toString() + ensureRoutineTables.toString()).digest("hex").slice(0, 16);
 async function ready(sql) {
   try {
     const [row] = await sql`SELECT value FROM app_settings WHERE key = 'schema_v'`;

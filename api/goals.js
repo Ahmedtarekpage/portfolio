@@ -1,7 +1,6 @@
 // Concrete numeric milestones within a quarterly category, e.g. "Job applications: 320/500".
 // Separate from the category's weekly-hour effort tracking (api/_lib/quarter.js) —
 // a goal's progress is just current/target, set manually.
-//   GET    /api/goals?category_id=N   -> goals for that category
 //   GET    /api/goals?all=1          -> { totalGoals, completedGoals } across every category ever — for gamification stats
 //   POST   /api/goals                 -> { category_id, title, target, unit? }
 //   PATCH  /api/goals?id=N            -> { title?, target?, current?, unit?, hidden? }
@@ -14,7 +13,9 @@
 // POST and PATCH accept an optional log_date (YYYY-MM-DD, the client's local
 // day) so a change made after midnight in Dubai isn't filed under yesterday UTC.
 import { db } from "./_lib/db.js";
-import { withErrors, json, requireAuth } from "./_lib/util.js";
+import { withErrors, json, requireAuth, cleanText, cleanNumber } from "./_lib/util.js";
+
+const TITLE_MAX = 300, UNIT_MAX = 40;
 
 function isDate(s) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
@@ -69,23 +70,24 @@ export default withErrors(async (req, res) => {
     return json(res, 200, { log });
   }
 
-  if (req.method === "GET") {
-    const categoryId = Number(req.query.category_id);
-    if (!categoryId) return json(res, 400, { error: "category_id is required" });
-    const goals = await sql`SELECT * FROM goals WHERE category_id = ${categoryId} ORDER BY position, created_at`;
-    return json(res, 200, { goals });
-  }
+  // (a quarter's goals come with the quarter: GET /api/quarters?id=N)
+  if (req.method === "GET") return json(res, 400, { error: "Unknown request" });
 
   if (req.method === "POST") {
     const b = req.body || {};
     const categoryId = Number(b.category_id);
-    if (!categoryId) return json(res, 400, { error: "category_id is required" });
-    if (!b.title || !String(b.title).trim()) return json(res, 400, { error: "Title is required" });
-    const target = Number(b.target);
-    if (!target || target <= 0) return json(res, 400, { error: "target must be a positive number" });
+    if (!Number.isInteger(categoryId) || categoryId <= 0) return json(res, 400, { error: "category_id is required" });
+    const title = cleanText(b.title, TITLE_MAX);
+    if (!title) return json(res, 400, { error: "Title is required" });
+    const target = cleanNumber(b.target, 0, 1e12);
+    if (!target) return json(res, 400, { error: "target must be a positive number" });
+    const unit = cleanText(b.unit, UNIT_MAX);
+    if (unit === false) return json(res, 400, { error: "unit must be text" });
+    const [cat] = await sql`SELECT id FROM quarter_categories WHERE id = ${categoryId}`;
+    if (!cat) return json(res, 400, { error: "That category does not exist" });
 
     const [goal] = await sql`INSERT INTO goals (category_id, title, target, unit, position)
-      VALUES (${categoryId}, ${String(b.title).trim()}, ${target}, ${b.unit ? String(b.unit).trim() : null},
+      VALUES (${categoryId}, ${title}, ${target}, ${unit},
         (SELECT COALESCE(MAX(position), -1) + 1 FROM goals))
       RETURNING *`;
     await logGoal(sql, goal, b.log_date);
@@ -96,9 +98,8 @@ export default withErrors(async (req, res) => {
     const b = req.body || {};
     const ids = Array.isArray(b.ids) ? b.ids.map(Number).filter((n) => n > 0) : [];
     if (!ids.length) return json(res, 400, { error: "ids is required" });
-    for (let i = 0; i < ids.length; i++) {
-      await sql`UPDATE goals SET position = ${i} WHERE id = ${ids[i]}`;
-    }
+    await sql`UPDATE goals g SET position = (u.ord - 1)::int
+      FROM unnest(${ids}::int[]) WITH ORDINALITY AS u(id, ord) WHERE g.id = u.id`;
     return json(res, 200, { ok: true });
   }
 
@@ -117,14 +118,21 @@ export default withErrors(async (req, res) => {
     const b = req.body || {};
     const [existing] = await sql`SELECT * FROM goals WHERE id = ${id}`;
     if (!existing) return json(res, 404, { error: "Goal not found" });
-    const target = b.target !== undefined && b.target !== "" ? Number(b.target) : existing.target;
-    if (!target || target <= 0) return json(res, 400, { error: "target must be a positive number" });
-    const current = b.current !== undefined && b.current !== "" ? Number(b.current) : existing.current;
-    const unit = b.unit !== undefined ? (b.unit ? String(b.unit).trim() : null) : existing.unit;
+    const target = b.target !== undefined && b.target !== "" ? cleanNumber(b.target, 0, 1e12) : Number(existing.target);
+    if (!target) return json(res, 400, { error: "target must be a positive number" });
+    const current = b.current !== undefined && b.current !== "" && b.current !== null ? cleanNumber(b.current, -1e12, 1e12) : existing.current;
+    if (Number.isNaN(current)) return json(res, 400, { error: "current must be a number" });
+    const unit = b.unit !== undefined ? cleanText(b.unit, UNIT_MAX) : existing.unit;
+    if (unit === false) return json(res, 400, { error: "unit must be text" });
+    let title = null;
+    if (b.title !== undefined) {
+      title = cleanText(b.title, TITLE_MAX);
+      if (!title) return json(res, 400, { error: "Title must be some text" });
+    }
     const hidden = b.hidden !== undefined ? !!b.hidden : existing.hidden;
 
     const [goal] = await sql`UPDATE goals SET
-        title = COALESCE(${b.title ?? null}, title),
+        title = COALESCE(${title}, title),
         target = ${target},
         current = ${current},
         unit = ${unit},

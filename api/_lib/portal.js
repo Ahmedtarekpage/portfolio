@@ -30,16 +30,6 @@ import { getSettings, adminZone, todayIn, dayIn, isZone, shape, clashesFor, busy
 import { toBuf } from "./files.js";
 import { mailConfig, renderEmail, renderText, sendBatch, parseFrom } from "./mail.js";
 import { push, savePush, pushKey } from "./push.js";
-import { syncDay } from "./routines.js";
-
-/** re-syncs the Time page days these instants fall on, so a lesson's task and its prep move or go with it */
-async function resyncDays(sql, instants) {
-  try {
-    const tz = adminZone(await getSettings(sql));
-    const days = [...new Set(instants.filter(Boolean).map((x) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(x))))];
-    for (const d of days.slice(0, 20)) await syncDay(sql, d, tz);
-  } catch (e) { console.error("resync", e); }
-}
 
 const DAY = 86400000;
 const FILE_DAYS = 30;
@@ -349,7 +339,6 @@ async function settleSeries(sql, r, starts) {
     SELECT ${r.client_id}, t.s::timestamptz, ${r.duration_min}, ${r.tz}, ${settings.default_link || null}, ${r.note ? clean(r.note, 120) : null}, ${seriesId}
     FROM unnest(${all.map((o) => o.starts_at)}::text[]) AS t(s) RETURNING *`;
   await sql`UPDATE portal_requests SET series_id = ${seriesId} WHERE id = ${r.id}`;
-  await resyncDays(sql, rows.map((x) => x.starts_at).slice(0, 14));
   await sql`UPDATE clients SET timezone = ${r.tz} WHERE id = ${r.client_id}`;
   return { rows: rows.sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)) };
 }
@@ -365,7 +354,6 @@ async function settle(sql, r, startsAt) {
   const settings = await getSettings(sql);
   if (r.kind === "reschedule" && r.meeting_id) {
     const [cur] = await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id} AND client_id = ${r.client_id}`;
-    if (cur) await resyncDays(sql, [cur.starts_at, startsAt]).catch(() => {});
     if (cur && r.scope === "following" && cur.series_id) {
       // shift by the change in local clock time (owner, 2026-12-21), so a series that crosses a daylight-saving date stays at its hour
       const tz = isZone(r.tz) ? r.tz : "UTC", from = new Date(cur.starts_at).toISOString(), to = new Date(startsAt).toISOString();
@@ -373,17 +361,16 @@ async function settle(sql, r, startsAt) {
         timezone = ${r.tz}, remind_day_at = NULL, remind_2h_at = NULL
         WHERE series_id = ${cur.series_id} AND client_id = ${r.client_id} AND starts_at >= ${new Date(cur.starts_at).toISOString()}::timestamptz`;
       const [m] = await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id}`;
-      if (m) { await resyncDays(sql, [cur.starts_at, startsAt]); return m; }
+      if (m) return m;
     }
     const [m] = await sql`UPDATE meetings SET starts_at = ${startsAt}::timestamptz, timezone = ${r.tz}, remind_day_at = NULL, remind_2h_at = NULL
       WHERE id = ${r.meeting_id} AND client_id = ${r.client_id} RETURNING *`;
-    if (m) { await resyncDays(sql, [cur && cur.starts_at, startsAt]); return m; }
+    if (m) return m;
   }
   const [m] = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic)
     VALUES (${r.client_id}, ${startsAt}::timestamptz, ${r.duration_min}, ${r.tz}, ${settings.default_link || null}, ${r.note ? clean(r.note, 120) : null})
     RETURNING *`;
   await sql`UPDATE clients SET timezone = ${r.tz} WHERE id = ${r.client_id}`;
-  await resyncDays(sql, [startsAt]);
   return m;
 }
 
@@ -886,7 +873,6 @@ export async function clientPortal(req, res, sql, client) {
     await sql`DELETE FROM meeting_files WHERE meeting_id = ${m.id}`;
     await sql`DELETE FROM meetings WHERE id = ${m.id}`;
     await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE meeting_id = ${m.id} AND status IN ('pending', 'countered')`;
-    await resyncDays(sql, [m.starts_at, ...rest.map((x) => x.starts_at)]);
     await log(sql, client.id, late ? "cancel_late" : "cancel", { hours_before: Math.round(hoursBefore) });
     const when = whenIn(m.starts_at, m.timezone || "UTC");
     await addMessage(sql, client.id, "client", `🚫 Cancelled the lesson on ${when}${rest.length ? ` and the ${rest.length} after it` : ""}${late ? ` (late: the hours of ${charged.length > 1 ? charged.length + " lessons" : "the first one"} are used)` : " (hours returned)"}${b.reason ? "\nReason: " + clean(b.reason, 300) : ""}`, null, "system");

@@ -11,10 +11,13 @@
 //                                404 + {} before the first save
 //   PUT /api/ideas?desk=data  -> save; needs If-Match: <rev>, else 409 + the
 //                                current document so the tab can adopt it
+//   GET /api/ideas?desk=defaults -> the default week My week is built from
+//                                (week-default.js); kept here, not in the page
 //
 // The table is created here, lazily, the same way finance does it.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { json } from "./util.js";
+import { weekDefaults } from "./week-default.js";
 
 // Tickets can carry screenshots, shrunk in the browser. The ceiling stays under
 // the 4.5 MB a single request to a function may carry.
@@ -238,6 +241,13 @@ export async function desk(req, res, sql) {
   await ensure(sql);
   if (String(req.query.desk) === "pull") return pull(req, res, sql);
   if (String(req.query.desk) === "users") return users(req, res, sql);
+  // The owner's default week (wake-up, masjid, gym, job hours…): behind the same session as the
+  // document, never in the public js/tools/week.js. Read-only and the same for every request.
+  if (String(req.query.desk) === "defaults") {
+    if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" });
+    res.setHeader("Cache-Control", "private, max-age=600");
+    return json(res, 200, weekDefaults());
+  }
   if (String(req.query.desk) !== "data") return json(res, 400, { error: "unknown desk resource" });
 
   if (req.method === "GET") {

@@ -88,8 +88,29 @@ const SESSION_COOKIE = "admin_session";
 // quickly. The passkey is one tap, so signing in again is cheap.
 const SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-export function createSession(res) {
-  const token = sign({ t: "sess", exp: Date.now() + SESSION_TTL_MS });
+// The session epoch (app_settings 'session_epoch'): every session token carries the epoch it was made in,
+// and logging out or resetting the passkeys moves the epoch on, so every token made before stops working at
+// once (the token itself is stateless and would otherwise live out its hour). A database that never had an
+// epoch is at "0", and only then are the older tokens that carry none still accepted — so the deploy that
+// brings this in does not sign anyone out, and the first logout or reset after it ends those tokens too.
+const EPOCH_KEY = "session_epoch";
+async function readEpoch() {
+  const { db } = await import("./db.js");
+  const sql = await db();
+  const [row] = await sql`SELECT value FROM app_settings WHERE key = ${EPOCH_KEY}`;
+  return row ? String(row.value) : "0";
+}
+
+/** Move the epoch on: every session made before this moment ends. */
+export async function bumpSessionEpoch() {
+  const { db } = await import("./db.js");
+  const sql = await db();
+  await sql`INSERT INTO app_settings (key, value) VALUES (${EPOCH_KEY}, '1')
+    ON CONFLICT (key) DO UPDATE SET value = ((CASE WHEN app_settings.value ~ '^[0-9]+$' THEN app_settings.value::bigint ELSE 0 END) + 1)::text`;
+}
+
+export async function createSession(res) {
+  const token = sign({ t: "sess", ep: await readEpoch(), exp: Date.now() + SESSION_TTL_MS });
   setCookie(res, SESSION_COOKIE, token, SESSION_TTL_MS / 1000);
 }
 
@@ -97,9 +118,24 @@ export function destroySession(res) {
   clearCookie(res, SESSION_COOKIE);
 }
 
-export function isAuthed(req) {
+function sessionPayload(req) {
   const payload = verifyToken(parseCookies(req)[SESSION_COOKIE]);
-  return !!payload && payload.t === "sess";
+  return payload && payload.t === "sess" ? payload : null;
+}
+
+/** Checks the session against the current epoch, once per request (withErrors calls it before the handler). */
+export async function checkSession(req) {
+  if (req.__sess !== undefined) return req.__sess;
+  const payload = sessionPayload(req);
+  if (!payload) return (req.__sess = false);
+  const ep = await readEpoch();
+  return (req.__sess = payload.ep === undefined ? ep === "0" : String(payload.ep) === ep);
+}
+
+export function isAuthed(req) {
+  // withErrors has already weighed the token against the epoch; a caller outside it gets the strict answer
+  if (req.__sess !== undefined) return req.__sess;
+  return false;
 }
 
 /** Guard: responds 401 and returns false when not logged in. */
@@ -109,6 +145,57 @@ export function requireAuth(req, res) {
   return false;
 }
 
+/** A short piece of text from a request: a string (or number) trimmed and cut to max; null when empty;
+ *  false when it is something else (an object, an array…), which the caller answers with a 400. */
+export function cleanText(v, max) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "number" && Number.isFinite(v)) v = String(v);
+  if (typeof v !== "string") return false;
+  const s = v.trim();
+  return s ? s.slice(0, max) : null;
+}
+
+/** A number from a request: null when empty; NaN when not a finite number or outside [min, max]. */
+export function cleanNumber(v, min = -Infinity, max = Infinity) {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "number" && typeof v !== "string") return NaN;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? n : NaN;
+}
+
+// ---- secrets at rest (AES-256-GCM). Only when TOKEN_KEY is set (32 bytes, base64 or hex); without it
+// values are stored and read exactly as before. Reads take both the old plain values and "enc:v1:…".
+function tokenKey() {
+  const raw = process.env.TOKEN_KEY;
+  if (!raw) return null;
+  const k = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
+  if (k.length !== 32) throw new Error("TOKEN_KEY must be 32 bytes (64 hex characters or base64)");
+  return k;
+}
+export const isSealed = (v) => typeof v === "string" && v.startsWith("enc:v1:");
+export function seal(text) {
+  const key = tokenKey();
+  if (!key || text == null || isSealed(text)) return text;
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const ct = Buffer.concat([c.update(String(text), "utf8"), c.final()]);
+  return `enc:v1:${iv.toString("base64url")}:${c.getAuthTag().toString("base64url")}:${ct.toString("base64url")}`;
+}
+/** The plain value; null when it is sealed and cannot be opened (no key, or the wrong one). */
+export function unseal(v) {
+  if (!isSealed(v)) return v;
+  const key = tokenKey();
+  if (!key) return null;
+  try {
+    const [iv, tag, ct] = v.slice(7).split(":").map((x) => Buffer.from(x, "base64url"));
+    const d = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(ct), d.final()]).toString("utf8");
+  } catch { return null; }
+}
+/** True when a stored value should be rewritten sealed (a key is set and it is still plain). */
+export const needsSeal = (v) => !!process.env.TOKEN_KEY && v != null && !isSealed(v);
+
 export function json(res, status, data) {
   res.status(status).json(data);
 }
@@ -117,6 +204,8 @@ export function json(res, status, data) {
 export function withErrors(handler) {
   return async (req, res) => {
     try {
+      // the session is weighed against the epoch once, here, so isAuthed() below stays a plain check
+      await checkSession(req);
       // 🕊 the estate switch: any signed-in request means the owner is here (see estate.js)
       if (isAuthed(req)) {
         try {

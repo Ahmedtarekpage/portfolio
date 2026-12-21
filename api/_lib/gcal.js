@@ -23,8 +23,8 @@
 //   POST ?gcal=meetings               -> every client meeting from yesterday on, kept in step in "My day"
 //   POST ?gcal=disconnect             -> revokes the token, forgets everything
 import crypto from "node:crypto";
-import { json, sign, verifyToken } from "./util.js";
-import { feedTables, okUrl, parseIcs, expand } from "./ics.js";
+import { json, sign, verifyToken, seal, unseal, needsSeal } from "./util.js";
+import { feedTables, okUrl, parseIcs, expand, fetchFeed } from "./ics.js";
 
 // calendarlist.readonly (owner, 2026-11-26): events.readonly alone cannot LIST the calendars, so no
 // calendar (Preply, Gobachaloria, client meetings…) was ever read. Older connections lack it: the
@@ -63,15 +63,25 @@ function redirectUri(req) {
   return `${proto}://${host}/gcal/callback`;
 }
 
+// The refresh token and the feed addresses are stored sealed (AES-256-GCM, util.js) when TOKEN_KEY is set;
+// older plain rows are still read, and sealed the next time they are read.
+async function refreshTokenOf(sql, row) {
+  const plain = unseal(row.refresh_token);
+  if (plain && needsSeal(row.refresh_token)) await sql`UPDATE gcal_auth SET refresh_token = ${seal(plain)} WHERE id = 1`;
+  return plain;
+}
+
 async function token(sql) {
   const [row] = await sql`SELECT * FROM gcal_auth WHERE id = 1`;
   if (!row) return null;
+  const refresh = await refreshTokenOf(sql, row);
+  if (!refresh) return null; // sealed with a key this server does not have
   const r = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET,
-      refresh_token: row.refresh_token, grant_type: "refresh_token",
+      refresh_token: refresh, grant_type: "refresh_token",
     }),
   });
   const d = await r.json().catch(() => ({}));
@@ -93,19 +103,52 @@ async function gfetch(access, path, opts = {}) {
   return { ok: r.ok, status: r.status, body };
 }
 
-// "My day": made on connect; made again if the owner deleted it in Google
+// Google's answer for "that is gone": only these mean deleted. Anything else (a 500, a rate limit, a
+// network fault) is a passing failure, and the calendar and its bookkeeping are left as they are.
+const isGone = (status) => status === 404 || status === 410;
+class GcalError extends Error {}
+
+// An event id of our own making, the same for the same calendar + day + key, so two syncs at once
+// cannot both make the event: the second is told 409 and updates it instead. Google takes 5-1024
+// characters of base32hex (a-v, 0-9); a sha1 in hex is made of those.
+const eventId = (...parts) => "md" + crypto.createHash("sha1").update(parts.join("|")).digest("hex");
+
+// Make an event under its own id; if that id already exists (another sync made it a moment ago, or it was
+// deleted in Google and lingers there as cancelled), update it to this instead. Last resort: a fresh id.
+async function putEvent(access, path, id, body, query = "") {
+  const c = await gfetch(access, path + query, { method: "POST", body: JSON.stringify({ ...body, id }) });
+  if (c.ok || c.status !== 409) return c;
+  const p = await gfetch(access, path + "/" + encodeURIComponent(id) + query, { method: "PATCH", body: JSON.stringify({ ...body, status: "confirmed" }) });
+  if (p.ok) return p;
+  return gfetch(access, path + query, { method: "POST", body: JSON.stringify(body) });
+}
+
+// "My day": made on connect; made again only if Google says the owner deleted it (404/410)
 async function ensureCalendar(sql, access, current, tz) {
   if (current) {
     const g = await gfetch(access, "/calendars/" + encodeURIComponent(current));
     if (g.ok) return current;
+    if (!isGone(g.status)) throw new GcalError("Google Calendar did not answer (" + g.status + ") — try again in a minute");
   }
   const c = await gfetch(access, "/calendars", { method: "POST", body: JSON.stringify({ summary: "My day", description: "Today and tomorrow from ahmedtarek.tech/time", timeZone: zoneOk(tz) ? tz : "Asia/Dubai" }) });
-  if (!c.ok) throw new Error("Could not create the My day calendar");
+  if (!c.ok) throw new GcalError("Could not create the My day calendar");
   await sql`UPDATE gcal_auth SET calendar_id = ${c.body.id} WHERE id = 1`;
   await sql`DELETE FROM gcal_map`;
   await sql`DELETE FROM gcal_meet`;
   return c.body.id;
 }
+
+// the saved feeds with their addresses opened (null when sealed with a key this server lacks)
+async function feedRows(sql) {
+  const rows = await sql`SELECT id, name, url FROM cal_feeds ORDER BY id`;
+  for (const r of rows) {
+    const plain = unseal(r.url);
+    if (plain && needsSeal(r.url)) await sql`UPDATE cal_feeds SET url = ${seal(plain)} WHERE id = ${r.id}`;
+    r.url = plain;
+  }
+  return rows;
+}
+const hostOf = (u) => { try { return new URL(u).hostname; } catch { return "?"; } };
 
 function addDay(date, n) {
   const d = new Date(date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n);
@@ -127,23 +170,24 @@ export async function gcal(req, res, sql) {
     if (req.method === "POST") {
       const b = req.body || {}, url = okUrl(b.url), name = String(b.name || "").trim().slice(0, 60) || "Calendar";
       if (!url) return json(res, 400, { error: "Paste the calendar's secret iCal address (https://calendar.google.com/calendar/ical/…/basic.ics)" });
-      const t = await fetch(url).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+      const t = await fetchFeed(url).catch(() => "");
       if (!/BEGIN:VCALENDAR/.test(t)) return json(res, 400, { error: "That address did not give a calendar. Copy the secret address in iCal format again." });
-      await sql`INSERT INTO cal_feeds (name, url) VALUES (${name}, ${url})`;
+      await sql`INSERT INTO cal_feeds (name, url) VALUES (${name}, ${seal(url)})`;
     } else if (req.method === "DELETE") {
       await sql`DELETE FROM cal_feeds WHERE id = ${+q.id || 0}`;
     }
-    const rows = await sql`SELECT id, name, url FROM cal_feeds ORDER BY id`;
-    return json(res, 200, { feeds: rows.map((r) => ({ id: r.id, name: r.name, host: new URL(r.url).hostname })) });
+    const rows = await feedRows(sql);
+    return json(res, 200, { feeds: rows.map((r) => ({ id: r.id, name: r.name, host: hostOf(r.url) })) });
   }
   if (act === "ics") {
     await feedTables(sql);
     const from = isDate(q.from) ? q.from : new Date().toISOString().slice(0, 10);
     let to = isDate(q.to) ? q.to : addDay(from, 1);
     if (to < from || (Date.parse(to) - Date.parse(from)) / 864e5 > 62) to = addDay(from, 62);
-    const rows = await sql`SELECT id, name, url FROM cal_feeds ORDER BY id`;
-    const got = await Promise.all(rows.map((r) => fetch(r.url).then((x) => (x.ok ? x.text() : Promise.reject(x.status)))
-      .then((t) => ({ r, ev: expand(parseIcs(t), from, to, r.name) })).catch((e) => ({ r, ev: [], err: String(e) }))));
+    const rows = await feedRows(sql);
+    // fetchFeed checks the address again here (not only when it was added), with a time and size limit
+    const got = await Promise.all(rows.map((r) => (r.url ? fetchFeed(r.url) : Promise.reject(new Error("cannot read the saved address")))
+      .then((t) => ({ r, ev: expand(parseIcs(t), from, to, r.name) })).catch((e) => ({ r, ev: [], err: String((e && e.message) || e) }))));
     return json(res, 200, {
       events: got.flatMap((g) => g.ev),
       seen: got.map((g) => ({ name: g.r.name, n: g.ev.length, err: g.err || "" })),
@@ -176,16 +220,18 @@ export async function gcal(req, res, sql) {
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.refresh_token) return back("failed");
-    await sql`INSERT INTO gcal_auth (id, refresh_token) VALUES (1, ${d.refresh_token})
+    await sql`INSERT INTO gcal_auth (id, refresh_token) VALUES (1, ${seal(d.refresh_token)})
       ON CONFLICT (id) DO UPDATE SET refresh_token = EXCLUDED.refresh_token, connected_at = now()`;
     const [row] = await sql`SELECT calendar_id FROM gcal_auth WHERE id = 1`;
-    await ensureCalendar(sql, d.access_token, row && row.calendar_id, st.tz);
+    try { await ensureCalendar(sql, d.access_token, row && row.calendar_id, st.tz); }
+    catch (e) { if (e instanceof GcalError) return back("failed"); throw e; }
     return back("ok");
   }
 
   if (act === "disconnect" && req.method === "POST") {
     const [row] = await sql`SELECT refresh_token FROM gcal_auth WHERE id = 1`;
-    if (row) await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(row.refresh_token), { method: "POST" }).catch(() => {});
+    const plain = row ? unseal(row.refresh_token) : null;
+    if (plain) await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(plain), { method: "POST" }).catch(() => {});
     await sql`DELETE FROM gcal_auth`; await sql`DELETE FROM gcal_map`; await sql`DELETE FROM gcal_meet`;
     return json(res, 200, { ok: true });
   }
@@ -196,9 +242,12 @@ export async function gcal(req, res, sql) {
   if (act === "sync" && req.method === "POST") {
     const b = req.body || {}, tz = zoneOk(b.tz) ? String(b.tz) : "Asia/Dubai";
     const days = Array.isArray(b.days) ? b.days.filter((d) => d && isDate(d.date)).slice(0, 3) : [];
-    const cal = await ensureCalendar(sql, tk.access, tk.calendar, tz);
+    let cal;
+    try { cal = await ensureCalendar(sql, tk.access, tk.calendar, tz); }
+    catch (e) { if (e instanceof GcalError) return json(res, 502, { error: e.message }); throw e; }
     const path = "/calendars/" + encodeURIComponent(cal) + "/events";
-    let made = 0, changed = 0, removed = 0;
+    let made = 0, changed = 0, removed = 0, failed = 0;
+    const errors = [];
     for (const day of days) {
       const want = (Array.isArray(day.events) ? day.events : []).filter((e) => e && e.key && isHm(e.from) && isHm(e.to)).slice(0, 80);
       const have = await sql`SELECT key, event_id, hash FROM gcal_map WHERE day = ${day.date}::date`;
@@ -221,15 +270,17 @@ export async function gcal(req, res, sql) {
         if (old) {
           const p = await gfetch(tk.access, path + "/" + encodeURIComponent(old.event_id), { method: "PATCH", body: JSON.stringify(body) });
           if (p.ok) { changed++; await sql`UPDATE gcal_map SET hash = ${hash} WHERE day = ${day.date}::date AND key = ${key}`; continue; }
+          // a passing failure: the event is still there, keep its record and try again next time
+          if (!isGone(p.status)) { failed++; errors.push(key + ": " + p.status); continue; }
           // deleted in Google: make it again below
           await sql`DELETE FROM gcal_map WHERE day = ${day.date}::date AND key = ${key}`;
         }
-        const c = await gfetch(tk.access, path, { method: "POST", body: JSON.stringify(body) });
+        const c = await putEvent(tk.access, path, eventId(cal, day.date, key), body);
         if (c.ok) {
           made++;
           await sql`INSERT INTO gcal_map (day, key, event_id, hash) VALUES (${day.date}::date, ${key}, ${c.body.id}, ${hash})
             ON CONFLICT (day, key) DO UPDATE SET event_id = EXCLUDED.event_id, hash = EXCLUDED.hash`;
-        }
+        } else { failed++; errors.push(key + ": " + c.status); }
       }
       for (const h of have) {
         if (keep.has(h.key)) continue;
@@ -240,12 +291,14 @@ export async function gcal(req, res, sql) {
     }
     // older days are left in Google as they were; only their bookkeeping is dropped
     await sql`DELETE FROM gcal_map WHERE day < CURRENT_DATE - 3`;
-    return json(res, 200, { ok: true, made, changed, removed });
+    return json(res, 200, { ok: true, made, changed, removed, failed, errors: errors.slice(0, 10) });
   }
 
   if (act === "meetings" && req.method === "POST") {
     const tz = zoneOk((req.body || {}).tz) ? String(req.body.tz) : "Asia/Dubai";
-    const cal = await ensureCalendar(sql, tk.access, tk.calendar, tz);
+    let cal;
+    try { cal = await ensureCalendar(sql, tk.access, tk.calendar, tz); }
+    catch (e) { if (e instanceof GcalError) return json(res, 502, { error: e.message }); throw e; }
     const path = "/calendars/" + encodeURIComponent(cal) + "/events";
     const rows = await sql`SELECT m.id, m.starts_at, m.duration_min, m.timezone, m.link, m.topic, c.name AS client_name
       FROM meetings m JOIN clients c ON c.id = m.client_id
@@ -309,9 +362,11 @@ export async function gcal(req, res, sql) {
           if (old.hash !== hash) changed++;
           await sql`UPDATE gcal_meet SET hash = ${hash} WHERE meeting_id = ${m.id}`; continue;
         }
+        // only a 404/410 means it was deleted in Google; any other failure keeps the record for next time
+        if (!isGone(p.status)) { failed++; continue; }
         await sql`DELETE FROM gcal_meet WHERE meeting_id = ${m.id}`;
       }
-      const c = await gfetch(tk.access, path + "?conferenceDataVersion=1", { method: "POST", body: JSON.stringify({ ...body, ...conf }) });
+      const c = await putEvent(tk.access, path, eventId(cal, "meeting", m.id), { ...body, ...conf }, "?conferenceDataVersion=1");
       if (c.ok) {
         made++;
         if (wantMeet) await keepMeet(m, c.body);

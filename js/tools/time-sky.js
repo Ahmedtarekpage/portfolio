@@ -4,7 +4,8 @@
 // with the day's %. The sky's colour follows the hour (dawn, noon, Asr gold, sunset, night).
 // Fed by time.js events: time:prayer (the times), time:day (%), time:cheer (a win).
 // No WebGL → the same sky as a gradient with the labels, still useful.
-const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+// the minified build, served from this site (670 KB instead of the 1.2 MB unminified file from jsdelivr)
+const THREE_URL = '/vendor/three-0.160.0.module.min.js';
 const box = document.getElementById('prayerSky');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KEYS = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
@@ -66,9 +67,30 @@ function layout() {
   const nt = nextText(); nowEl.innerHTML = '';
   nowEl.append(nt.big); if (nt.small) { const s = document.createElement('small'); s.textContent = nt.small; nowEl.append(s); }
   if (!nowEl.isConnected) box.appendChild(nowEl);
+  unclash();
 }
-// arc (fx, fy) → pixels; the 3D scene uses the same mapping so labels sit on the lanterns
-function toScreen(p, w, h) { return { x: w * (0.1 + 0.8 * p.fx), y: h * (0.66 - 0.5 * p.fy) }; }
+// the heading in the corner ("Asr 2:41 · in 18m") must not sit on a label: a label under it drops below
+// its lantern, and if that is still under it, it slides sideways out of the way (390 px, Arabic)
+function unclash() {
+  const hit = (a, b) => a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 2 && a.bottom > b.top - 2;
+  const hd = nowEl.getBoundingClientRect(); if (!hd.width) return;
+  const bx = box.getBoundingClientRect();
+  KEYS.forEach(k => {
+    const el = labels[k]; if (!el) return;
+    el.style.marginLeft = '';
+    if (!hit(el.getBoundingClientRect(), hd)) return;
+    el.classList.add('below');
+    const r = el.getBoundingClientRect(); if (!hit(r, hd)) return;
+    // slide away from the heading, inside the box
+    const toRight = !rtl();
+    const dx = toRight ? Math.min(hd.right + 6 - r.left, bx.right - 4 - r.right) : -Math.min(r.right - (hd.left - 6), r.left - (bx.left + 4));
+    el.style.marginLeft = Math.round(dx) + 'px';
+  });
+}
+// arc (fx, fy) → pixels; the 3D scene uses the same mapping so labels sit on the lanterns.
+// Arabic (rtl): the day runs right → left, the same way as the prayer cards under the sky.
+const rtl = () => (document.documentElement.getAttribute('dir') || document.dir || '').toLowerCase() === 'rtl';
+function toScreen(p, w, h) { const fx = rtl() ? 1 - p.fx : p.fx; return { x: w * (0.1 + 0.8 * fx), y: h * (0.66 - 0.5 * p.fy) }; }
 
 async function mount3D() {
   let THREE; try { THREE = await import(THREE_URL); } catch { return null; }
@@ -116,14 +138,22 @@ async function mount3D() {
 
   let W = 1, H = 1;
   const size = () => { W = box.clientWidth || 300; H = box.clientHeight || 170; r.setSize(W, H, false); cam.left = 0; cam.right = W; cam.top = H; cam.bottom = 0; cam.updateProjectionMatrix(); };
-  size(); new ResizeObserver(() => { size(); if (data) layout(); }).observe(box);
+  size(); new ResizeObserver(() => { size(); dirty = true; if (data) layout(); }).observe(box);
   // three's y goes up; the screen's goes down
   const at = (obj, sx, sy, z = 0) => obj.position.set(sx, H - sy, z);
 
-  let visible = true; new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(box);
+  let visible = true; new IntersectionObserver(e => { visible = e[0].isIntersecting; if (visible) dirty = true; }).observe(box);
+  /* Reduced motion: nothing moves anyway, so one picture a minute (the sun's place) is enough; a resize,
+     new times, a win or coming back to the tab draw at once. A hidden tab or a sky off screen draws nothing. */
+  let dirty = true, lastDraw = -1e9;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) dirty = true; });
+  window.addEventListener('time:prayer', () => { dirty = true; });
+  window.addEventListener('time:cheer', () => { dirty = true; });
   function frame(now) {
     requestAnimationFrame(frame);
     if (!visible || document.hidden || !data || box.hidden) return;
+    if (reduce && !dirty && now - lastDraw < 60000) return;
+    dirty = false; lastDraw = now;
     const t = data.times, s = (now - T0) / 1000, u = Math.min(W, H * 2.2);
     const n = data.today ? nowMin() : min(t.dhuhr), night = n < min(t.sunrise) || n > min(t.maghrib);
     hills.children.forEach((m, i) => { const { x, rr } = m.userData; m.scale.setScalar(W * rr * .62); at(m, W * x, H + W * rr * .62 * .72, -2500); m.material.color.setHex(night ? [0x243966, 0x37496F, 0x1D2F55][i] : [0x768CBB, 0xF0796C, 0x546FAA][i]); });
@@ -142,7 +172,7 @@ async function mount3D() {
     const blink = !reduce && (s % 4) > 3.86; eyeL.scale.y = eyeR.scale.y = blink ? .15 : 1;
     mouth.scale.set(.6 + pct / 100 * .7, .4 + pct / 100 * .9, 1);
     r.render(scene, cam);
-    if (Math.floor(s) !== frame.sec) { frame.sec = Math.floor(s); layout(); }
+    if (reduce || Math.floor(s) !== frame.sec) { frame.sec = Math.floor(s); layout(); }
   }
   requestAnimationFrame(frame);
   return true;

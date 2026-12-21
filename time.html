@@ -35,11 +35,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/tools/app.css?v=15" />
-  <link rel="stylesheet" href="css/tools/time.css?v=60" />
+  <link rel="stylesheet" href="css/tools/time.css?v=61" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
-  <link rel="stylesheet" href="css/tools/time-3d.css?v=11" />
-  <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
-  <link rel="stylesheet" href="css/tools/tide.css?v=56" />
+  <link rel="stylesheet" href="css/tools/time-3d.css?v=12" />
+  <link rel="stylesheet" href="css/tools/tide.css?v=57" />
   <script src="/js/tools/icons.js?v=3" defer></script>
 </head>
 <body>
@@ -87,17 +86,58 @@
 
     <!-- ================= APP ================= -->
     <section id="view-app" class="view" hidden>
+      <!-- one quiet header: the title and a ⋯ menu (owner, 2026-12-21: "it feels so complicated").
+           The old buttons stay in #topActions, out of sight, and the menu presses them, so theme.js,
+           go.js (sound), i18n.js (language) and the log-out keep doing exactly what they did. -->
       <header class="topbar">
         <h1 data-ar="الوقت">Time</h1>
-        <div class="topbar__actions">
+        <div class="more" id="more">
+          <button type="button" class="btn btn--ghost btn--sm more__btn" id="btnMore" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" data-ar-aria-label="القايمة" title="Menu" data-ar-title="القايمة">⋯</button>
+          <div class="more__menu" id="moreMenu" role="menu" aria-labelledby="btnMore" hidden>
+            <button type="button" role="menuitem" class="more__item" data-more="focus"><span aria-hidden="true">🍅</span><span data-ar="تركيز">Focus</span><kbd>F</kbd></button>
+            <button type="button" role="menuitem" class="more__item" data-more="ideas"><span aria-hidden="true">💡</span><span data-ar="الأفكار">Ideas</span></button>
+            <hr class="more__sep" />
+            <button type="button" role="menuitem" class="more__item" data-more="lang"><span aria-hidden="true">🌐</span><span class="more__lang">عربي</span></button>
+            <button type="button" role="menuitem" class="more__item" data-more="sound"><span aria-hidden="true" class="more__ico">🔊</span><span class="more__txt"></span></button>
+            <button type="button" role="menuitem" class="more__item" data-more="theme"><span aria-hidden="true" class="more__ico">🌙</span><span class="more__txt"></span></button>
+            <hr class="more__sep" />
+            <a role="menuitem" class="more__item" href="/admin" data-sound="page"><span aria-hidden="true">🏠</span><span data-ar="الرئيسية">Home</span></a>
+            <a role="menuitem" class="more__item" href="/desk"><span aria-hidden="true">🗂️</span><span data-ar="المكتب">Desk</span></a>
+            <button type="button" role="menuitem" class="more__item" data-more="keys"><span aria-hidden="true">⌨️</span><span data-ar="الاختصارات">Shortcuts</span></button>
+            <hr class="more__sep" />
+            <button type="button" role="menuitem" class="more__item more__item--out" data-more="logout"><span aria-hidden="true">🚪</span><span data-ar="خروج">Log out</span></button>
+          </div>
+        </div>
+        <div class="topbar__actions" id="topActions" hidden>
           <button id="btnTheme" class="btn btn--ghost btn--sm theme-toggle" aria-label="Toggle light/dark theme" title="Toggle light/dark theme" data-ar-title="غيّر الثيم فاتح/غامق">🌙</button>
-          <a class="btn btn--ghost btn--sm" href="/admin" data-sound="page" data-ar="→ الرئيسية">← Home</a>
-          <a class="btn btn--ghost btn--sm" href="/desk" data-ar="المكتب">Desk</a>
           <button id="btnLogout" class="btn btn--ghost btn--sm" data-ar="خروج">Log out</button>
         </div>
       </header>
 
-      <div class="countdown-row">
+      <nav class="tabbar" id="tabbar" aria-label="Sections" data-ar-aria-label="الأقسام">
+        <button type="button" class="tab tab--active" data-tab="today"><span class="tab__icon" aria-hidden="true">📅</span><span class="tab__label" data-ar="النهارده">Today</span></button>
+        <button type="button" class="tab" data-tab="week"><span class="tab__icon" aria-hidden="true">🗓️</span><span class="tab__label" data-ar="أسبوعي">My week</span></button>
+        <button type="button" class="tab" data-tab="goals"><span class="tab__icon" aria-hidden="true">🎯</span><span class="tab__label" data-ar="أهدافي">Goals</span></button>
+        <button type="button" class="tab" data-tab="numbers"><span class="tab__icon" aria-hidden="true">📊</span><span class="tab__label" data-ar="أرقامي">Numbers</span></button>
+      </nav>
+
+      <!-- Goals = the quarters and the plan; Numbers = the days and the analytics. Each opens on
+           the one it was last on; the small switch at its top flips between the two. -->
+      <div class="subnav" data-subnav="goals" role="group" aria-label="Goals" data-ar-aria-label="أهدافي">
+        <button type="button" class="subnav__btn" data-view="quarter" aria-pressed="true"><span aria-hidden="true">🎯</span> <span data-ar="ربع السنة">Quarter</span></button>
+        <button type="button" class="subnav__btn" data-view="plan" aria-pressed="false"><span aria-hidden="true">🗺️</span> <span data-ar="الخطة">Plan</span></button>
+      </div>
+      <div class="subnav" data-subnav="numbers" role="group" aria-label="Numbers" data-ar-aria-label="أرقامي">
+        <button type="button" class="subnav__btn" data-view="days" aria-pressed="true"><span aria-hidden="true">🖼️</span> <span data-ar="الأيام">Days</span></button>
+        <button type="button" class="subnav__btn" data-view="analytics" aria-pressed="false"><span aria-hidden="true">📊</span> <span data-ar="التحليلات">Analytics</span></button>
+      </div>
+
+      <!-- the four counters live in Goals now: one folded line on top (tap to open), shown open under Plan -->
+      <div class="goals-counters" id="goalsCounters">
+      <button type="button" class="countdown-peek" id="countdownPeek" aria-expanded="false" aria-controls="countdownRow">
+        <span class="countdown-peek__text" id="countdownPeekText"></span><span class="countdown-peek__chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="countdown-row" id="countdownRow">
         <div class="countdown" id="ageCounter">
           <span class="countdown__label" data-ar="🎂 عمرك">🎂 Your age</span>
           <div class="countdown__units">
@@ -111,7 +151,7 @@
         </div>
 
         <div class="countdown" id="goalCounter">
-          <span class="countdown__label"><span data-ar="💰 الوقت الباقي عشان توصل $500K في السنة عند سن">💰 Time left to hit $500K/yr by age</span> <input type="number" id="goalAgeInput" class="countdown__year-input" min="1" max="149" step="1" title="Target age" data-ar-title="السن المستهدف" /></span>
+          <span class="countdown__label"><span data-ar="💰 الهدف البعيد: ">💰 Long-run target: $</span><input type="number" id="goalUsdInput" class="countdown__year-input" min="1" max="100000" step="1" title="Thousand dollars a year" data-ar-title="ألف دولار في السنة" /><span data-ar=" ألف دولار في السنة، عند سن">K/yr by age</span> <input type="number" id="goalAgeInput" class="countdown__year-input" min="1" max="149" step="1" title="Target age" data-ar-title="السن المستهدف" /></span>
           <div class="countdown__units">
             <div class="countdown__unit"><span class="countdown__value" id="goalYears">00</span><span class="countdown__unit-label" data-ar="سنة">yrs</span></div>
             <div class="countdown__unit"><span class="countdown__value" id="goalMonths">00</span><span class="countdown__unit-label" data-ar="شهر">mo</span></div>
@@ -123,7 +163,7 @@
         </div>
 
         <div class="countdown" id="nextMilestoneCounter">
-          <span class="countdown__label" id="nextMilestoneLabel">💰 Time left to hit $977</span>
+          <span class="countdown__label" id="nextMilestoneLabel">🪜 Next rung of the $500K ladder</span>
           <div class="countdown__units">
             <div class="countdown__unit"><span class="countdown__value" id="nextMsYears">00</span><span class="countdown__unit-label" data-ar="سنة">yrs</span></div>
             <div class="countdown__unit"><span class="countdown__value" id="nextMsMonths">00</span><span class="countdown__unit-label" data-ar="شهر">mo</span></div>
@@ -150,236 +190,20 @@
       </div>
 
 
-      <nav class="tabbar" id="tabbar">
-        <button type="button" class="tab tab--active" data-tab="today"><span class="tab__icon">📅</span><span class="tab__label" data-ar="النهارده">Today</span></button>
-        <button type="button" class="tab" data-tab="week"><span class="tab__icon">🗓️</span><span class="tab__label" data-ar="أسبوعي">My week</span></button>
-        <button type="button" class="tab" data-tab="quarter"><span class="tab__icon">🎯</span><span class="tab__label" data-ar="ربع السنة">Quarter</span></button>
-        <button type="button" class="tab" data-tab="focus"><span class="tab__icon">🍅</span><span class="tab__label" data-ar="تركيز">Focus</span></button>
-        <button type="button" class="tab" data-tab="days"><span class="tab__icon">🖼️</span><span class="tab__label" data-ar="الأيام">Days</span></button>
-        <button type="button" class="tab" data-tab="ideas"><span class="tab__icon">💡</span><span class="tab__label" data-ar="الأفكار">Ideas</span></button>
-        <button type="button" class="tab" data-tab="analytics"><span class="tab__icon">📊</span><span class="tab__label" data-ar="التحليلات">Analytics</span></button>
-        <button type="button" class="tab" data-tab="plan"><span class="tab__icon">🗺️</span><span class="tab__label" data-ar="الخطة">Plan</span></button>
-      </nav>
+      </div>
 
       <!-- ---- Today ---- -->
       <section class="tabpanel" data-tabpanel="today">
-      <!-- the prayer times of the day (where you are, adhan and iqama) and the sky, always at the top of Today -->
-      <div class="card today-prayers">
-            <div class="sky" id="prayerSky" hidden aria-hidden="true"></div>
-            <div class="prayer-bar" id="prayerBar" hidden></div>
-      </div>
-      <!-- the old to-do list: replaced by today's plan from My week (js/tools/week.js), kept hidden
-           because time.js still writes into it -->
-      <div class="card old-todo" hidden>
-        <div class="card__head">
-          <h2 data-ar="مهام تانية للنهارده">Other to-dos today</h2>
-          <div class="day-nav">
-            <button id="btnPrevDay" class="iconbtn" aria-label="Previous day" data-ar-aria-label="اليوم اللي قبله" data-ar="→">←</button>
-            <input type="date" id="dayPicker" />
-            <button id="btnNextDay" class="iconbtn" aria-label="Next day" data-ar-aria-label="اليوم اللي بعده" data-ar="←">→</button>
-            <button id="btnToday" class="btn btn--ghost btn--sm" data-ar="النهارده">Today</button>
-          </div>
-        </div>
-
-        <div class="mascot" id="mascot">
-          <div class="mascot__char" id="mascotChar">
-            <div class="mascot__face">
-              <div class="mascot__eye mascot__eye--left"></div>
-              <div class="mascot__eye mascot__eye--right"></div>
-              <div class="mascot__mouth mascot__mouth--neutral" id="mascotMouth"></div>
+      <!-- the prayer times of the day (where you are, adhan and iqama) and the sky, at the top of Today:
+           folded to one line (the next prayer and how long until it); a tap opens the whole card -->
+      <div class="card today-prayers" id="todayPrayers">
+            <button type="button" class="prayer-peek" id="prayerPeek" aria-expanded="false" aria-controls="prayerBody">
+              <span class="prayer-peek__text" id="prayerPeekText" data-ar="🕌 مواقيت الصلاة">🕌 Prayer times</span><span class="prayer-peek__chev" aria-hidden="true">▾</span>
+            </button>
+            <div class="today-prayers__body" id="prayerBody">
+              <div class="sky" id="prayerSky" hidden aria-hidden="true"></div>
+              <div class="prayer-bar" id="prayerBar" hidden></div>
             </div>
-          </div>
-          <div class="mascot__bubble">
-            <div class="mascot__caption" id="mascotCaption">Let's get started! 💪</div>
-            <div class="mascot__streak" id="mascotStreak" hidden>🔥 <span id="streakCount">0</span> <span data-ar="يوم ورا بعض">day streak</span></div>
-          </div>
-        </div>
-
-        <div class="gamify" id="gamify">
-          <div class="gamify__level">
-            <span class="gamify__level-badge" id="gamifyLevelBadge">1</span>
-            <div class="gamify__xp">
-              <div class="gamify__xp-top"><span data-ar="🗓️ التزام 5 شهور">🗓️ 5-month commitment</span><span id="gamifyXpText">Day 0 / 152</span></div>
-              <div class="goal-row__bar"><div class="goal-row__fill" id="gamifyXpFill" style="width:0%"></div></div>
-              <div class="gamify__start-row"><span data-ar="بدأت">Started</span> <input type="date" id="gamifyStartInput" /></div>
-            </div>
-          </div>
-          <div class="gamify__divider"></div>
-          <div>
-            <!-- each badge is one glyph with how far along it is; the count and
-                 the reset sit in the heading (owner, 2026-10-17) -->
-            <div class="gamify__badges-head">
-              <span class="goals__label" data-ar="🏅 الإنجازات">🏅 Achievements</span>
-              <span class="gamify__badges-count" id="gamifyBadgeCount"></span>
-              <button type="button" class="btn btn--ghost btn--sm" id="btnGamifyReset" data-ar="↺ ابدأ الكل من جديد" title="Restart the commitment and every badge from today" data-ar-title="ابدأ الالتزام وكل الشارات من النهارده">↺ Reset all</button>
-            </div>
-            <div class="gamify__badges" id="gamifyBadges"></div>
-            <!-- a badge, clicked: set its goal, or restart it from today (owner, 2026-10-21) -->
-            <div class="badge-tune" id="badgeTune" hidden>
-              <div class="badge-tune__head">
-                <span class="badge-tune__glyph" id="badgeTuneGlyph"></span>
-                <div>
-                  <div class="badge-tune__name" id="badgeTuneName"></div>
-                  <div class="badge-tune__now" id="badgeTuneNow"></div>
-                </div>
-              </div>
-              <div class="badge-tune__row">
-                <label for="badgeTuneGoal" data-ar="الهدف">Goal</label>
-                <input type="number" id="badgeTuneGoal" min="1" step="1" />
-                <span id="badgeTuneUnit"></span>
-                <button type="button" class="btn btn--sm" id="badgeTuneSave" data-ar="احفظ الهدف">Save goal</button>
-              </div>
-              <div class="badge-tune__row">
-                <button type="button" class="btn btn--ghost btn--sm" id="badgeTuneRestart" data-ar="↺ ابدأ دي من النهارده">↺ Restart this one from today</button>
-                <button type="button" class="btn btn--ghost btn--sm" id="badgeTuneDefault" data-ar="رجّع الافتراضي">Back to default</button>
-                <button type="button" class="btn btn--ghost btn--sm" id="badgeTuneClose" data-ar="قفل">Close</button>
-              </div>
-            </div>
-            <p class="muted gamify__next" id="gamifyNext"></p>
-          </div>
-        </div>
-
-        <details class="section-collapse" open>
-          <summary data-ar="📝 إضافة مهمة">📝 Add task</summary>
-          <div class="section-collapse__body">
-            <form id="addTaskForm" class="form form--grid">
-              <label class="span2"><span data-ar="المهمة">Task</span><input name="title" required placeholder="What are you doing?" data-ar-placeholder="بتعمل إيه؟" /></label>
-              <label><span data-ar="الأيقونة">Icon</span>
-                <select name="icon">
-                  <option value="" data-ar="— من غير —">— none —</option>
-                  <option value="📝" data-ar="📝 مهمة">📝 Task</option>
-                  <option value="💻" data-ar="💻 شغل">💻 Work</option>
-                  <option value="💪" data-ar="💪 رياضة">💪 Fitness</option>
-                  <option value="📚" data-ar="📚 تعلّم">📚 Learning</option>
-                  <option value="💰" data-ar="💰 فلوس">💰 Finance</option>
-                  <option value="🎨" data-ar="🎨 إبداع">🎨 Creative</option>
-                  <option value="🧹" data-ar="🧹 شغل البيت">🧹 Chores</option>
-                  <option value="🩺" data-ar="🩺 صحة">🩺 Health</option>
-                  <option value="🗣️" data-ar="🗣️ اجتماع">🗣️ Meeting</option>
-                  <option value="🛠️" data-ar="🛠️ بناء">🛠️ Build</option>
-                  <option value="🧘" data-ar="🧘 راحة">🧘 Rest</option>
-                  <option value="📞" data-ar="📞 مكالمة">📞 Call</option>
-                  <option value="✈️" data-ar="✈️ سفر">✈️ Travel</option>
-                  <option value="🍳" data-ar="🍳 طبخ">🍳 Cook</option>
-                  <option value="🛒" data-ar="🛒 مشوار">🛒 Errand</option>
-                  <option value="🎯" data-ar="🎯 تركيز">🎯 Focus</option>
-                  <option value="😴" data-ar="😴 نوم">😴 Sleep</option>
-                </select>
-              </label>
-              <label><span data-ar="التصنيف">Category</span>
-                <select name="category_id"><option value="">— none —</option></select>
-              </label>
-              <label><span data-ar="الساعات المخططة">Planned hours</span><input name="planned_hours" type="number" min="0" step="0.25" placeholder="optional" data-ar-placeholder="اختياري" /></label>
-              <label><span data-ar="من الساعة">From</span><input name="time_from" type="time" /></label>
-              <label><span data-ar="لحد الساعة">To</span><input name="time_to" type="time" /></label>
-              <label id="actualHoursField" hidden><span data-ar="الساعات الفعلية">Actual hours</span><input name="actual_hours" type="number" min="0" step="0.25" placeholder="optional" data-ar-placeholder="اختياري" /></label>
-              <div class="span2">
-                <button type="submit" class="btn btn--primary" id="btnTaskSubmit" data-ar="إضافة مهمة">Add task</button>
-                <button type="button" class="btn btn--ghost" id="btnCancelTaskEdit" hidden data-ar="إلغاء التعديل">Cancel edit</button>
-              </div>
-            </form>
-          </div>
-        </details>
-
-        <details class="section-collapse" open>
-          <summary data-ar="🍅 بومودورو">🍅 Pomodoro</summary>
-          <div class="section-collapse__body">
-            <div class="pomodoro-launcher" id="pomodoroLauncher">
-              <input type="text" id="pomodoroFocusInput" placeholder="What are you focusing on?" data-ar-placeholder="بتركّز على إيه؟" maxlength="140" />
-              <button type="button" class="btn btn--primary btn--sm" id="btnPomodoroLaunch" data-ar="🍅 ابدأ جلسة تركيز">🍅 Start focus session</button>
-            </div>
-            <div class="pomodoro-status" id="pomodoroStatus" hidden>
-              <div class="pomodoro-status__info">
-                <span class="pomodoro-status__phase" id="pomodoroStatusPhase">Focus</span>
-                <span class="pomodoro-status__focus" id="pomodoroStatusFocus"></span>
-              </div>
-              <span class="pomodoro-status__time" id="pomodoroStatusTime">25:00</span>
-              <button type="button" class="btn btn--ghost btn--sm" id="btnPomodoroReopen" data-ar="افتح">Open</button>
-              <button type="button" class="btn btn--ghost btn--sm" id="btnPomodoroEnd" data-ar="إنهاء">End</button>
-            </div>
-            <div class="pomodoro__settings">
-              <label><span data-ar="تركيز">Focus</span> <input type="number" id="pomodoroWorkMin" min="1" max="180" /><span data-ar="د">m</span></label>
-              <label><span data-ar="راحة قصيرة">Short break</span> <input type="number" id="pomodoroShortMin" min="1" max="60" /><span data-ar="د">m</span></label>
-              <label><span data-ar="راحة طويلة">Long break</span> <input type="number" id="pomodoroLongMin" min="1" max="120" /><span data-ar="د">m</span></label>
-            </div>
-          </div>
-        </details>
-
-        <details class="section-collapse" open>
-          <summary data-ar="📊 النسبة">📊 Percent</summary>
-          <div class="section-collapse__body">
-            <div class="tiles">
-              <div class="tile tile--accent">
-                <div class="tile__label" data-ar="خلصت">Completed</div>
-                <div class="tile__value" id="dayPercent">0%</div>
-                <div class="tile__sub" id="dayCount">0 of 0 tasks</div>
-              </div>
-            </div>
-          </div>
-        </details>
-
-        <details class="section-collapse" open>
-          <summary data-ar="📈 الرسم">📈 Graph</summary>
-          <div class="section-collapse__body">
-            <p id="todayChartEmpty" class="muted center" hidden data-ar="ضيف مهمة عشان تشوف سرعة النهارده هنا.">Add a task to see today's pace here.</p>
-            <div class="chart-tip-wrap">
-              <div class="chart" id="todayChart" style="min-height:190px"></div>
-              <div id="todayChartTip" class="tooltip" hidden></div>
-            </div>
-          </div>
-        </details>
-
-        <details class="section-collapse" open>
-          <summary data-ar="✅ قائمة المهام">✅ To-do list</summary>
-          <div class="section-collapse__body">
-            <!-- Select mode: each row's checkbox already means "done", so picking
-                 tasks to delete is its own mode rather than a second checkbox -->
-            <div class="task-select" id="taskSelect" hidden>
-              <button type="button" id="btnSelectTasks" class="btn btn--ghost btn--sm" data-ar="اختيار">Select</button>
-              <div class="task-select__bar" id="taskSelectBar" hidden>
-                <button type="button" id="btnSelectAll" class="btn btn--ghost btn--sm" data-ar="اختار الكل">Select all</button>
-                <span class="task-select__count" id="taskSelectCount" aria-live="polite" data-ar="0 متختار">0 selected</span>
-                <button type="button" id="btnDeleteSelected" class="btn btn--danger btn--sm" disabled data-ar="مسح">Delete</button>
-                <button type="button" id="btnCancelSelect" class="btn btn--ghost btn--sm" data-ar="تمام">Done</button>
-              </div>
-            </div>
-            <div class="cal-bar" id="calBar">
-              <div class="cal-views" role="group" aria-label="View" data-ar-aria-label="العرض">
-                <button type="button" data-view="list" aria-pressed="true" data-ar="📋 قايمة">📋 List</button>
-                <button type="button" data-view="day" aria-pressed="false" data-ar="🕒 يوم">🕒 Day</button>
-                <button type="button" data-view="week" aria-pressed="false" data-ar="🗓️ أسبوع">🗓️ Week</button>
-                <button type="button" data-view="month" aria-pressed="false" data-ar="📅 شهر">📅 Month</button>
-              </div>
-              <div class="cal-actions">
-                <button type="button" id="btnPlanDay" class="btn btn--primary btn--sm" aria-expanded="false" data-ar="🧠 خطّط يومي">🧠 Plan my day</button>
-                <button type="button" id="btnRepeat" class="btn btn--ghost btn--sm" aria-expanded="false" data-ar="🔁 بيتكرر">🔁 Repeating</button>
-                <button type="button" id="btnReview" class="btn btn--ghost btn--sm" aria-expanded="false" data-ar="🌙 آخر اليوم">🌙 End of day</button>
-              </div>
-            </div>
-            <div class="cal-panel" id="calPanel" hidden></div>
-            <div class="cal-view" id="calView" hidden></div>
-            <div class="task-list" id="taskList"></div>
-            <p id="tasksEmpty" class="muted center" hidden data-ar="مفيش مهام لليوم ده لسه.">No tasks for this day yet.</p>
-
-            <div class="day-actions">
-              <button type="button" id="btnClearDay" class="btn btn--ghost btn--sm" data-ar="🗑 فضّي اليوم">🗑 Clear day</button>
-              <!-- downloads the day on screen as separate timed events (.ics) and opens
-                   Google Calendar's Import page — nothing else is sent -->
-              <button type="button" id="btnDayToGcal" class="btn btn--ghost btn--sm" data-ar="📅 ضيف لـ Google Calendar">📅 Add to Google Calendar</button>
-              <span class="day-actions__dup">
-                <input type="date" id="duplicateDate" aria-label="Duplicate tasks to date" data-ar-aria-label="انسخ المهام لتاريخ" />
-                <button type="button" id="btnDuplicateDay" class="btn btn--ghost btn--sm" data-ar="📋 انسخ المهام هنا">📋 Copy tasks here</button>
-              </span>
-            </div>
-          </div>
-        </details>
-
-        <details class="section-collapse">
-          <summary data-ar="🗓 آخر 14 يوم">🗓 Last 14 days</summary>
-          <div class="section-collapse__body">
-            <div class="day-history" id="dayHistory"></div>
-          </div>
-        </details>
       </div>
       </section>
 
@@ -540,12 +364,15 @@
       <!-- ---- Days: a photo gallery, one tile per day in the selected quarter ---- -->
       <!-- ---- Focus: ten pomodoros a day, each with its posture (owner,
            2026-10-17). A block is ticked by hand, or run on its own timer. ---- -->
-      <section class="tabpanel" data-tabpanel="focus" hidden>
-        <div class="card">
+      <!-- Focus is no tab any more: a full-screen sheet, from the ⋯ menu, the key F, or the ▶ on Today's now bar -->
+      <section class="tabpanel sheet" data-tabpanel="focus" id="focusSheet" role="dialog" aria-modal="true" aria-labelledby="focusTitle" hidden>
+        <div class="card sheet__card">
           <div class="card__head">
-            <h2 data-ar="🍅 التركيز">🍅 Focus</h2>
+            <h2 id="focusTitle" data-ar="🍅 التركيز">🍅 Focus</h2>
             <span class="muted pomo-reset" id="pomoReset"></span>
+            <button type="button" class="iconbtn sheet__close" data-sheet-close aria-label="Close" data-ar-aria-label="قفل">✕</button>
           </div>
+          <p class="pomo-for" id="pomoFor" hidden></p>
 
           <div class="pomo-top">
             <div class="pomo-top__row">
@@ -656,7 +483,7 @@
               <div class="tile__sub" id="focusAvgSub">0 days tracked</div>
             </div>
             <div class="tile">
-              <div class="tile__label" data-ar="مهام خلصت">Tasks done</div>
+              <div class="tile__label" id="focusTasksLabel" data-ar="الوقت المخطط اللي اتعمل">Planned time done</div>
               <div class="tile__value" id="focusTasksValue">0/0</div>
               <div class="tile__sub" id="focusTasksSub">across 0 days</div>
             </div>
@@ -681,9 +508,10 @@
       </section>
 
       <!-- ---- Ideas: a freeform list you can drag to reorder ---- -->
-      <section class="tabpanel" data-tabpanel="ideas" hidden>
-      <div class="card">
-        <div class="card__head"><h2 data-ar="💡 الأفكار">💡 Ideas</h2></div>
+      <section class="tabpanel sheet" data-tabpanel="ideas" id="ideasSheet" role="dialog" aria-modal="true" aria-labelledby="ideasTitle" hidden>
+      <div class="card sheet__card">
+        <div class="card__head"><h2 id="ideasTitle" data-ar="💡 الأفكار">💡 Ideas</h2>
+          <button type="button" class="iconbtn sheet__close" data-sheet-close aria-label="Close" data-ar-aria-label="قفل">✕</button></div>
         <form id="ideaForm" class="form" style="flex-direction:row; gap:8px; flex-wrap:wrap">
           <input name="text" placeholder="Got an idea? Drop it here…" data-ar-placeholder="عندك فكرة؟ اكتبها هنا…" required style="flex:1; min-width:200px" />
           <button type="submit" class="btn btn--primary" data-ar="إضافة">Add</button>
@@ -733,11 +561,12 @@
       <section class="tabpanel" data-tabpanel="plan" hidden>
       <div class="card">
         <details class="section-collapse milestone-ladder">
-          <summary data-ar="🪜 الخطوات لحد $500K في السنة">🪜 Milestones to $500K/yr</summary>
+          <summary><span data-ar="🪜 سلّم الهدف البعيد: لحد">🪜 The long-run ladder: up to</span> <bdi dir="ltr"><span class="js-longrun">$500K</span>/<span data-ar="سنة">yr</span></bdi></summary>
           <div class="section-collapse__body">
             <!-- the pace line is written by the script: the steps are spread
                  between today and the age target above (owner, 2026-10-17) -->
             <p class="muted" id="milestonePace" style="margin:0 0 10px"></p>
+            <p class="muted milestone-vs-plan" id="milestoneVsPlan"></p>
             <p class="milestone-total muted"><span data-ar="💵 إجمالي اللي دخل في كل الخطوات:">💵 Total entered across all milestones:</span> <b id="milestoneTotalAmount">$0</b></p>
             <div class="milestone-list" id="milestoneList"></div>
           </div>
@@ -746,7 +575,7 @@
 
       <div class="card plan-card">
         <div class="card__head">
-          <h2 data-ar="🗺️ الخطة">🗺️ Plan</h2>
+          <h2 data-ar="🧭 الخطة">🧭 Plan</h2>
           <a class="btn btn--ghost btn--sm" href="/plan" target="_blank" rel="noopener" data-sound="open" data-ar="افتحها لوحدها ↖">Open on its own ↗</a>
         </div>
         <iframe id="planFrame" class="plan-frame" title="Ahmed's plan" data-ar-title="خطة أحمد" data-src="/plan" loading="lazy"></iframe>
@@ -755,43 +584,27 @@
 
     </section>
 
-    <!-- "done at" clock: drag the hand or type the time; the graph's point moves to it -->
-    <dialog id="clockDialog" class="copy-dialog clock-dialog" aria-labelledby="clockTitle">
-      <h3 id="clockTitle" data-ar="خلصت الساعة">Done at</h3>
-      <p class="muted copy-dialog__note" id="clockTask"></p>
-      <div class="clock-read">
-        <input id="clockH" class="clock-read__part" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Hour, 0 to 23" data-ar-aria-label="الساعة، من 0 لـ 23" />
-        <span class="clock-read__colon">:</span>
-        <input id="clockM" class="clock-read__part" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Minute" data-ar-aria-label="الدقيقة" />
+    <!-- the keyboard shortcuts, from the ⋯ menu -->
+    <section class="sheet sheet--small" id="keysSheet" role="dialog" aria-modal="true" aria-labelledby="keysTitle" hidden>
+      <div class="card sheet__card">
+        <div class="card__head"><h2 id="keysTitle" data-ar="⌨️ الاختصارات">⌨️ Shortcuts</h2>
+          <button type="button" class="iconbtn sheet__close" data-sheet-close aria-label="Close" data-ar-aria-label="قفل">✕</button></div>
+        <dl class="keys">
+          <dt><kbd>N</kbd></dt><dd data-ar="ضيف">Add</dd>
+          <dt><kbd>Space</kbd></dt><dd data-ar="خلصت">Done</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-ar="الأيام">Days</dd>
+          <dt><kbd>T</kbd></dt><dd data-ar="النهارده">Today</dd>
+          <dt><kbd>F</kbd></dt><dd data-ar="تركيز">Focus</dd>
+          <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd data-ar="الأقسام">Tabs</dd>
+          <dt><kbd>Esc</kbd></dt><dd data-ar="قفل">Close</dd>
+        </dl>
       </div>
-      <div class="clock-face" id="clockFace" aria-hidden="true">
-        <div class="clock-face__hand" id="clockHand"><span class="clock-face__knob"></span></div>
-        <span class="clock-face__pin"></span>
-      </div>
-      <div class="copy-dialog__actions clock-dialog__actions">
-        <button type="button" class="btn btn--ghost btn--sm" id="btnClockNow" data-ar="دلوقتي">Now</button>
-        <button type="button" class="btn btn--ghost" id="btnClockCancel" data-ar="إلغاء">Cancel</button>
-        <button type="button" class="btn btn--primary" id="btnClockSave" data-ar="حفظ">Save</button>
-      </div>
-    </dialog>
+    </section>
+
+    <!-- while a focus block runs: its clock, small, out of the way; a tap opens Focus again -->
+    <button type="button" class="focus-pill" id="focusPill" hidden aria-label="Open Focus" data-ar-aria-label="افتح التركيز">🍅 <span id="focusPillClock">25:00</span></button>
 
     <p id="toast" class="toast" hidden></p>
-
-    <div class="pomodoro-overlay" id="pomodoroOverlay" hidden>
-      <button type="button" class="pomodoro-overlay__close" id="btnPomodoroClose" aria-label="Close focus screen" data-ar-aria-label="اقفل شاشة التركيز">✕</button>
-      <div class="pomodoro" id="pomodoro">
-        <div class="pomodoro__phase" id="pomodoroPhaseLabel">Focus</div>
-        <div class="pomodoro__focus" id="pomodoroFocusLabel"></div>
-        <div class="pomodoro__time" id="pomodoroTime">25:00</div>
-        <div class="pomodoro__dots" id="pomodoroDots"></div>
-        <div class="pomodoro__controls">
-          <button type="button" class="btn btn--primary btn--sm" id="btnPomodoroStart" data-ar="ابدأ">Start</button>
-          <button type="button" class="btn btn--ghost btn--sm" id="btnPomodoroPause" hidden data-ar="وقّف مؤقتاً">Pause</button>
-          <button type="button" class="btn btn--ghost btn--sm" id="btnPomodoroSkip" data-ar="تخطّي">Skip</button>
-          <button type="button" class="btn btn--ghost btn--sm" id="btnPomodoroReset" data-ar="من الأول">Reset</button>
-        </div>
-      </div>
-    </div>
 
     <div class="photo-menu" id="dayPhotoMenu" hidden>
       <div class="photo-menu__backdrop" id="dayPhotoMenuBackdrop"></div>
@@ -844,13 +657,12 @@
 
   <script src="js/tools/theme.js?v=5"></script>
   <script src="js/tools/go.js?v=6"></script>
-  <script src="js/tools/chart.js?v=21"></script>
+  <script src="js/tools/chart.js?v=22"></script>
   <script src="js/tools/prayer.js?v=2"></script>
   <script src="js/tools/time-fx.js?v=2"></script>
-  <script src="js/tools/time.js?v=101"></script>
-  <script src="js/tools/time-cal.js?v=6"></script>
+  <script src="js/tools/time.js?v=102"></script>
   <script src="js/tools/time-clock.js?v=2"></script>
-  <script type="module" src="js/tools/time-sky.js?v=3"></script>
-  <script src="js/tools/week.js?v=73"></script>
+  <script type="module" src="js/tools/time-sky.js?v=4"></script>
+  <script src="js/tools/week.js?v=74"></script>
 </body>
 </html>

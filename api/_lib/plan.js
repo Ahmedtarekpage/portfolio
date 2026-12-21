@@ -151,6 +151,7 @@ html.embedded body{background:transparent;padding:0}
     <div>
       <h1 data-t="title"></h1>
       <div class="note" id="sub" data-t="sub"></div>
+      <div class="note" id="ladderNote"></div>
     </div>
     <div class="status">
       <span class="pill" id="phasePill"></span>
@@ -242,7 +243,9 @@ html.embedded body{background:transparent;padding:0}
 <script>
 (function(){
   var DEFAULT = {
-    settings:{startDate:'2026-10-21', birthDate:'1998-05-15', egpPerUsd:50, salaryUsd:2000, partMonth:1, offerMonth:6, startRevenueK:7, growthPct:12, expensesK:20, goalYearlyUsd:200000},   // owner, 2026-12-07: the goal after the last phase is $200K a year
+    settings:{startDate:'2026-10-21', birthDate:'1998-05-15', egpPerUsd:50, salaryUsd:2000, partMonth:1, offerMonth:6, startRevenueK:7, growthPct:12, expensesK:20, goalYearlyUsd:200000, longRunUsd:500000, longRunAge:34},   // owner, 2026-12-07: the goal after the last phase is $200K a year
+    /* longRunUsd / longRunAge (owner, 2026-12-21): the ONE long-run target, edited in Time → Goals. This plan's
+       goal (goalYearlyUsd) is a nearer horizon and a rung of that ladder, so the title says so. */
     /* v2 (owner, 2026-12-07): three phases, not four. 1: part-time job (UAE) 4 · media 4 · business 3 · learning 1.
        2: full-time job (UAE) 8 · media + hiring 2 · business + hiring 2 · learning 0.5. 3: business 6 · media 4 · learning 2.
        v4 (owner, 2026-12-10): 11 h a day, not 12 (8:30 AM to 9:45 PM, less prayers, lunch and the drive),
@@ -262,7 +265,8 @@ html.embedded body{background:transparent;padding:0}
      button in the corner flips it, and the choice stays on this device. */
   var L = {
     en: {
-      title:"Ahmed's plan: from a job to $200K a year", sub:"9.5 hours a day, six days a week, in three phases. Tick what's done, change the numbers, and the chart moves.",
+      title:"Ahmed's plan: from a job to $200K a year", titleOf:function(k){ return "Ahmed's plan: from a job to $"+k+"K a year"; },
+      ladder:function(k,big,a){ return "$"+k+"K a year is one rung of the long-run ladder: $"+big+"K a year by age "+a+" (set in Time → Goals)."; }, sub:"9.5 hours a day, six days a week, in three phases. Tick what's done, change the numbers, and the chart moves.",
       incomeTitle:"Income per month (thousand EGP, log scale)", hoursTitle:"The 9.5 hours a day",
       job:"Job (UAE)", bizRevenue:"Business revenue", expenses:"Expenses", goal:"Goal", biz:"Business", brand:"Media", learn:"Learning",
       msTitle:"Milestones: tick what's done", msNote:"The milestone after the last tick is the phase you're in. The date fills itself in the day you tick, and you can change it. Tick one early and everything after it moves earlier by the same amount, late and it moves back.",
@@ -290,7 +294,8 @@ html.embedded body{background:transparent;padding:0}
       age:function(a){ return "age "+a; }, ages:function(a,b){ return a===b ? "age "+a : "age "+a+"–"+b; }, birthday:function(a){ return "🎂 "+a; }
     },
     ar: {
-      title:"خطة أحمد: من الوظيفة للـ ٢٠٠ ألف دولار في السنة", sub:"٩٫٥ ساعة في اليوم، ٦ أيام في الأسبوع، على ٣ مراحل. علّم على اللي خلص، وغيّر الأرقام، والرسمة بتتحرك.",
+      title:"خطة أحمد: من الوظيفة للـ ٢٠٠ ألف دولار في السنة", titleOf:function(k){ return "خطة أحمد: من الوظيفة لـ "+k+" ألف دولار في السنة"; },
+      ladder:function(k,big,a){ return k+" ألف دولار في السنة درجة في سلّم الهدف البعيد: "+big+" ألف دولار في السنة عند سن "+a+" (بيتظبط من الوقت ← أهدافي)."; }, sub:"٩٫٥ ساعة في اليوم، ٦ أيام في الأسبوع، على ٣ مراحل. علّم على اللي خلص، وغيّر الأرقام، والرسمة بتتحرك.",
       incomeTitle:"الدخل في الشهر (ألف جنيه، المحور بيتضاعف)", hoursTitle:"الـ ٩٫٥ ساعة في اليوم",
       job:"الوظيفة (الإمارات)", bizRevenue:"إيراد البيزنس", expenses:"المصاريف", goal:"الهدف", biz:"البيزنس", brand:"الميديا", learn:"التعلم",
       msTitle:"المحطات: علّم على اللي خلص", msNote:"المحطة اللي بعد آخر علامة هي المرحلة اللي أنت فيها. التاريخ بيتحط لوحده يوم ما تعلّم، وتقدر تغيّره. لو خلّصت محطة بدري، كل اللي بعدها بيتقدّم بنفس المدة، ولو اتأخرت بتتأخر.",
@@ -573,7 +578,12 @@ html.embedded body{background:transparent;padding:0}
   document.getElementById('sr_weekend').addEventListener('change', seriesChanged);
   document.getElementById('sr_useRow').addEventListener('click', function(){ state.series[seriesP].hours=null; changed(); renderSeriesDialog(); });
 
-  function render(){ applyLang(); renderRange(); var M=model(); renderStatus(M); renderCharts(M); renderMilestones(M); renderSettings(); renderHoursTable(M); renderSeriesOut(); if(srDialog.open) renderSeriesDialog(); setSave(lastSave); }
+  // the title and the line under it follow the numbers: this plan's goal, and the long-run target it is a rung of
+  function renderGoalLine(){ var g=state.settings, h=document.querySelector('h1[data-t="title"]'), n=document.getElementById('ladderNote');
+    var k=Math.round((+g.goalYearlyUsd||0)/1000), big=Math.round((+g.longRunUsd||500000)/1000);
+    if(h) h.textContent=T.titleOf(ar(k));
+    if(n) n.textContent=big>k ? T.ladder(ar(k),ar(big),ar(+g.longRunAge||34)) : ''; }
+  function render(){ applyLang(); renderGoalLine(); renderRange(); var M=model(); renderStatus(M); renderCharts(M); renderMilestones(M); renderSettings(); renderHoursTable(M); renderSeriesOut(); if(srDialog.open) renderSeriesDialog(); setSave(lastSave); }
   document.getElementById('langBtn').addEventListener('click', function(){
     lang = lang === 'ar' ? 'en' : 'ar'; T = L[lang];
     try{ localStorage.setItem('plan-lang', lang); }catch(e){}
@@ -582,7 +592,7 @@ html.embedded body{background:transparent;padding:0}
 
   Object.keys(DEFAULT.settings).forEach(function(k){ var el=document.getElementById('s_'+k); if(!el) return;
     el.addEventListener('change',function(){ var v=el.type==='date'?el.value:parseFloat(el.value); if(el.type!=='date'&&(isNaN(v)||v<0)) v=DEFAULT.settings[k]; if(el.type==='date'&&!v) v=DEFAULT.settings[k]; state.settings[k]=v; changed(); }); });
-  Array.prototype.forEach.call(document.querySelectorAll('.btn.reset'),function(b){ b.addEventListener('click',function(){ var ms=clone(state.milestones); state=clone(DEFAULT); state.milestones=ms; changed(); setSave('resetDone'); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('.btn.reset'),function(b){ b.addEventListener('click',function(){ var ms=clone(state.milestones), lr=[state.settings.longRunUsd,state.settings.longRunAge]; state=clone(DEFAULT); state.milestones=ms; state.settings.longRunUsd=lr[0]; state.settings.longRunAge=lr[1]; changed(); setSave('resetDone'); }); });
 
   // save messages are kept by key, so a language flip re-says the same thing
   function setSave(key){ lastSave=key; document.getElementById('saveState').textContent=key?T[key]:''; }

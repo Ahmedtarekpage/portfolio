@@ -303,7 +303,7 @@ Files: [`admin.html`](admin.html), [`js/tools/admin.js`](js/tools/admin.js), [`j
 
 ### ⏰ 2.4 /time: days, quarters, focus and prayer times
 
-Files: [`time.html`](time.html), [`js/tools/time.js`](js/tools/time.js) plus `time-cal.js`, `time-clock.js`, `time-fx.js`, `time-sky.js`, `week.js` and `prayer.js` in [`js/tools/`](js/tools/), and [`css/tools/time.css`](css/tools/time.css) and [`css/tools/time-3d.css`](css/tools/time-3d.css). Server: [`api/tasks.js`](api/tasks.js), [`api/quarters.js`](api/quarters.js), [`api/goals.js`](api/goals.js), [`api/ideas.js`](api/ideas.js), [`api/day-photos.js`](api/day-photos.js), [`api/_lib/routines.js`](api/_lib/routines.js), [`api/_lib/quarter.js`](api/_lib/quarter.js), [`api/_lib/goal-backfill.js`](api/_lib/goal-backfill.js).
+Files: [`time.html`](time.html), [`js/tools/time.js`](js/tools/time.js) plus `time-cal.js`, `time-clock.js`, `time-fx.js`, `time-sky.js`, `week.js` and `prayer.js` in [`js/tools/`](js/tools/), and [`css/tools/time.css`](css/tools/time.css) and [`css/tools/time-3d.css`](css/tools/time-3d.css). Server: [`api/tasks.js`](api/tasks.js), [`api/quarters.js`](api/quarters.js), [`api/goals.js`](api/goals.js), [`api/ideas.js`](api/ideas.js), [`api/day-photos.js`](api/day-photos.js), [`api/_lib/routines.js`](api/_lib/routines.js), [`api/_lib/quarter.js`](api/_lib/quarter.js).
 
 The tabs are **Today · Quarter · Focus · Days · Ideas · Analytics · Plan**. The last tab used is remembered, and each tab has its own colour scheme.
 
@@ -1028,7 +1028,9 @@ Every table, including the ones in the diagram (only the foreign-key relationshi
 | `meetings` | `db.js` | Scheduled meetings: instant, duration, arranged-in zone, link, topic, series id, reminder claim stamps |
 | `cancelled_meetings` | `db.js` | Tombstones of deleted meetings so calendar feeds can publish `STATUS:CANCELLED` |
 | `app_settings` | `db.js` | Key/value settings: owner zone, default link, reminder address, calendar-feed token, saved plan state |
-| `app_flags` | `goal-backfill.js` | One-time jobs claimed so concurrent cold starts run them once |
+| `app_flags` | (none now) | Left over from the one-time goal-history backfill (removed 2026-12-21); nothing reads it |
+| `wa_challenges` | `auth.js` | WebAuthn challenges between the two steps, single use, 5 minutes |
+| `auth_fails` | `auth.js` | Failed passkey sign-ins, for the 10-per-10-minutes limit (kept a day) |
 | `quarters` | `db.js` | Planning periods: name, dates, anti-perfectionist flag, plan phase, days off |
 | `quarter_categories` | `db.js` | Effort areas inside a quarter: weekly hour target (optional), order, plan track |
 | `goals` | `db.js` | Numeric goals inside a category: title, target, current, unit, order, hidden |
@@ -1132,7 +1134,7 @@ Every endpoint is `api/<name>.js`, and each file opens with its own route list. 
 | POST / PATCH / DELETE | `/api/quarters[?id=N]` | Create/edit (categories, track, plan phase, weekend, anti-perfectionist) / delete | auth |
 | PATCH | `/api/quarters?reorder_categories=1` | Save category order | auth |
 | POST | `/api/quarters?copy_categories=1` | Copy categories and goals into another quarter | auth |
-| GET | `/api/goals?category_id=N` / `?all=1` / `?by_quarter=1` | Goals / totals / per-quarter values | auth |
+| GET | `/api/goals?all=1` / `?by_quarter=1` | Totals / per-quarter values (a quarter's goals come with `GET /api/quarters?id=N`) | auth |
 | GET | `/api/goals?history=1&quarter_id=N` / `&all=1` | Day-by-day goal values | auth |
 | POST / PATCH / DELETE | `/api/goals[?id=N]` (`log_date`) | Create/update (logs the day's value)/delete | auth |
 | PATCH | `/api/goals?reorder=1` / `?unhide_all=1` | Save order / unhide | auth |
@@ -1227,7 +1229,8 @@ The npm dependencies are only the three the functions need (see [`package.json`]
 
 - There is exactly one WebAuthn passkey, and user verification is required.
 - Registration is closed by a guarded `INSERT … WHERE NOT EXISTS`, so a second credential cannot be created, even in a race.
-- The WebAuthn challenge is held in a short-lived HMAC-signed cookie, so no server state is needed between the two steps.
+- The WebAuthn challenge is held server-side (`wa_challenges`) under a random id in a short-lived cookie, and deleted when used, so it cannot be replayed. 10 failed sign-ins from one address in 10 minutes -> 429.
+- Every session token carries the session epoch (`app_settings.session_epoch`); logout and reset move it on, which ends every earlier session at once.
 - On laptops, the browser's hybrid (QR) transport is preferred over password-manager extensions.
 - Recovery is a secret-gated reset that wipes only the credentials.
 
@@ -1323,7 +1326,6 @@ The npm dependencies are only the three the functions need (see [`package.json`]
 │       ├── files.js          chunked session-file uploads
 │       ├── routines.js       repeating events → day tasks
 │       ├── quarter.js        quarter category progress engine
-│       ├── goal-backfill.js  one-time estimated goal history
 │       ├── plan.js           the /plan page
 │       ├── desk.js           desk storage, product stats pull, weekly cron
 │       ├── finance.js        finance storage, fx, voice, AI routing, kill switch

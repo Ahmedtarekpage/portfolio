@@ -26,18 +26,23 @@
   var KEY = "desk.v1", API = "/api/ideas?desk=data";
   var doc = {}, rev = "", W = null, saveTimer = null, status = "", moved = false;
   var alerted = {}, lastPhase = "";
-  var todayDow = new Date().getDay(), sel = todayDow, editing = null, drag = null;
+  // today's weekday, worked out at each use: a page left open past midnight must not pair the new date with
+  // yesterday's weekday (Google sync, the hours table, Now)
+  function todayDow() { return new Date().getDay(); }
+  var sel = todayDow(), editing = null, drag = null;
 
   // the calendar grid stays Saturday first; the day tabs and the hours table run Monday to Sunday (owner, 2026-12-07)
   var ORDER = [6, 0, 1, 2, 3, 4, 5], WK = [1, 2, 3, 4, 5, 6, 0];
+  // the day names; what each day is FOR (its icon and labels) comes with the default week from the server
+  // (GET ?desk=defaults, api/_lib/week-default.js), so the routine is not in this public file
   var DAY = {
-    1: { en: "Mon", ar: "الاثنين", ico: "🛠️", fen: "Product: fix · features", far: "المنتج: أخطاء · ميزات", len: "Part-time 4 h · learning 1 h · Product: fix 3 h 35, features 2 h 25", lar: "البارت تايم 4 ساعات · تعلّم ساعة · المنتج: أخطاء 3 س 35 د، ميزات 2 س 25 د" },
-    2: { en: "Tue", ar: "الثلاثاء", ico: "🎥", fen: "Script · Shoot", far: "سكريبت · تصوير", len: "Part-time 4 h · learning 1 h · Media: script 3 h 35, shoot 2 h 25", lar: "البارت تايم 4 ساعات · تعلّم ساعة · ميديا: سكريبت 3 س 35 د، تصوير 2 س 25 د" },
-    3: { en: "Wed", ar: "الأربعاء", ico: "⚙️", fen: "System: add systems", far: "السيستم: سيستمات جديدة", len: "Part-time 4 h · learning 1 h · Business System: operations 3 h 35, automation 2 h 25", lar: "البارت تايم 4 ساعات · تعلّم ساعة · سيستم البيزنس: التشغيل 3 س 35 د، الأتمتة 2 س 25 د" },
-    4: { en: "Thu", ar: "الخميس", ico: "🎬", fen: "Edit", far: "مونتاج", len: "Part-time 4 h · learning 1 h · Media: edit 6 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · ميديا: مونتاج 6 ساعات" },
-    5: { en: "Fri", ar: "الجمعة", ico: "📊", fen: "Analysis · Script", far: "تحليل · سكريبت", len: "Part-time 4 h · learning 1 h · Product: analysis 3 h · Media: script next week 3 h", lar: "البارت تايم 4 ساعات · تعلّم ساعة · المنتج: تحليل 3 ساعات · ميديا: سكريبت الأسبوع الجاي 3 ساعات" },
-    6: { en: "Sat", ar: "السبت", ico: "📣", fen: "Edit · Schedule · Distribute", far: "مونتاج · جدولة · توزيع", len: "Part-time 4 h · learning 1 h · Media: edit 3 h 35, schedule 1 h, distribute 1 h 25", lar: "البارت تايم 4 ساعات · تعلّم ساعة · ميديا: مونتاج 3 س 35 د، جدولة ساعة، توزيع ساعة و25 د" },
-    0: { en: "Sun", ar: "الأحد", ico: "🌿", fen: "Day off", far: "إجازة", len: "Full day off: no office, no business. Gym in the morning, rest, and free time with my wife after Isha", lar: "إجازة كاملة: مفيش مكتب ولا بيزنس. جيم الصبح، وراحة، ووقت حر مع مراتي بعد العشا" }
+    1: { en: "Mon", ar: "الاثنين", ico: "📅", fen: "", far: "", len: "", lar: "" },
+    2: { en: "Tue", ar: "الثلاثاء", ico: "📅", fen: "", far: "", len: "", lar: "" },
+    3: { en: "Wed", ar: "الأربعاء", ico: "📅", fen: "", far: "", len: "", lar: "" },
+    4: { en: "Thu", ar: "الخميس", ico: "📅", fen: "", far: "", len: "", lar: "" },
+    5: { en: "Fri", ar: "الجمعة", ico: "📅", fen: "", far: "", len: "", lar: "" },
+    6: { en: "Sat", ar: "السبت", ico: "📅", fen: "", far: "", len: "", lar: "" },
+    0: { en: "Sun", ar: "الأحد", ico: "📅", fen: "", far: "", len: "", lar: "" }
   };
 
   /* Modes (owner, 2026-12-15): "part-time or freelancing, full time, or business". The three phases of the
@@ -78,156 +83,25 @@
     if (more) for (var k in more) o[k] = more[k];
     return o;
   }
-  /* v33 (owner, 2026-12-07, the day's rules): every prayer 15 min with the iqama in it (Jumu'ah keeps the
-     khutba) · free time only between Isha and sleep · sleep 7 h · fitness 1 h 30 every day · food 2 × 30 min.
-     What is left is work: part-time 4 h + learning 1 h + about 3 h 35 of business, Monday to Saturday;
-     Sunday off. Dubai winter: Fajr 5:40, Isha ends 7:20 PM, so sleep 10:35 PM – 5:35 AM leaves 3 h 15 free.
-     v35 (owner, 2026-12-10): 11 h a day, the same as the plan page (khatet, Phase 1): part-time 4 · media 3.5 ·
-     business 2.5 · learning 1. Work runs to 9:45 PM (a second focus block after Isha; Friday to 10:05 PM for
-     the Jumu'ah), and every day has one focus: Mon product (fix · features) · Tue script · shoot ·
-     Wed system (add systems) · Thu edit · Fri product analysis + script next week · Sat edit · schedule · distribute.
-     Week: part-time 24 · learning 6 · media 21 · business 15 (product 9 · system 6) = 66 h. */
-  var WEEK_V = 35;
-  function seed() {
-    var d = function (sec, from, to, en, ar, more) { var o = it(from, to, en, ar, more); o.sec = sec; return o; };
-    var ALL = [0, 1, 2, 3, 4, 5, 6], W6 = [6, 1, 2, 3, 4, 5], NOFRI = [6, 1, 2, 3, 4];
-    var b = function (from, to, cat, en, ar) { return d("w", from, to, en, ar, { cat: cat, pomo: 1 }); };
-    var BUG = ["product", "🛠️ Product: bugs, top of the list first", "🛠️ المنتج: الأخطاء، من أول القايمة"];
-    var FEAT = ["product", "🛠️ Product: features", "🛠️ المنتج: الميزات الجديدة"];
-    var SYS = ["system", "⚙️ Business System: add systems (operations)", "⚙️ سيستم البيزنس: سيستمات جديدة (التشغيل)"];
-    var AUTO = ["system", "🤖 Business System: add systems (automation)", "🤖 سيستم البيزنس: سيستمات جديدة (الأتمتة)"];
-    var ANALYSIS = ["product", "📊 Product: analysis (numbers, users, what to build next)", "📊 المنتج: تحليل (الأرقام، المستخدمين، نبني إيه بعد كده)"];
-    var NEXT = ["content", "✍️ Media: script next week's videos", "✍️ ميديا: سكريبت فيديوهات الأسبوع الجاي"];
-    var SCRIPT = ["content", "✍️ Media: script", "✍️ ميديا: سكريبت"];
-    var SHOOT = ["content", "🎥 Media: shoot", "🎥 ميديا: تصوير"];
-    var EDIT = ["content", "🎬 Media: edit", "🎬 ميديا: مونتاج"];
-    var SCHED = ["content", "🗓️ Media: schedule", "🗓️ ميديا: جدولة"];
-    var DIST = ["content", "📣 Media: distribute", "📣 ميديا: توزيع"];
-    var B = function (x, f, t) { return b(f, t, x[0], x[1], x[2]); };
-    // a normal work day: the office around Dhuhr and lunch, then business blocks between Asr, Maghrib and the drive home
-    var day = function (rows) {
-      return [
-        d("w", "10:00", "12:25", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1 }),
-        d("w", "12:40", "13:10", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)", { cat: "food" }),
-        d("w", "13:10", "14:45", "🏢 Part-time job work, then wrap up", "🏢 شغل البارت تايم وبعدين قفّل", { cat: "office", pomo: 1 })
-      ].concat(rows);
-    };
-    return { v: WEEK_V, jobs: { daily: 5, log: {} }, meetings: [],
-      myday: [
-        d("m", "05:35", "05:40", "⏰ Wake up: water, wudu, walk to the masjid", "⏰ صحيان: مية، وضوء، والمشي للمسجد", { on: ALL }),
-        d("m", "05:55", "06:15", "📿 Morning azkar and Quran", "📿 أذكار الصباح وقرآن", { on: ALL }),
-        // owner, 2026-12-07: gym 3 mornings (the day off and two work days), sport 2 nights inside the free time; the other mornings rest
-        d("m", "06:15", "07:45", "🏋️ Gym (1 h 30)", "🏋️ جيم (ساعة ونص)", { cat: "fitness", on: [0, 1, 3] }),
-        d("m", "06:15", "07:45", "⚽ Sport: padel, football or swimming (1 h 30)", "⚽ رياضة: بادل أو كورة أو سباحة (ساعة ونص)", { cat: "fitness", on: [2, 5] }),
-        d("m", "06:15", "07:45", "🌿 Rest morning: no training", "🌿 صباح راحة: من غير تمرين", { cat: "rest", on: [4, 6] }),
-        d("m", "07:45", "08:00", "🚿 Shower and get dressed", "🚿 دش واِلبس", { on: ALL }),
-        d("m", "08:00", "08:30", "🍳 Breakfast (30 min)", "🍳 فطار (30 دقيقة)", { cat: "food", on: ALL }),
-        d("w", "08:30", "09:30", "🧠 Learning (1 h)", "🧠 تعلّم (ساعة)", { cat: "learn", pomo: 1, on: W6 }),
-        d("w", "09:30", "10:00", "🚗 Get ready and drive to the office", "🚗 اجهز وروح المكتب", { cat: "life", on: W6 }),
-        d("w", "18:50", "19:05", "🚗 Drive home, to the masjid for Isha", "🚗 روّح، وعلى المسجد للعشا", { cat: "life", on: W6 }),
-        // free time: after the evening focus block, 9:45 PM to sleep (Friday 10:05 PM); Sunday keeps the whole evening.
-        // Lights off 10:35 PM for 7 h of sleep
-        d("f", "19:20", "22:35", "💑 Free time with my wife, phone away", "💑 وقت حر مع مراتي، والموبايل بعيد", { cat: "wife", on: [0] }),
-        d("f", "21:45", "22:35", "💑 Free time with my wife, phone away", "💑 وقت حر مع مراتي، والموبايل بعيد", { cat: "wife", on: [1, 3, 6] }),
-        d("f", "21:45", "22:35", "🤝 Free time with friends", "🤝 وقت حر مع الصحاب", { cat: "friends", on: [4] }),
-        d("f", "21:45", "22:35", "👨‍👩‍👧 Free time with the family", "👨‍👩‍👧 وقت حر مع العيلة", { cat: "family", on: [2] }),
-        d("f", "22:05", "22:35", "👨‍👩‍👧 Free time with the family", "👨‍👩‍👧 وقت حر مع العيلة", { cat: "family", on: [5] })
-      ],
-      days: {
-        // block 1: 14:45 – 18:50 (3 h 35, Asr and Maghrib out) · block 2 after Isha: 19:20 – 21:45 (2 h 25)
-        1: day([B(BUG, "14:45", "15:25"), B(BUG, "15:40", "17:30"), B(BUG, "17:45", "18:50"), B(FEAT, "19:20", "21:45")]),
-        2: day([B(SCRIPT, "14:45", "15:25"), B(SCRIPT, "15:40", "17:30"), B(SCRIPT, "17:45", "18:50"), B(SHOOT, "19:20", "21:45")]),
-        3: day([B(SYS, "14:45", "15:25"), B(SYS, "15:40", "17:30"), B(SYS, "17:45", "18:50"), B(AUTO, "19:20", "21:45")]),
-        4: day([B(EDIT, "14:45", "15:25"), B(EDIT, "15:40", "17:30"), B(EDIT, "17:45", "18:50"), B(EDIT, "19:20", "21:45")]),
-        // Friday: the Jumu'ah moves the office to 15:05, so block 2 runs to 22:05; analysis 3 h, script 3 h
-        5: [
-          d("w", "10:00", "12:40", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1 }),
-          d("w", "13:15", "13:45", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)", { cat: "food" }),
-          d("w", "13:45", "15:05", "🏢 Part-time job work, then wrap up", "🏢 شغل البارت تايم وبعدين قفّل", { cat: "office", pomo: 1 }),
-          B(ANALYSIS, "15:05", "15:25"), B(ANALYSIS, "15:40", "17:30"), B(ANALYSIS, "17:45", "18:35"), B(NEXT, "18:35", "18:50"),
-          B(NEXT, "19:20", "22:05")
-        ],
-        6: day([B(EDIT, "14:45", "15:25"), B(EDIT, "15:40", "17:30"), B(EDIT, "17:45", "18:50"), B(SCHED, "19:20", "20:20"), B(DIST, "20:20", "21:45")]),
-        // Sunday: full day off, no work at all; the people are in the evening, like every day
-        0: [
-          d("f", "08:30", "12:25", "🌿 Day off: rest, errands, the house", "🌿 إجازة: راحة ومشاوير والبيت", { cat: "rest" }),
-          d("f", "12:40", "13:10", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)", { cat: "food" }),
-          d("f", "13:10", "15:25", "🌿 Day off: rest", "🌿 إجازة: راحة", { cat: "rest" }),
-          d("f", "15:40", "17:30", "🌿 Day off: rest", "🌿 إجازة: راحة", { cat: "rest" }),
-          d("f", "17:45", "18:50", "🌿 Rest", "🌿 راحة", { cat: "rest" }),
-          d("f", "18:50", "19:05", "📋 Plan Monday: open Tomorrow in the Today tab", "📋 خطّط للاثنين: افتح بكرة في تاب النهارده", { cat: "life" })
-        ]
-      } };
+  /* The default week (owner's rules: prayers 15 min with the iqama in them, free time between Isha and sleep,
+     sleep 7 h, the work hours of the mode) is kept on the server, behind the sign-in, and comes with
+     GET ?desk=defaults (api/_lib/week-default.js): DEF = { v, day, modeLbl, modes: { part, full, biz } }.
+     A week is built from its rows here, each row getting its own id. WEEK_V must match the server's v. */
+  var WEEK_V = 36, DEF = null, MODE_LBL = {};
+  function useDefaults(d) {
+    if (!d || !d.modes || !d.modes.part) return false;
+    DEF = d; MODE_LBL = d.modeLbl || {};
+    Object.keys(d.day || {}).forEach(function (k) { if (DAY0[k]) ["ico", "fen", "far", "len", "lar"].forEach(function (f) { if (d.day[k][f] != null) DAY0[k][f] = d.day[k][f]; }); });
+    return true;
   }
-
-  /* The full-time and business weeks, built the same way as the part-time one (prayers go in by themselves).
-     Full-time (phase 2): learning 30 min · job 9:30–18:50 (≈ 8 h after Dhuhr, Asr, Maghrib) · after Isha one
-     focus block, 19:20–21:45, the day's own (media + hiring or business + hiring).
-     Business (phase 3): learning 2 h · business 10:30–16:30 + wrap up (≈ 5.5 h) · media 16:30–20:45 (≈ 3.5 h). */
-  var MODE_LBL = {
-    full: {
-      1: { ico: "🛠️", fen: "Job · Product", far: "الوظيفة · المنتج", len: "Job 8 h · learning 30 min · after Isha: Product + hiring 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: المنتج + تعيين ساعتين و25 د" },
-      2: { ico: "🎥", fen: "Job · Script · Shoot", far: "الوظيفة · سكريبت · تصوير", len: "Job 8 h · learning 30 min · after Isha: Media script and shoot 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: ميديا سكريبت وتصوير ساعتين و25 د" },
-      3: { ico: "⚙️", fen: "Job · System", far: "الوظيفة · السيستم", len: "Job 8 h · learning 30 min · after Isha: Business System + hiring 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: سيستم البيزنس + تعيين ساعتين و25 د" },
-      4: { ico: "🎬", fen: "Job · Edit", far: "الوظيفة · مونتاج", len: "Job 8 h · learning 30 min · after Isha: Media edit 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: ميديا مونتاج ساعتين و25 د" },
-      5: { ico: "📊", fen: "Job · Analysis · Script", far: "الوظيفة · تحليل · سكريبت", len: "Job 8 h · learning 30 min · after Isha: Product analysis 1 h 15, script next week 1 h 10", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: تحليل المنتج ساعة و15 د، سكريبت الأسبوع الجاي ساعة و10 د" },
-      6: { ico: "📣", fen: "Job · Schedule · Distribute", far: "الوظيفة · جدولة · توزيع", len: "Job 8 h · learning 30 min · after Isha: Media schedule and distribute 2 h 25", lar: "الوظيفة 8 ساعات · تعلّم نص ساعة · بعد العشا: ميديا جدولة وتوزيع ساعتين و25 د" },
-      0: DAY0[0]
-    },
-    biz: {
-      1: { ico: "🛠️", fen: "Product · Script", far: "المنتج · سكريبت", len: "Learning 2 h · Product: bugs and features 5 h 30 · Media: script 3 h 30", lar: "تعلّم ساعتين · المنتج: أخطاء وميزات 5 س 30 د · ميديا: سكريبت 3 س 30 د" },
-      2: { ico: "⚙️", fen: "System · Shoot", far: "السيستم · تصوير", len: "Learning 2 h · Business System 5 h 30 · Media: shoot 3 h 30", lar: "تعلّم ساعتين · سيستم البيزنس 5 س 30 د · ميديا: تصوير 3 س 30 د" },
-      3: { ico: "🛠️", fen: "Product · Edit", far: "المنتج · مونتاج", len: "Learning 2 h · Product: features 5 h 30 · Media: edit 3 h 30", lar: "تعلّم ساعتين · المنتج: ميزات 5 س 30 د · ميديا: مونتاج 3 س 30 د" },
-      4: { ico: "🤖", fen: "Automation · Edit", far: "الأتمتة · مونتاج", len: "Learning 2 h · Business System: automation 5 h 30 · Media: edit 3 h 30", lar: "تعلّم ساعتين · سيستم البيزنس: الأتمتة 5 س 30 د · ميديا: مونتاج 3 س 30 د" },
-      5: { ico: "📊", fen: "Analysis · Script", far: "تحليل · سكريبت", len: "Learning 2 h · Product: analysis 5 h 30 · Media: script next week 3 h 30", lar: "تعلّم ساعتين · المنتج: تحليل 5 س 30 د · ميديا: سكريبت الأسبوع الجاي 3 س 30 د" },
-      6: { ico: "📣", fen: "Team · Distribute", far: "الفريق · توزيع", len: "Learning 2 h · Business: team and hiring 5 h 30 · Media: schedule and distribute 3 h 30", lar: "تعلّم ساعتين · البيزنس: الفريق والتعيين 5 س 30 د · ميديا: جدولة وتوزيع 3 س 30 د" },
-      0: DAY0[0]
-    }
-  };
-  function seedMode(m) {
-    var base = seed();
-    if (m === "part") return { days: base.days, myday: base.myday, lbl: null };
-    var d = function (sec, from, to, en, ar, more) { var o = it(from, to, en, ar, more); o.sec = sec; return o; };
-    var W6 = [6, 1, 2, 3, 4, 5];
-    var b = function (x, from, to) { return d("w", from, to, x[1], x[2], { cat: x[0], pomo: 1 }); };
-    // the morning, the free time and sleep stay as they are; learning and the drive change with the mode
-    var md = base.myday.filter(function (x) { return !(x.on && x.on.join() === W6.join() && /learn|life/.test(x.cat || "")); });
-    var days = { 0: base.days[0] }, lunch = function () { return d("w", "12:40", "13:10", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)", { cat: "food" }); };
-    if (m === "full") {
-      md = md.concat([
-        d("w", "08:30", "09:00", "🧠 Learning (30 min)", "🧠 تعلّم (نص ساعة)", { cat: "learn", pomo: 1, on: W6 }),
-        d("w", "09:00", "09:30", "🚗 Get ready and drive to work", "🚗 اجهز وروح الشغل", { cat: "life", on: W6 }),
-        d("w", "18:50", "19:05", "🚗 Drive home, to the masjid for Isha", "🚗 روّح، وعلى المسجد للعشا", { cat: "life", on: W6 })
-      ]);
-      var job = function () { return [
-        d("w", "09:30", "12:40", "💼 Full-time job: the day's work", "💼 الوظيفة: شغل اليوم", { cat: "fulljob", pomo: 1 }), lunch(),
-        d("w", "13:10", "18:50", "💼 Full-time job work, then wrap up", "💼 شغل الوظيفة وبعدين قفّل", { cat: "fulljob", pomo: 1 })]; };
-      var E = {
-        1: [["product", "🛠️ Product + hiring: bugs, features, the developer", "🛠️ المنتج + التعيين: أخطاء وميزات والمطوّر"]],
-        2: [["content", "🎥 Media + hiring: script and shoot", "🎥 ميديا + التعيين: سكريبت وتصوير"]],
-        3: [["system", "⚙️ Business System + hiring: operations", "⚙️ سيستم البيزنس + التعيين: التشغيل"]],
-        4: [["content", "🎬 Media: edit (or review the editor's cut)", "🎬 ميديا: مونتاج (أو راجع شغل المونتير)"]],
-        6: [["content", "📣 Media: schedule and distribute", "📣 ميديا: جدولة وتوزيع"]]
-      };
-      [1, 2, 3, 4, 6].forEach(function (k) { days[k] = job().concat([b(E[k][0], "19:20", "21:45")]); });
-      days[5] = job().concat([b(["product", "📊 Product: analysis", "📊 المنتج: تحليل"], "19:20", "20:35"), b(["content", "✍️ Media: script next week's videos", "✍️ ميديا: سكريبت فيديوهات الأسبوع الجاي"], "20:35", "21:45")]);
-    } else {
-      md = md.concat([d("w", "08:30", "10:30", "🧠 Learning (2 h)", "🧠 تعلّم (ساعتين)", { cat: "learn", pomo: 1, on: W6 })]);
-      var BZ = {
-        1: [["product", "🛠️ Product: bugs, then features", "🛠️ المنتج: الأخطاء وبعدين الميزات"], ["content", "✍️ Media: script", "✍️ ميديا: سكريبت"]],
-        2: [["system", "⚙️ Business System: operations", "⚙️ سيستم البيزنس: التشغيل"], ["content", "🎥 Media: shoot", "🎥 ميديا: تصوير"]],
-        3: [["product", "🛠️ Product: features", "🛠️ المنتج: الميزات"], ["content", "🎬 Media: edit", "🎬 ميديا: مونتاج"]],
-        4: [["system", "🤖 Business System: automation", "🤖 سيستم البيزنس: الأتمتة"], ["content", "🎬 Media: edit", "🎬 ميديا: مونتاج"]],
-        5: [["product", "📊 Product: analysis (numbers, users, what to build next)", "📊 المنتج: تحليل (الأرقام، المستخدمين، نبني إيه بعد كده)"], ["content", "✍️ Media: script next week's videos", "✍️ ميديا: سكريبت فيديوهات الأسبوع الجاي"]],
-        6: [["biz", "👥 Business: the team, hiring, partners", "👥 البيزنس: الفريق والتعيين والشركا"], ["content", "📣 Media: schedule and distribute", "📣 ميديا: جدولة وتوزيع"]]
-      };
-      [1, 2, 3, 4, 5, 6].forEach(function (k) {
-        days[k] = [b(BZ[k][0], "10:30", "12:40"), lunch(), b(BZ[k][0], "13:10", "16:30"), b(BZ[k][1], "16:30", "18:50"), b(BZ[k][1], "19:20", "20:45"),
-          d("w", "20:45", "21:15", "📋 Wrap up: tick the day, plan tomorrow", "📋 قفّل اليوم وخطّط لبكرة", { cat: "plan", pomo: 1 })];
-      });
-    }
-    return { days: days, myday: md, lbl: JSON.parse(JSON.stringify(MODE_LBL[m])) };
+  function withIds(rows) { return (rows || []).map(function (x) { var o = JSON.parse(JSON.stringify(x)); o.id = uid(); return o; }); }
+  function seedRows(m) {
+    var s = (DEF && DEF.modes && DEF.modes[m]) || { myday: [], days: {} }, days = {};
+    [0, 1, 2, 3, 4, 5, 6].forEach(function (k) { days[k] = withIds(s.days && s.days[k]); });
+    return { myday: withIds(s.myday), days: days };
   }
+  function seed() { var s = seedRows("part"); return { v: WEEK_V, jobs: { daily: 5, log: {} }, meetings: [], myday: s.myday, days: s.days }; }
+  function seedMode(m) { var s = seedRows(m); return { days: s.days, myday: s.myday, lbl: m === "part" || !MODE_LBL[m] ? null : JSON.parse(JSON.stringify(MODE_LBL[m])) }; }
 
   var SEC = {
     m: { en: "🌅 Morning routine", ar: "🌅 روتين الصبح" },
@@ -257,6 +131,8 @@
     for (var k in d) out[k] = saved[k] != null ? saved[k] : d[k];
     return out;
   }
+  // the date `off` days from today at noon, by the calendar (setDate), so a DST change never skips or repeats a day
+  function dayAt(off) { var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + (+off || 0)); return d; }
   function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
   // right now, without waiting: the cached times, else worked out on this device
   function timesNow(date) {
@@ -276,7 +152,8 @@
       return;
     }
     var pl = place(), dd = date.split("-");
-    fetch("https://api.aladhan.com/v1/timings/" + dd[2] + "-" + dd[1] + "-" + dd[0] + "?latitude=" + pl.lat + "&longitude=" + pl.lng)
+    // the place leaves this device rounded to 2 decimals (about 1 km): enough for prayer times, not an address
+    fetch("https://api.aladhan.com/v1/timings/" + dd[2] + "-" + dd[1] + "-" + dd[0] + "?latitude=" + (+pl.lat).toFixed(2) + "&longitude=" + (+pl.lng).toFixed(2))
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (r) {
         if (!r || !r.data) return;
@@ -376,7 +253,7 @@
     ["office", /part-time|^🏢|office:|البارت|المكتب:/i],
     ["job", /job hunt|job search|job application|الوظايف|تقديمات/i],
     ["udacity", /udacity|يوداسيتي/i],
-    ["client", /client meeting|prep for|meeting with|ميعاد عميل|تحضير لـ/i],
+    ["client", /client meeting|prep for|prep:|meeting with|ميعاد عميل|تحضير لـ|تحضير:/i],
     ["content", /distribute|cold call|dms? |reply to|emails go|students|التوزيع|مكالمات|رسايل|إيميلات/i],
     ["plan", /plan the week|close the week|reports|my path|next week|خطة الأسبوع|قفّل الأسبوع|التقارير|طريقي|الأسبوع الجاي/i],
     ["system", /automat|good system|أوتوماتيك/i],
@@ -405,9 +282,9 @@
       (to ? "<small>" + esc(T("to ", "لحد ")) + esc(ap(to)) + "</small><em>⏱ " + esc(howLong(from, to)) + "</em>" : "") + "</b>";
   }
   function catTag(cat) { var cc = CAT[cat]; return '<i class="day-cat" style="--cat:' + cc.c + '">' + cc.ico + " " + esc(T(cc.en, cc.ar)) + "</i>"; }
-  function dateOf(dow) { if (mode === "today" && dow === viewDow()) { var v = new Date(Date.now() + viewOff * 864e5); v.setHours(12, 0, 0, 0); return v; } var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + ((dow - d.getDay() + 7) % 7)); return d; }
-  function prayers(dow) {
-    var date = iso(dateOf(dow)), got = timesNow(date), t = got.t, set = iqamaSet(), fri = dow === 5;
+  function dateOf(dow) { if (mode === "today" && dow === viewDow()) { var v = dayAt(viewOff); v.setHours(12, 0, 0, 0); return v; } var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + ((dow - d.getDay() + 7) % 7)); return d; }
+  function prayers(dow, key) {
+    var date = key || iso(dateOf(dow)), got = timesNow(date), t = got.t, set = iqamaSet(), fri = dow === 5;
     askTimes(date);
     return ["fajr", "dhuhr", "asr", "maghrib", "isha"].map(function (k) {
       var adhan = mins(t[k]), n = PNAME[k], note = (k === "isha" && tpl(dow) === 0) ? ["", ""] : PNOTE[k] || ["", ""];
@@ -430,8 +307,8 @@
 
   /* Client meetings: from the Clients page on the site (/api/clients, every meeting
      still to come), plus any added here by hand. Each one takes its half hours and
-     gets a 30-minute prep right before it. */
-  var MEET = [];
+     gets a 15-minute prep right before it when that slot is free (2026-12-21; was 30 min). */
+  var MEET = [], PREP = 15;
   /* ---------- Google Calendar (api/_lib/gcal.js) ----------
      Connected once from Today. Then: today and tomorrow are written to the "My day" calendar a
      couple of seconds after any change (add, edit, delete, move, tick), and the meetings and
@@ -448,11 +325,11 @@
     }).catch(function () {});
   }
   function dayEvents(off) {
-    var dow = (todayDow + off) % 7, d = new Date(Date.now() + off * 864e5), key = iso(d);
-    var o = W.dates && W.dates[key], rows = o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []);
+    var d = dayAt(off), dow = d.getDay(), key = iso(d);
+    var o = W.dates && W.dates[key], rows = anchorRows(o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow, key);
     var done = (o && o.done) || {}, ev = [];
     rows.forEach(function (x) {
-      if (!x.from || !x.to) return;
+      if (!x.from || !x.to || x._z) return;
       var its = Array.isArray(x.items) ? x.items.map(function (y) { return "• " + T(y.en, y.ar); }).join("\n") : "";
       ev.push({ key: "r" + x.id, title: (done[x.id] ? "✓ " : "") + (x.text || T(x.en, x.ar)), from: x.from, to: x.to, desc: (its ? its + "\n\n" : "") + (CAT[catOf(x)] ? T(CAT[catOf(x)].en, CAT[catOf(x)].ar) : "") });
     });
@@ -471,13 +348,13 @@
   var PRE = {};
   function before(k) { return k < PLAN_START && !(PRE[k] && W && W.dates && W.dates[k] && W.dates[k].plan); }
   // "Tomorrow: plan it" goes to the first day from tomorrow that has a plan (a planning-only day counts)
-  function planOff() { for (var i = 1; i < 14; i++) if (!before(iso(new Date(Date.now() + i * 864e5)))) return i; return 1; }
+  function planOff() { for (var i = 1; i < 14; i++) if (!before(iso(dayAt(i)))) return i; return 1; }
   function gcSync() {
     if (LOCAL || !GC.connected || !W) return;
     clearTimeout(gcTimer);
     gcTimer = setTimeout(function () {
       var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
-      fetch("/api/ideas?gcal=sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tz: tz, days: [0, 1].filter(function (off) { return !before(iso(new Date(Date.now() + off * 864e5))); }).map(dayEvents) }) })
+      fetch("/api/ideas?gcal=sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tz: tz, days: [0, 1].filter(function (off) { return !before(iso(dayAt(off))); }).map(dayEvents) }) })
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
         .then(function (x) {
           if (x.ok) { var n = new Date(); GC.last = ap(n.getHours() * 60 + n.getMinutes()); GC.err = ""; }
@@ -491,7 +368,7 @@
     var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
     // a week back and a month ahead (owner, 2026-11-26: a Preply lesson on Saturday did not show on Thursday);
     // opening a day outside that range fetches around that day
-    var c = Date.now() + (mode === "today" ? viewOff : 0) * 864e5, from = iso(new Date(c - 7 * 864e5)), to = iso(new Date(c + 31 * 864e5));
+    var c = mode === "today" ? viewOff : 0, from = iso(dayAt(c - 7)), to = iso(dayAt(c + 31));
     GEVR = { from: from, to: to };
     var qs = "&from=" + from + "&to=" + to + "&tz=" + encodeURIComponent(tz);
     var get = function (what) { return fetch("/api/ideas?gcal=" + what + qs, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : { events: [], err: what + " " + r.status }; }).catch(function () { return { events: [], err: T("No connection", "مفيش نت") }; }); };
@@ -539,11 +416,18 @@
       .then(function (d) { if (d && Array.isArray(d.meetings)) { MEET = d.meetings; render(); } }).catch(function () {});
   }
   function meetings(dow) {
-    var date = iso(dateOf(dow)), out = [];
+    var date = iso(dateOf(dow)), out = [], rws = null;
+    /* (2026-12-21) a 15-min "📝 Prep" right before each meeting, unless a block of the day already sits in
+       that slot (then no prep, and that block is no clash for it) */
+    var prep = function (f0, o) {
+      rws = rws || rowsOf(dow).filter(function (y) { return y.from && y.to && !y._z; });
+      if (rws.some(function (y) { return mins(y.from) < f0 && mins(y.to) > f0 - PREP; })) return 0;
+      o.from = f0 - PREP; o.to = f0; out.push(o); return PREP;
+    };
     var add = function (start, dur, who, topic, id, mine) {
       var f0 = Math.floor(start / 30) * 30, t0 = Math.ceil((start + (dur || 60)) / 30) * 30;
-      out.push({ kind: "prep", from: f0 - 30, to: f0, en: "Prep for " + who, ar: "تحضير لـ" + who, sub: [topic || "", topic || ""], id: id, mine: mine });
-      out.push({ kind: "meet", from: f0, to: t0, en: "Client: " + who, ar: "عميل: " + who, sub: [ap(start) + " · " + (dur || 60) + " min" + (topic ? " · " + topic : ""), ap(start) + " · " + (dur || 60) + " دقيقة" + (topic ? " · " + topic : "")], id: id, mine: mine });
+      var pl = prep(f0, { kind: "prep", en: "Prep: " + who, ar: "تحضير: " + who, sub: [topic || "", topic || ""], id: id, mine: mine });
+      out.push({ kind: "meet", prep: pl, from: f0, to: t0, en: "Client: " + who, ar: "عميل: " + who, sub: [ap(start) + " · " + (dur || 60) + " min" + (topic ? " · " + topic : ""), ap(start) + " · " + (dur || 60) + " دقيقة" + (topic ? " · " + topic : "")], id: id, mine: mine });
     };
     MEET.forEach(function (m) {
       var s = new Date(m.starts_at); if (isNaN(s) || iso(s) !== date) return;
@@ -557,8 +441,8 @@
       var st = s0.getHours() * 60 + s0.getMinutes(), dur = s1 && !isNaN(s1) ? Math.max(15, Math.round((s1 - s0) / 60000)) : 60;
       var job = /interview|hiring|recruit|screen|مقابلة|انترفيو/i.test(e.title), cat = job ? "job" : "client";
       var f0 = Math.floor(st / 30) * 30, t0 = Math.ceil((st + dur) / 30) * 30, lbl = (job ? "🎯 " : "📅 ") + e.title;
-      out.push({ kind: "prep", cat: cat, from: f0 - 30, to: f0, en: "Prep for " + e.title, ar: "تحضير لـ" + e.title, sub: ["", ""], id: "g" + e.id });
-      out.push({ kind: "meet", cat: cat, from: f0, to: t0, en: lbl, ar: lbl, sub: [ap(st) + " · " + dur + " min · " + (e.calendar || "Google"), ap(st) + " · " + dur + " دقيقة · " + (e.calendar || "Google")], id: "g" + e.id, link: /^https:\/\//.test(e.link || "") ? e.link : "" });
+      var pl = prep(f0, { kind: "prep", cat: cat, en: "Prep: " + e.title, ar: "تحضير: " + e.title, sub: ["", ""], id: "g" + e.id });
+      out.push({ kind: "meet", prep: pl, cat: cat, from: f0, to: t0, en: lbl, ar: lbl, sub: [ap(st) + " · " + dur + " min · " + (e.calendar || "Google"), ap(st) + " · " + dur + " دقيقة · " + (e.calendar || "Google")], id: "g" + e.id, link: /^https:\/\//.test(e.link || "") ? e.link : "" });
     });
     return out;
   }
@@ -594,31 +478,47 @@
 
   /* ---------- job applications: a monthly target turned into a number for today ---------- */
   function ymd(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  /* (2026-12-21) working days = every day but the current quarter's weekend (GET /api/quarters, its
+     `weekend`; Fri + Sat when it has none), the same days off as the Quarter tab. The month's number is
+     what can still be done: what is done + the working days left (today too) × the daily number. */
+  var QWK = null;
+  function qWeekend() { return Array.isArray(QWK) ? QWK : [5, 6]; }
+  function loadQWeekend() {
+    fetch("/api/quarters", { cache: "no-store", credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var t = iso(new Date()), q = d && (d.quarters || []).filter(function (x) { return String(x.start_date).slice(0, 10) <= t && String(x.end_date).slice(0, 10) >= t; })[0];
+      var wk = q && Array.isArray(q.weekend) ? q.weekend.map(Number) : null;
+      if (JSON.stringify(wk) !== JSON.stringify(QWK)) { QWK = wk; if (W) render(); }
+    }).catch(function () {});
+  }
   function jobs() {
     if (!W.jobs || typeof W.jobs !== "object") W.jobs = { daily: 5, log: {} };
     if (!W.jobs.log) W.jobs.log = {};
-    var now = new Date(), key = ymd(now), month = key.slice(0, 7), daily = +W.jobs.daily || 5;
+    var now = new Date(), key = ymd(now), month = key.slice(0, 7), daily = +W.jobs.daily || 5, wk = qWeekend();
     var done = 0, today = +W.jobs.log[key] || 0;
     for (var k in W.jobs.log) if (k.slice(0, 7) === month) done += +W.jobs.log[k] || 0;
-    // working days: every day but Friday
-    var d = new Date(now.getFullYear(), now.getMonth(), now.getDate()), left = 0, all = 0;
-    for (var x = new Date(d); x.getMonth() === d.getMonth(); x.setDate(x.getDate() + 1)) if (x.getDay() !== 5) left++;
-    for (var y = new Date(d.getFullYear(), d.getMonth(), 1); y.getMonth() === d.getMonth(); y.setDate(y.getDate() + 1)) if (y.getDay() !== 5) all++;
-    var rest = now.getDay() === 5;
-    return { key: key, daily: daily, target: daily * all, done: done, today: today, quota: rest ? 0 : daily, left: left, rest: rest };
+    var d = new Date(now.getFullYear(), now.getMonth(), now.getDate()), left = 0;
+    for (var x = new Date(d); x.getMonth() === d.getMonth(); x.setDate(x.getDate() + 1)) if (wk.indexOf(x.getDay()) < 0) left++;
+    var rest = wk.indexOf(now.getDay()) > -1, quota = rest ? 0 : daily;
+    // today's own number counts against today's slot: the rest of the month is (working days left − today) × daily
+    var reach = Math.max(done, (done - today) + Math.max(today, quota ? daily : 0) + Math.max(0, left - (rest ? 0 : 1)) * daily), more = Math.max(0, reach - done);
+    return { key: key, daily: daily, target: reach, done: done, today: today, quota: quota, left: left, rest: rest, more: more, wk: wk };
   }
   function jobsCard() {
-    var j = jobs(), pct = Math.min(100, Math.round(j.done / j.target * 100)), ok = !j.rest && j.today >= j.quota;
+    var j = jobs(), pct = j.target ? Math.min(100, Math.round(j.done / j.target * 100)) : 0, ok = !j.rest && j.today >= j.quota;
+    var wkN = j.wk.map(function (n) { return T(DAY[n].en, DAY[n].ar); }).join(T(" + ", " و"));
     return '<div class="week-jobs' + (ok ? " is-done" : "") + '">' +
       '<div class="week-jobs__top"><b>🎯 ' + esc(T("Job applications", "التقديم على الوظائف")) + '</b>' +
         '<button type="button" class="week-jobs__target" data-jobs-target title="' + esc(T("Change the daily number", "غيّر رقم اليوم")) + '">' + j.daily + " " + esc(T("a day", "في اليوم")) + " ✎</button></div>" +
       '<div class="week-jobs__nums">' +
-        '<div><small>' + esc(T("Today's number", "رقم النهارده")) + "</small><strong>" + (j.rest ? "0" : j.quota) + "</strong><em>" + esc(j.rest ? T("Friday: rest", "الجمعة: راحة") : T("every working day", "كل يوم شغل")) + "</em></div>" +
-        '<div><small>' + esc(T("Done today", "اتعمل النهارده")) + "</small><strong>" + j.today + '</strong><span class="week-jobs__btns"><button type="button" data-jobs="-1" aria-label="' + esc(T("One less", "واحد أقل")) + '">−</button><button type="button" data-jobs="1">+1</button><button type="button" data-jobs="5">+5</button></span></div>' +
-        '<div><small>' + esc(T("This month", "الشهر ده")) + "</small><strong>" + j.done + '<i> / ' + j.target + "</i></strong><em>" + esc(T(j.left + " working days left", "فاضل " + j.left + " يوم شغل")) + "</em></div>" +
+        '<div><small>' + esc(T("Today's number", "رقم النهارده")) + "</small><strong>" + j.quota + "</strong><em>" + esc(j.rest ? T("Weekend: rest", "إجازة: راحة") : T("every working day", "كل يوم شغل")) + "</em></div>" +
+        '<div><small>' + esc(T("Done today", "اتعمل النهارده")) + "</small><strong>" + j.today + '</strong></div>' +
+        '<div><small>' + esc(T("This month", "الشهر ده")) + "</small><strong>" + j.done + '<i> / ' + j.target + "</i></strong><em>" + esc(T(j.more + " left · " + j.left + " working days", "فاضل " + j.more + " · " + j.left + " يوم شغل")) + "</em></div>" +
+        // the −/+1/+5 buttons: their own item, under Done today (a row of their own on a phone, tide.css)
+        '<span class="week-jobs__btns"><button type="button" data-jobs="-1" aria-label="' + esc(T("One less", "واحد أقل")) + '">−</button><button type="button" data-jobs="1">+1</button><button type="button" data-jobs="5">+5</button></span>' +
       "</div>" +
       '<div class="week-jobs__bar"><i style="width:' + pct + '%"></i></div>' +
-      '<p class="muted week-jobs__note">' + esc(T(j.daily + " a day, Friday off, makes " + j.target + " this month. Five good ones beat fifty rushed ones.", j.daily + " في اليوم والجمعة راحة يعني " + j.target + " الشهر ده. خمسة متعوب عليهم أحسن من خمسين على السريع.")) + "</p></div>";
+      '<p class="muted week-jobs__note">' + esc(T(j.daily + " a day on working days (weekend: " + wkN + "). " + j.left + " working days left this month × " + j.daily + " = " + j.more + " more to go. Five good ones beat fifty rushed ones.",
+        j.daily + " في اليوم في أيام الشغل (الإجازة: " + wkN + "). فاضل " + j.left + " يوم شغل في الشهر × " + j.daily + " = " + j.more + " كمان. خمسة متعوب عليهم أحسن من خمسين على السريع.")) + "</p></div>";
   }
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -645,8 +545,8 @@
      the week, and the first change makes today's own copy (W.dates[date]: myday + work + done), so
      the week itself is never touched. In the My week tab ("week") the card edits the week. */
   var mode = "week", viewOff = 0;   // in the Today tab: 0 = today, 1 = tomorrow
-  function viewDow() { return (((todayDow + viewOff) % 7) + 7) % 7; }
-  function todayKey() { return iso(new Date(Date.now() + viewOff * 864e5)); }
+  function viewDow() { return (((todayDow() + viewOff) % 7) + 7) % 7; }
+  function todayKey() { return iso(dayAt(viewOff)); }
   function curOv() { return mode === "today" && W.dates ? W.dates[todayKey()] || null : null; }
   function ensureOv() {
     if (mode !== "today") return null;
@@ -657,7 +557,7 @@
       W.dates[k] = { myday: W.myday.filter(function (x) { return onDay(x, viewDow()); }).map(copy),
         work: (W.days[tpl(viewDow())] || []).map(copy), done: {} };
       // keep two weeks of days
-      var cut = iso(new Date(Date.now() - 120 * 864e5)); Object.keys(W.dates).forEach(function (d) { if (d < cut) delete W.dates[d]; });
+      var cut = iso(dayAt(-120)); Object.keys(W.dates).forEach(function (d) { if (d < cut) delete W.dates[d]; });
     }
     return W.dates[k];
   }
@@ -669,12 +569,40 @@
   function drop1(id) { setMd(mdRows().filter(function (x) { return x.id !== id; })); setWork(work().filter(function (x) { return x.id !== id; })); }
   /* My week on today's square ticks the real day too (owner, 2026-12-15: "every task, done today") */
   function weekToday() { return mode !== "today" && W && iso(dateOf(sel)) === iso(new Date()); }
+  /* the owner's switches (2026-12-21), kept with the week: isha = warn about work after Isha (off: his plan
+     works after Isha); auto = an ended block counts as done unless he marks it missed (on) */
+  function opt(k) { var o = W && W.opts; return k === "auto" ? !(o && o.auto === false) : !!(o && o[k]); }
+  function setOpt(k, v) { if (!W.opts) W.opts = {}; W.opts[k] = v; save(); }
   function canTick() { return mode === "today" ? viewOff <= 0 : weekToday(); }
+  // a block's tick on the day on screen: "done" (ticked), "auto" (ended, counts as done), "miss" (✗), "" (open)
+  function tickState(id, end) {
+    var o = curOv() || (weekToday() && W.dates ? W.dates[iso(new Date())] : null), key = mode === "today" ? todayKey() : iso(new Date());
+    if (o && o.done && o.done[id]) return "done";
+    if (o && o.miss && o.miss[id]) return "miss";
+    var tk = iso(new Date()), nowM = new Date().getHours() * 60 + new Date().getMinutes();
+    return opt("auto") && end != null && !before(key) && (key < tk || (key === tk && end <= nowM)) ? "auto" : "";
+  }
+  function tickBtn(id, end, label) {
+    var st = tickState(id, end), on = st === "done" || st === "auto";
+    var tip = st === "auto" ? T("Counted as done (it ended). Tap: mark missed", "محسوب خلص (وقته خلص). دوس: فاتني") : st === "miss" ? T("Missed. Tap: done", "فاتني. دوس: خلصت") : st === "done" ? T("Done. Tap: undo", "خلصت. دوس: رجّعه") : label;
+    return '<button type="button" class="iconbtn day-tick' + (on ? " is-on" : "") + (st === "auto" ? " is-auto" : "") + (st === "miss" ? " is-miss" : "") + '" data-done="' + esc(id) + '" data-end="' + (end != null ? end : "") + '" aria-pressed="' + on + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (st === "miss" ? "✗" : on ? "✓" : "○") + "</button>";
+  }
   function isDone(id) { var o = curOv() || (weekToday() && W.dates ? W.dates[iso(new Date())] : null); return !!(o && o.done && o.done[id]); }
 
   /* ---------- storage ---------- */
   function adopt(d) {
     doc = d && typeof d === "object" && !Array.isArray(d) ? d : {};
+    BASE = doc.week && doc.week.days ? clone(doc.week) : null;   // the server's copy, before anything below changes it
+    /* No default week (the server could not be reached for it): keep the saved week as it is, run no
+       rebuild, and save nothing on our own. With no saved week either, an empty one that the next load
+       rebuilds (v 0) from the defaults. */
+    if (!DEF) {
+      if (doc.week && doc.week.days) W = doc.week;
+      else W = { v: 0, fresh1221: true, jobs: { daily: 5, log: {} }, meetings: [], myday: [], days: {} };
+      if (!Array.isArray(W.myday)) W.myday = [];
+      applyLbl();
+      return;
+    }
     // a first visit saves the new week straight away, so its rows keep the same ids
     if (doc.week && doc.week.days) W = doc.week; else { W = seed(); moved = true; }
     /* (owner, 2026-12-15) a clean start from Mon 21 Dec: everything the week card saved (week, modes, ticks, job log,
@@ -682,6 +610,20 @@
     if (!W.fresh1221) {
       if (doc.week && doc.week.days && !doc.weekBackup20261215) doc.weekBackup20261215 = JSON.parse(JSON.stringify(doc.week));
       W = seed(); W.fresh1221 = true; moved = true;
+    }
+    /* v35 → v36 (2026-12-21): no rebuild. Only the blocks that are still exactly the default (same name,
+       times, category and part, no own text) get the new prayer anchor; every block he changed stays as it is.
+       The same for today's and later days' own copies. */
+    if (W.v === 35 && WEEK_V === 36) {
+      var dk = function (x) { return [x.en, x.from, x.to, x.cat || "", x.sec || ""].join("|"); }, defA = {};
+      ["part", "full", "biz"].forEach(function (m) { var s0 = DEF.modes[m]; if (!s0) return;
+        (s0.myday || []).concat.apply(s0.myday || [], Object.keys(s0.days || {}).map(function (k) { return s0.days[k] || []; })).forEach(function (x) { if (x.anc) defA[dk(x)] = x.anc; });
+      });
+      var mig = function (rows) { (rows || []).forEach(function (x) { var a = defA[dk(x)]; if (a && !x.anc && (x.text == null || x.text === x.en)) x.anc = JSON.parse(JSON.stringify(a)); }); };
+      var migWeek = function (wk) { if (!wk) return; mig(wk.myday); Object.keys(wk.days || {}).forEach(function (k) { mig(wk.days[k]); }); };
+      migWeek(W); Object.keys(W.modes || {}).forEach(function (m) { migWeek(W.modes[m]); });
+      var tk0 = iso(new Date()); Object.keys(W.dates || {}).forEach(function (k) { if (k >= tk0 && W.dates[k]) { mig(W.dates[k].myday); mig(W.dates[k].work); } });
+      W.v = WEEK_V; moved = true;
     }
     // an older week is replaced by the new one; the job log is kept, and so is the old week (prev)
     if (W.v !== WEEK_V) {
@@ -734,45 +676,135 @@
       if (s5 && (s5.plan || s5.as === 1)) { if (none(s5)) delete W.dates["2026-12-05"]; else { delete s5.plan; delete s5.as; } moved = true; }
     }
   }
+  // the default week, from the server (behind the sign-in); null when it cannot be had
+  function getDefaults() {
+    if (DEF) return Promise.resolve(DEF);
+    return fetch("/api/ideas?desk=defaults", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { useDefaults(d); return DEF; }).catch(function () { return null; });
+  }
   function load(done) {
+    var defs = getDefaults();
     if (LOCAL) {
-      try { adopt(JSON.parse(localStorage.getItem(KEY) || "null")); } catch (e) { adopt(null); }
-      return done();
+      defs.then(function () {
+        try { adopt(JSON.parse(localStorage.getItem(KEY) || "null")); } catch (e) { adopt(null); }
+        done();
+      });
+      return;
     }
-    fetch(API, { cache: "no-store" }).then(function (r) {
-      if (r.status === 401) { host.innerHTML = '<div class="week-err"><b>🔒 ' + esc(T("Your sign-in ended, so your day could not load.", "الدخول بتاعك خلص، فاليوم ما اتحمّلش.")) + '</b><div class="week-err__acts"><button type="button" class="btn btn--sm" onclick="location.reload()">⟳ ' + esc(T("Sign in again", "ادخل تاني")) + "</button></div></div>"; return null; } // the page's own sign-in takes over
+    var data = fetch(API, { cache: "no-store" }).then(function (r) {
+      if (r.status === 401) { host.innerHTML = '<div class="week-err"><b>🔒 ' + esc(T("Your sign-in ended, so your day could not load.", "الدخول بتاعك خلص، فاليوم ما اتحمّلش.")) + '</b><div class="week-err__acts"><button type="button" class="btn btn--sm" data-reload>⟳ ' + esc(T("Sign in again", "ادخل تاني")) + "</button></div></div>"; return null; } // the page's own sign-in takes over
       rev = r.headers.get("X-Rev") || "";
       return r.status === 404 ? {} : r.json();
-    }).then(function (d) { if (d === null) return; adopt(d); done(); })
-      .catch(function () { adopt(null); rev = "offline"; status = T("Could not load your week. Changes will not be saved.", "الأسبوع ما اتحمّلش. التعديلات مش هتتحفظ."); done(); });
+    });
+    Promise.all([data, defs]).then(function (x) {
+      var d = x[0]; if (d === null) return;
+      adopt(d);
+      if (!DEF) status = T("The default week could not load: your saved week is shown as it is.", "الأسبوع الأساسي ما اتحمّلش: أسبوعك المحفوظ ظاهر زي ما هو.");
+      done();
+    }).catch(function () { adopt(null); rev = "offline"; status = T("Could not load your week. Changes will not be saved.", "الأسبوع ما اتحمّلش. التعديلات مش هتتحفظ."); done(); });
   }
   var saveQuiet = false;
   function bsave() { saveQuiet = true; try { save(); } finally { saveQuiet = false; } }   // the board: keep the data, skip the redraw
   function save() {
     doc.week = W;
     if (!saveQuiet) { gcSync(); if (nowHost) setTimeout(renderNow, 0); }
+    try { window.dispatchEvent(new CustomEvent("myweek:change")); } catch (e) {}   // the page (sky, day %) follows the ticks
     if (LOCAL) { try { localStorage.setItem(KEY, JSON.stringify(doc)); status = T("Saved", "اتحفظ"); } catch (e) { status = T("Could not save in this browser.", "ما اتحفظش في المتصفح ده."); } return; }
     if (rev === "offline") return;
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () { put(true); }, 400);
+    saveTimer = setTimeout(function () { put(); }, 400);
   }
-  function put(retry) {
+  /* Two devices (the phone and the laptop): the server refuses a save made on an old copy (409, with its own
+     copy). Then only this device's changes since the copy it last had (BASE) go on top of the server's copy,
+     block by block (by id) and day by day (by date key), and it saves again. A block changed on both sides
+     keeps the newer change (x.mt, stamped below when a change is saved) and a short note says so. Before,
+     the whole week of this device was put back, wiping what the other device had saved. */
+  var BASE = null, clashN = 0;
+  function clone(x) { return x == null ? x : JSON.parse(JSON.stringify(x)); }
+  function noMt(k, v) { return k === "mt" ? undefined : v; }
+  function same(a, b) { return JSON.stringify(a, noMt) === JSON.stringify(b, noMt); }
+  function isObj(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
+  function listy(a) { return Array.isArray(a) && a.every(function (x) { return isObj(x) && x.id != null; }); }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function merge3(b, m, t, info) {
+    if (same(m, b)) return clone(t);              // only the other side changed it (or nobody did)
+    if (same(t, b) || same(m, t)) return m;       // only this device changed it
+    if (listy(m) && listy(t) && (b == null || listy(b))) return mergeList(b || [], m, t, info);
+    if (isObj(m) && isObj(t)) {
+      if (m.id != null && m.id === t.id) { info.clash++; return (+t.mt || 0) > (+m.mt || 0) ? clone(t) : m; }   // one block, changed on both: the newer
+      var bo = isObj(b) ? b : {}, out = {}, keys = {};
+      Object.keys(m).concat(Object.keys(t)).forEach(function (k) { keys[k] = 1; });
+      Object.keys(keys).forEach(function (k) { var v = merge3(bo[k], m[k], t[k], info); if (v !== undefined) out[k] = v; });
+      return out;
+    }
+    info.clash++; return m;                       // one value (a number, a tick) changed both ways: this device's, the change being saved now
+  }
+  function mergeList(b, m, t, info) {
+    var ix = function (a) { var o = {}; a.forEach(function (x) { o[x.id] = x; }); return o; }, B0 = ix(b), M0 = ix(m), T0 = ix(t);
+    var ids = function (a, o) { return a.filter(function (x) { return has(o, x.id); }).map(function (x) { return x.id; }); };
+    var first = !same(ids(m, B0), ids(b, M0)) ? m : t, second = first === m ? t : m, order = first.map(function (x) { return x.id; });
+    second.forEach(function (x) { if (order.indexOf(x.id) < 0) order.push(x.id); });
+    var out = [];
+    order.forEach(function (id) {
+      var inB = has(B0, id), inM = has(M0, id), inT = has(T0, id);
+      if (inM && inT) out.push(merge3(B0[id], M0[id], T0[id], info));
+      else if (inM) { if (!inB) out.push(M0[id]); else if (!same(M0[id], B0[id])) { info.clash++; out.push(M0[id]); } }        // the other side deleted it: gone, unless changed here
+      else if (inT) { if (!inB) out.push(clone(T0[id])); else if (!same(T0[id], B0[id])) { info.clash++; out.push(clone(T0[id])); } }   // deleted here: gone, unless changed there
+    });
+    return out;
+  }
+  // a day both sides took their own copy of: its base is that copy as the old week made it
+  function mergeWeek(b, m, t, info) {
+    b = clone(b) || {};
+    if (m.dates && t.dates && b.days) {
+      b.dates = b.dates || {};
+      Object.keys(m.dates).forEach(function (k) {
+        if (!t.dates[k] || b.dates[k]) return;
+        var dow = new Date(k + "T12:00:00").getDay(), cp = function (x) { var o = clone(x); delete o.on; delete o.eve; delete o.noeve; return o; };
+        b.dates[k] = { myday: (b.myday || []).filter(function (x) { return onDay(x, dow); }).map(cp), work: (b.days[tpl(dow)] || []).map(cp), done: {} };
+      });
+    }
+    return merge3(b, m, t, info);
+  }
+  // every block changed since BASE gets the time of the change (mt), for a clash with another device
+  function stamp() {
+    var now = Date.now(), old = {};
+    var walk = function (w, f) {
+      if (!w) return;
+      (w.myday || []).forEach(function (x) { f("m", x); });
+      (w.meetings || []).forEach(function (x) { f("mt", x); });
+      Object.keys(w.days || {}).forEach(function (k) { (w.days[k] || []).forEach(function (x) { f("d" + k, x); }); });
+      Object.keys(w.dates || {}).forEach(function (k) { var o = w.dates[k] || {}; (o.myday || []).concat(o.work || []).forEach(function (x) { f(k, x); }); });
+    };
+    walk(BASE, function (p, x) { if (x && x.id) old[p + "|" + x.id] = x; });
+    walk(W, function (p, x) { if (x && x.id && !(old[p + "|" + x.id] && same(old[p + "|" + x.id], x))) x.mt = now; });
+  }
+  function put(tries) {
+    if (tries == null) tries = 2;
+    stamp();
+    var sent = clone(W);
     fetch(API, { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": rev }, body: JSON.stringify(doc) })
       .then(function (r) {
         var next = r.headers.get("X-Rev");
         if (r.status === 409) {
-          // the desk (or another device) saved first: keep its document, put this week on top, try once more
+          // the desk or another device saved first: its document, with this device's changes on top, again
           return r.json().then(function (d) {
             if (next) rev = next;
-            var mine = W, bk = doc.weekBackup20261215; doc = d && typeof d === "object" ? d : {}; doc.week = mine;
+            var theirs = d && typeof d === "object" && d.week && d.week.days ? d.week : null, info = { clash: 0 }, bk = doc.weekBackup20261215;
+            doc = d && typeof d === "object" && !Array.isArray(d) ? d : {};
+            if (theirs) { W = mergeWeek(BASE, W, theirs, info); BASE = clone(theirs); clashN += info.clash; applyLbl(); }
+            doc.week = W;
             if (bk && !doc.weekBackup20261215) doc.weekBackup20261215 = bk;
-            if (retry) return put(false);
+            if (!editing && !drag) render();
+            if (tries > 1) return put(tries - 1);
             throw new Error("conflict");
           });
         }
         if (!r.ok) throw new Error("save " + r.status);
         if (next) rev = next;
-        note(T("Saved", "اتحفظ"));
+        BASE = sent;
+        if (clashN) { clashN = 0; note(T("Saved · a block changed on another device too: the newer change was kept", "اتحفظ · بلوك اتغيّر على جهاز تاني كمان: خليت التعديل الأحدث")); }
+        else note(T("Saved", "اتحفظ"));
       })
       .catch(function () { note(T("Not saved. Check the connection.", "ما اتحفظش. شوف النت.")); });
   }
@@ -781,7 +813,7 @@
   /* ---------- drawing ---------- */
   function row(x, P) {
     var now = new Date(), hm = ("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2), nowM = now.getHours() * 60 + now.getMinutes();
-    var isToday = sel === todayDow;
+    var isToday = sel === todayDow();
     var live = isToday && x.from && x.to && hm >= x.from && hm < x.to;
     var past = isToday && x.to && hm >= x.to;
     if (editing === x.id) {
@@ -813,23 +845,25 @@
     else if (pm && live && x.pomo && pm.cycle) extra += '<em class="day-now' + (pm.focus ? "" : " day-now--break") + '">' + (pm.focus ? "🍅 " + esc(T("Focus", "تركيز")) : "☕ " + esc(T("Break", "بريك"))) + " · " + pm.cycle + "/" + pm.cycles + " · " + esc(T(pm.left + " min left", "فاضل " + pm.left + " دقيقة")) + "</em>";
     var t3 = topOf(x), t3d = TOP3.filter(function (t) { return t.k === t3; })[0];
     if (t3d) extra = ' <i class="day-tag day-tag--top3" style="--t3:' + t3d.c + '">⭐ ' + t3d.ico + " " + esc(T(t3d.en, t3d.ar)) + "</i>" + extra;
-    var dn = canTick() && isDone(x.id);
-    return '<li class="week-row has-cat' + (live ? " is-now" : "") + (past ? " is-past" : "") + (dn ? " is-done" : "") + '" data-id="' + x.id + '" style="--cat:' + CAT[cat].c + '">' +
+    var tst = canTick() ? tickState(x.id, x.to ? mins(x.to) : null) : "", dn = tst === "done" || tst === "auto";
+    return '<li class="week-row has-cat' + (live ? " is-now" : "") + (past ? " is-past" : "") + (dn ? " is-done" : "") + (tst === "auto" ? " is-auto" : "") + (tst === "miss" ? " is-miss" : "") + '" data-id="' + x.id + '" style="--cat:' + CAT[cat].c + '">' +
       '<button type="button" class="week-row__grip" data-drag aria-label="' + esc(T("Drag to move", "اسحب عشان تنقل")) + '" title="' + esc(T("Drag to move", "اسحب عشان تنقل")) + '">⠿</button>' +
       (x.from ? stub(x.from, x.to, cat, "", ownIco(x)) : '<b dir="ltr" class="cat-stub" style="--cat:' + CAT[cat].c + '" data-ico="' + CAT[cat].ico + '"><span class="cat-stub__ico">' + CAT[cat].ico + "</span><strong>--:--</strong></b>") +
       '<span><b class="day-title">' + esc(x.text || T(x.en, x.ar)) + "</b>" + extra + body + "</span>" +
       (live ? '<i class="badge">' + esc(T("now", "دلوقتي")) + "</i>" : "") +
-      '<span class="week-row__acts">' + t3Pick(x) + (canTick() ? '<button type="button" class="iconbtn day-tick' + (dn ? " is-on" : "") + '" data-done="' + x.id + '" aria-pressed="' + dn + '" title="' + esc(T("Done", "خلصت")) + '">' + (dn ? "✓" : "○") + "</button>" : "") + '<button type="button" class="iconbtn" data-edit aria-label="' + esc(T("Edit", "عدّل")) + '" title="' + esc(T("Edit", "عدّل")) + '">✎</button>' +
+      '<span class="week-row__acts">' + t3Pick(x) + (canTick() ? tickBtn(x.id, x.to ? mins(x.to) : null, T("Done", "خلصت")) : "") + '<button type="button" class="iconbtn" data-edit aria-label="' + esc(T("Edit", "عدّل")) + '" title="' + esc(T("Edit", "عدّل")) + '">✎</button>' +
       '<button type="button" class="iconbtn" data-del aria-label="' + esc(T("Delete", "امسح")) + '" title="' + esc(T("Delete", "امسح")) + '">✕</button></span></li>';
   }
 
+  // a fixed row's address (prayer, meeting, its prep, an open stretch), for the Now bar to scroll to
+  function fxKey(p) { return p.kind + ":" + (p.kind === "pray" ? p.k : p.id != null ? p.id : p.from); }
   function fixedRow(p) {
-    var now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), isToday = sel === todayDow && (mode !== "today" || viewOff === 0);
+    var now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), isToday = sel === todayDow() && (mode !== "today" || viewOff === 0);
     var live = isToday && nowM >= p.from && nowM < p.to, past = isToday && nowM >= p.to;
     var cls = { pray: "is-pray", meet: "is-meet", prep: "is-prep", gap: "is-gap" }[p.kind], ico = { pray: "🕌 ", meet: "🤝 ", prep: "📝 ", gap: p.cat === "rest" ? "🌿 " : "✦ " }[p.kind];
     var title = p.kind === "pray" ? T(p.en + " in the masjid" + (p.note && p.note[0] ? ": " + p.note[0] : ""), p.ar + " في المسجد" + (p.note && p.note[1] ? ": " + p.note[1] : "")) : T(p.en, p.ar);
     var cat = catOf(p);
-    return '<li class="week-row has-cat ' + cls + (live ? " is-now" : "") + (past ? " is-past" : "") + '" style="--cat:' + CAT[cat].c + '">' +
+    return '<li class="week-row has-cat ' + cls + (live ? " is-now" : "") + (past ? " is-past" : "") + '" data-fx="' + esc(fxKey(p)) + '" style="--cat:' + CAT[cat].c + '">' +
       (p.kind === "gap" ? '<span class="week-row__grip day-lock" title="' + esc(T("Fills itself: any time with no block", "بيتملا لوحده: أي وقت من غير بلوك")) + '">✦</span>' :
       '<span class="week-row__grip day-lock" title="' + esc(p.kind === "pray" ? T("Prayer is fixed: it follows the iqama", "الصلاة ثابتة: ماشية مع الإقامة") : T("Set by the client meeting", "متحدد بميعاد العميل")) + '">🔒</span>') +
       stub(p.from, p.to, cat, p.kind === "prep" ? " is-soft" : "") +
@@ -837,7 +871,7 @@
         (p.kind === "pray" ? ' <i class="day-tag">' + esc(T("no work", "مفيش شغل")) + "</i>" : "") + "</span>" +
       (live ? '<i class="badge">' + esc(T("now", "دلوقتي")) + "</i>" : "") +
       (p.kind === "meet" && p.link ? '<a class="btn btn--ghost btn--sm" href="' + esc(p.link) + '" target="_blank" rel="noopener">🔗 ' + esc(T("Join", "ادخل")) + "</a>" : "") +
-      (canTick() && p.kind === "pray" ? '<span class="week-row__acts"><button type="button" class="iconbtn day-tick' + (isDone("pray:" + p.k) ? " is-on" : "") + '" data-done="pray:' + p.k + '" title="' + esc(T("Prayed", "صليت")) + '">' + (isDone("pray:" + p.k) ? "✓" : "○") + "</button></span>" : "") +
+      (canTick() && p.kind === "pray" ? '<span class="week-row__acts">' + tickBtn("pray:" + p.k, p.to, T("Prayed", "صليت")) + "</span>" : "") +
       (p.kind === "meet" && p.mine ? '<span class="week-row__acts"><button type="button" class="iconbtn" data-meet-del="' + esc(p.id) + '" aria-label="' + esc(T("Delete the meeting", "امسح الميعاد")) + '" title="' + esc(T("Delete the meeting", "امسح الميعاد")) + '">✕</button></span>' : "") +
       "</li>";
   }
@@ -853,9 +887,35 @@
   }
   function rowsOf(dow) {
     var o = mode === "today" && dow === viewDow() ? curOv() : null;
-    if (o) return o.myday.concat(o.work);
-    return W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []);
+    if (o) return anchorRows(o.myday.concat(o.work), dow, todayKey());
+    return anchorRows(W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow);
   }
+  /* Anchored blocks (v36, 2026-12-21): a block next to a prayer carries anc (api/_lib/week-default.js) and
+     its from / to are worked out here from that day's prayer windows, every time the day is drawn or
+     counted. A block a prayer leaves less than 5 min for is off that day (zero length, x._z). A block whose
+     time the owner sets by hand (edit, a clash fix, Auto-fix, quick add) loses its anchor and stays put. */
+  function anchorRows(rows, dow, key) {
+    var P = null;
+    rows.forEach(function (x) {
+      var a = x && x.anc; if (!a || typeof a !== "object") return;
+      if (!P) { P = {}; prayers(dow, key).forEach(function (p) { P[p.k] = p; }); }
+      var s = a.after && P[a.after] ? P[a.after].to + (+a.gap || 0) : null;
+      // gap: the minutes after the prayer (or before it, for a block with only before); gb: before it, when both
+      var e = a.before && P[a.before] ? P[a.before].from - (a.gb != null ? +a.gb : a.after ? 0 : +a.gap || 0) : null;
+      var f0 = a.from ? mins(a.from) : null, t0 = a.to ? mins(a.to) : null;
+      var st = s != null ? (f0 != null ? Math.max(s, f0) : s) : f0;
+      var en = e != null ? (t0 != null ? Math.min(e, t0) : e) : null;
+      if (st == null && en != null && a.len) st = en - a.len;
+      if (en == null && st != null) en = a.len ? (t0 != null ? Math.min(st + a.len, t0) : st + a.len) : t0;
+      if (st == null || en == null) return;
+      var off = en - st < 5;
+      Object.defineProperty(x, "_z", { value: off, writable: true, configurable: true, enumerable: false });
+      x.from = hhmm(st); x.to = hhmm(off ? st : Math.min(1439, en));
+    });
+    return rows;
+  }
+  function unanchor(x) { if (x && x.anc) { delete x.anc; if (x._z) x._z = false; } }
+  function live0(x) { return !x._z; }
   // minutes per category over the 24 hours of a day: the rows, prayers and meetings on top, sleep around them
   function dayMinutes(dow) {
     var map = new Array(1440), out = {};
@@ -863,7 +923,7 @@
     var rows = rowsOf(dow);
     // a block with an estimate: its work first, the rest of it is buffer
     rows.forEach(function (x) {
-      if (!x.from || !x.to) return;
+      if (!x.from || !x.to || x._z) return;
       var a = mins(x.from), b = mins(x.to), its = Array.isArray(x.items) ? x.items : [];
       var work = its.length ? its.reduce(function (n, y) { return n + (+y.est || 0); }, 0) : (+x.est || 0);
       var c = catOf(x), bc = c === "learn" ? "bufLearn" : c === "fitness" ? "bufSport" : null;
@@ -921,11 +981,16 @@
   function hm2(n) { n = Math.round(n); var h = Math.floor(Math.abs(n) / 60), m = Math.abs(n) % 60; return (n < 0 ? "−" : "") + (h ? h + T("h", "س") : "") + (h && m ? " " : "") + (m || !h ? m + T("m", "د") : ""); }
   function planOf(key) {
     var d = new Date(key + "T12:00:00"), dow = d.getDay(), o = W.dates && W.dates[key];
-    var rows = o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []);
+    var rows = anchorRows(o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow, key);
     var items = [];
     rows.forEach(function (x) { if (x.from && x.to && mins(x.to) > mins(x.from)) items.push({ id: x.id, cat: catOf(x), top: topOf(x), a: mins(x.from), b: mins(x.to) }); });
     prayers(dow).forEach(function (p) { items.push({ id: "pray:" + p.k, cat: "deen", top: "deen", a: p.from, b: p.to }); });
-    return { items: items, done: (o && o.done) || {}, own: !!o };
+    /* (2026-12-21) done = ticked ✓, or (switch "auto", on) ended and not marked missed ✗; the same for prayers.
+       Every count reads this: progress, Top 3, plan vs real, the quarter, MyWeek.pct (time.js Days / Numbers). */
+    var real = (o && o.done) || {}, miss = (o && o.miss) || {}, eff = {}, nowM = new Date().getHours() * 60 + new Date().getMinutes(), tk = iso(new Date());
+    var au = opt("auto") && key <= tk && !before(key);
+    items.forEach(function (x) { if (real[x.id]) eff[x.id] = real[x.id]; else if (au && !miss[x.id] && (key < tk || x.b <= nowM)) eff[x.id] = "auto"; });
+    return { items: items, done: eff, real: real, miss: miss, own: !!o };
   }
   function tally(pl, upto, into) {
     var t = into || {};
@@ -964,7 +1029,7 @@
   function rgSet(from, to) { RG = { from: from, to: to, open: true }; try { localStorage.setItem("week.rg", JSON.stringify(RG)); } catch (e) {} }
   function rangePanel() {
     var today = iso(new Date());
-    if (!RG.from || !RG.to) { RG.from = iso(new Date(Date.now() - 6 * 864e5)); RG.to = today; }
+    if (!RG.from || !RG.to) { RG.from = iso(dayAt(-6)); RG.to = today; }
     var from = RG.from < PLAN_START ? PLAN_START : RG.from, to = RG.to > today ? today : RG.to, t = {}, days = [];
     for (var d = new Date(from + "T12:00:00"); iso(d) <= to && days.length < 120; d.setDate(d.getDate() + 1)) {
       var k = iso(d), pl = planOf(k), upto = k === today ? (new Date().getHours() * 60 + new Date().getMinutes()) : 1440, one = tally(pl, upto);
@@ -974,7 +1039,7 @@
     }
     var q = function (lbl, a, b) { return '<button type="button" class="btn btn--ghost btn--sm' + (RG.from === a && RG.to === b ? " is-on" : "") + '" data-rg="' + a + "|" + b + '">' + esc(lbl) + "</button>"; };
     var now = new Date(), wd = (now.getDay() + 1) % 7; // weeks start on Saturday
-    var ws = iso(new Date(Date.now() - wd * 864e5)), lws = iso(new Date(Date.now() - (wd + 7) * 864e5)), lwe = iso(new Date(Date.now() - (wd + 1) * 864e5));
+    var ws = iso(dayAt(-wd)), lws = iso(dayAt(-(wd + 7))), lwe = iso(dayAt(-(wd + 1)));
     var ms = today.slice(0, 8) + "01";
     var list = days.slice().reverse().map(function (x) {
       var base = x.k === today ? x.due : x.plan, pct = base ? Math.round(x.done / base * 100) : 0, dd = new Date(x.k + "T12:00:00");
@@ -982,7 +1047,7 @@
         '<i class="pvr-bar"><b style="width:' + Math.min(100, pct) + '%"></b></i><em>' + hm2(x.done) + " / " + hm2(base) + " · " + pct + "%</em></button></li>";
     }).join("");
     return '<details class="pvr-box pvr-range"' + (RG.open ? " open" : "") + ' data-rg-box><summary>📈 ' + esc(T("Plan vs real: weeks or any dates", "الخطة والحقيقة: أسابيع أو أي تواريخ")) + "</summary>" +
-      '<div class="pvr-range__bar">' + q(T("This week", "الأسبوع ده"), ws, today) + q(T("Last week", "الأسبوع اللي فات"), lws, lwe) + q(T("Last 7 days", "آخر 7 أيام"), iso(new Date(Date.now() - 6 * 864e5)), today) + q(T("This month", "الشهر ده"), ms, today) +
+      '<div class="pvr-range__bar">' + q(T("This week", "الأسبوع ده"), ws, today) + q(T("Last week", "الأسبوع اللي فات"), lws, lwe) + q(T("Last 7 days", "آخر 7 أيام"), iso(dayAt(-6)), today) + q(T("This month", "الشهر ده"), ms, today) +
       '<label>' + esc(T("From", "من")) + ' <input type="date" data-rg-from value="' + RG.from + '"></label><label>' + esc(T("To", "لـ")) + ' <input type="date" data-rg-to value="' + RG.to + '"></label></div>' +
       (days.length ? pvrTable(t, true) + '<p class="muted pvr__note">' + esc(T(days.length + (days.length === 1 ? " day" : " days") + ". Today counts what was due by now. Tap a day to open it.", days.length + " يوم. النهارده محسوب لحد دلوقتي. دوس على أي يوم تفتحه.")) + '</p><ul class="pvr-days">' + list + "</ul>"
         : '<p class="muted">' + esc(T("Nothing to compare yet: the plan starts on 26 Nov.", "مفيش حاجة تتقارن لسه: الخطة بدأت 26 نوفمبر.")) + "</p>") + "</details>";
@@ -995,28 +1060,28 @@
   function clashes(dow) {
     var M = meetings(dow).filter(function (p) { return p.kind === "meet"; }), out = [];
     rowsOf(dow).forEach(function (x) {
-      if (!x.from || !x.to) return;
+      if (!x.from || !x.to || x._z) return;
       var a = mins(x.from), b = mins(x.to);
-      M.forEach(function (p) { var pa = p.from - 30; if (a < p.to && b > pa) out.push({ x: x, p: p, a: a, b: b, pa: pa }); });
+      M.forEach(function (p) { var pa = p.from - (p.prep || 0); if (a < p.to && b > pa) out.push({ x: x, p: p, a: a, b: b, pa: pa }); });
     });
     // the day's rules (owner, 2026-11-26): the morning routine ends before work at 7 AM; work is 7 AM – 7 PM; no work after 7 PM
-    var WORKC = /^(office|job|client|udacity|product|system|content|agents|biz|plan)$/, rules = [];
+    var WORKC = /^(office|job|client|udacity|product|system|content|agents|biz|plan)$/, rules = [], ishaRule = opt("isha");
     // owner, 2026-11-27: work is 7 AM until Isha, and never after it; a morning with the gym in it runs to 8:30
     var mIds = {}, mEnd = 510, wEnd = workEnd(dow); mdRows().forEach(function (x) { if (x.sec === "m") mIds[x.id] = 1; });
     rowsOf(dow).forEach(function (x) { if (mIds[x.id] && catOf(x) === "fitness") mEnd = 510; });
     rowsOf(dow).forEach(function (x) {
-      if (!x.from || !x.to) return;
+      if (!x.from || !x.to || x._z) return;
       var a = mins(x.from), b = mins(x.to);
       if (mIds[x.id] && b > mEnd) rules.push({ x: x, a: a, b: b, at: mEnd, morn: 1, why: T("Morning routine runs past " + ap(mEnd) + ", when work starts", "روتين الصبح داخل في وقت الشغل (بعد " + ap(mEnd) + ")") });
-      else if (WORKC.test(catOf(x)) && b > wEnd) rules.push({ x: x, a: a, b: b, at: wEnd, why: T("Work after Isha", "شغل بعد العشا") });
+      else if (ishaRule && WORKC.test(catOf(x)) && b > wEnd) rules.push({ x: x, a: a, b: b, at: wEnd, why: T("Work after Isha", "شغل بعد العشا") });
     });
-    M.forEach(function (p) { if (p.to > wEnd && WORKC.test(catOf(p))) rules.push({ p: p, a: p.from, b: p.to, why: T("A meeting after Isha", "ميعاد بعد العشا") }); });
+    M.forEach(function (p) { if (ishaRule && p.to > wEnd && WORKC.test(catOf(p))) rules.push({ p: p, a: p.from, b: p.to, why: T("A meeting after Isha", "ميعاد بعد العشا") }); });
     /* owner, 2026-12-15: "in masjid times no work or anything, even client work". A block may hold a prayer whole
        (it pauses for it, and its hours already leave it out), but nothing may start or end inside one, and no meeting
        may touch one. Islamic, sleep and masjid blocks are the prayer's own. */
     var PR = prayers(dow), OWN = /^(deen|sleep|bufSleep)$/;
     rowsOf(dow).forEach(function (x) {
-      if (!x.from || !x.to || OWN.test(catOf(x)) || /masjid|mosque|مسجد|جامع/i.test((x.text || "") + (x.en || "") + (x.ar || ""))) return;
+      if (!x.from || !x.to || x._z || OWN.test(catOf(x)) || /masjid|mosque|مسجد|جامع/i.test((x.text || "") + (x.en || "") + (x.ar || ""))) return;
       var a = mins(x.from), b = mins(x.to);
       PR.forEach(function (p) { if (a < p.to && b > p.from && !(a < p.from && b > p.to)) out.push({ x: x, p: p, a: a, b: b, pa: p.from, pray: 1 }); });
     });
@@ -1088,7 +1153,7 @@
             else op.kind = "drop";
           }
         }
-        if (op.kind === "drop") drop1(x.id); else { x.from = hhmm(op.from); x.to = hhmm(op.to); }
+        if (op.kind === "drop") drop1(x.id); else { unanchor(x); x.from = hhmm(op.from); x.to = hhmm(op.to); }
         ops.push(op);
       }
       var c2 = clashes(sel), ttl = function (p) { return T(p.en, p.ar).replace(/^📅 |^🎯 /, ""); };
@@ -1126,7 +1191,7 @@
     if (!AF) return; ensureOv(); var done = 0;
     AF.ops.forEach(function (o, i) {
       if (!AF.on[i]) return; var x = find(o.id); if (!x) return;
-      if (o.kind === "drop") drop1(o.id); else { x.from = hhmm(o.from); x.to = hhmm(o.to); }
+      if (o.kind === "drop") drop1(o.id); else { unanchor(x); x.from = hhmm(o.from); x.to = hhmm(o.to); }
       done++;
     });
     afEl.hidden = true; AF = null; sfx && sfx("pop"); save(); render();
@@ -1238,7 +1303,8 @@
     var pl = planOf(key), can = mode === "today" ? viewOff <= 0 : isT, q = quarterTally();
     var dd = new Date(key + "T12:00:00"), dname = T(DAY[dd.getDay()].en, DAY[dd.getDay()].ar) + " " + dd.getDate();
     var pc = function (a, b) { return b ? Math.min(100, Math.round(a / b * 100)) : 0; };
-    var cards = TOP3.map(function (t) {
+    // (2026-12-21) only what has blocks on this day: no "Media 0 of 0" on a day without media
+    var cards = TOP3.filter(function (t) { return pl.items.some(function (x) { return x.top === t.k; }); }).map(function (t) {
       var its = pl.items.filter(function (x) { return x.top === t.k; }), n = its.length, dn = its.filter(function (x) { return pl.done[x.id]; }).length;
       var on = n > 0 && dn === n, qq = q.per[t.k], p = pc(dn, n), plm = its.reduce(function (a, x) { return a + x.b - x.a; }, 0);
       return '<div class="t3' + (on ? " is-on" : "") + '" style="--t3:' + t.c + '">' +
@@ -1249,12 +1315,12 @@
     }).join("");
     return '<section class="t3-box"><div class="t3-box__h"><b>⭐ ' + esc(isT ? T("Top 3 today", "أهم 3 النهارده") : T("Top 3 · " + dname, "أهم 3 · " + dname)) + "</b><span>" +
       esc(T("Quarter so far, all blocks", "الربع لحد دلوقتي، كل البلوكات")) + ' <b class="t3-box__all">' + pc(q.all.done, q.all.due) + '%</b><span class="t3__bar t3__bar--all"><i style="width:' + pc(q.all.done, q.all.due) + '%"></i></span></span></div>' +
-      '<div class="t3-grid">' + cards + "</div>" +
+      (cards ? '<div class="t3-grid">' + cards + "</div>" : '<p class="muted t3-note">' + esc(T("No Top 3 blocks on this day.", "مفيش بلوكات من أهم 3 اليوم ده.")) + "</p>") +
       (!can && mode !== "today" ? '<p class="muted t3-note">🕒 ' + esc(T("You can tick these on the day itself (today here, or any day in the Today tab).", "تقدر تعلّم عليهم في اليوم نفسه (النهارده هنا، أو أي يوم من تاب النهارده).")) + "</p>" : "") +
       '<p class="muted t3-note">' + esc(T("Turn one on and all its blocks below get ticked; tick them all below and it turns on. To put a block in a Top 3 (or take it out), edit it ✎.", "شغّل واحد وكل بلوكاته تحت تتعلّم؛ علّم عليهم كلهم تحت وهو يشتغل لوحده. عشان تحط بلوك في أهم 3 (أو تشيله)، عدّله ✎.")) + "</p></section>";
   }
   function progressPanel(groups, nowM) {
-    var ov = curOv(), done = (ov && ov.done) || {}, items = [];
+    var done = planOf(todayKey()).done, items = [];
     ["m", "w", "f"].forEach(function (k) { groups[k].forEach(function (g) {
       if (g.p && g.p.kind === "pray") items.push({ id: "pray:" + g.p.k, from: g.p.from, to: g.p.to });
       else if (g.x && g.x.from && g.x.to) items.push({ id: g.x.id, from: mins(g.x.from), to: mins(g.x.to) });
@@ -1331,7 +1397,7 @@
     WK.forEach(function (n) {
       var map = {}, P = prayers(n);
       W.myday.filter(function (x) { return onDay(x, n); }).concat(W.days[tpl(n)] || []).forEach(function (x) {
-        if (!x.from || !x.to) return; var c = rowKey(catOf(x)); if (!c) return;
+        if (!x.from || !x.to || x._z) return; var c = rowKey(catOf(x)); if (!c) return;
         for (var m = mins(x.from); m < mins(x.to); m++) if (!P.some(function (p) { return m >= p.from && m < p.to; })) map[m] = c;
       });
       per[n] = {}; dayTot[n] = 0;
@@ -1340,7 +1406,7 @@
     var all = WK.reduce(function (a, n) { return a + dayTot[n]; }, 0), goal = HT.reduce(function (a, r) { return a + r[1]; }, 0);
     var mark = function (got, want) { return Math.abs(got - want * 60) <= 6 ? " is-ok" : " is-off"; };
     return '<section class="wkh"><h3>📅 ' + esc(T("The week in hours", "الأسبوع بالساعات")) + '</h3><div class="wkh__scroll"><table><thead><tr><th></th>' +
-      WK.map(function (n) { return '<th class="' + (n === todayDow ? "is-today" : "") + '">' + esc(T(DAY[n].en, DAY[n].ar)) + "</th>"; }).join("") +
+      WK.map(function (n) { return '<th class="' + (n === todayDow() ? "is-today" : "") + '">' + esc(T(DAY[n].en, DAY[n].ar)) + "</th>"; }).join("") +
       "<th>" + esc(T("Week", "الأسبوع")) + "</th><th>" + esc(T("Target", "الهدف")) + "</th></tr></thead><tbody>" +
       HT.map(function (r) {
         var c = r[0];
@@ -1605,14 +1671,117 @@
     return '<div class="wk-end"><span>🌿 ' + esc(T("My weekend", "الإجازة بتاعتي")) + '</span><div class="tp__tabs">' + b("auto", autoLbl) + b("fri", T("Friday", "الجمعة")) + b("sun", T("Sunday", "الأحد")) + "</div></div>";
   }
   function render() {
+    var qa = host.querySelector("[data-qa] input"), qv = qa ? qa.value : "", qf = !!qa && document.activeElement === qa, qs = qf ? [qa.selectionStart, qa.selectionEnd] : null;
     try { renderDay(); }
     catch (err) {
       try { console.error("My week:", err); } catch (x) {}
       host.innerHTML = '<div class="week-err"><b>⚠️ ' + esc(T("This part could not be drawn", "الجزء ده ما اتعرضش")) + '</b><code dir="ltr">' + esc(String(err && err.message || err)) + "</code>" +
         '<div class="week-err__acts"><button type="button" class="btn btn--ghost btn--sm" data-view="0">☀️ ' + esc(T("Back to today", "ارجع للنهارده")) + "</button>" +
         (W && W.dates && W.dates[todayKey()] ? '<button type="button" class="btn btn--ghost btn--sm" data-reset-today>↺ ' + esc(T("Take this day from the week again", "رجّع اليوم ده زي الأسبوع")) + "</button>" : "") +
-        '<button type="button" class="btn btn--ghost btn--sm" onclick="location.reload()">⟳ ' + esc(T("Reload", "اعمل ريفريش")) + "</button></div></div>";
+        '<button type="button" class="btn btn--ghost btn--sm" data-reload>⟳ ' + esc(T("Reload", "اعمل ريفريش")) + "</button></div></div>";
     }
+    if (qv || qf) { var q2 = host.querySelector("[data-qa] input"); if (q2) { q2.value = qv; if (qf) { try { q2.focus({ preventScroll: true }); q2.setSelectionRange(qs[0], qs[1]); } catch (e) {} } } }
+  }
+
+  /* ⏱ Now (audit item 9): the block on now sits ~9 screens down Today, so a small bar at the top of the day
+     says what it is, how long is left, ○ ticks it (the same as the row's ○), and the title scrolls to it.
+     Nothing on now: the next block and when. It sticks to the top while the day scrolls. */
+  function nowBar(groups, nowM) {
+    var cur = null, nxt = null, rank = function (g) { return g.p ? (g.p.kind === "gap" ? 3 : g.p.kind === "pray" ? 0 : 1) : 2; };
+    ["m", "w", "f"].forEach(function (k) { groups[k].forEach(function (g) {
+      var a = g.p ? g.p.from : g.x.from ? mins(g.x.from) : null, z = g.p ? g.p.to : g.x.to ? mins(g.x.to) : null;
+      if (a == null || z == null || z <= a) return;
+      if (nowM >= a && nowM < z) { if (!cur || rank(g) < rank(cur.g)) cur = { g: g, a: a, z: z }; }
+      else if (a > nowM && (!g.p || g.p.kind !== "gap") && (!nxt || a < nxt.a)) nxt = { g: g, a: a, z: z };
+    }); });
+    var it0 = cur || nxt; if (!it0) return "";
+    var g = it0.g, title = g.p ? (g.p.kind === "pray" ? "🕌 " : "") + T(g.p.en, g.p.ar) : g.x.text || T(g.x.en, g.x.ar);
+    var go = g.p ? "fx:" + fxKey(g.p) : "id:" + g.x.id, tick = g.p ? (g.p.kind === "pray" ? "pray:" + g.p.k : "") : g.x.id, dn = tick && isDone(tick);
+    var when = cur ? T(howLong(nowM, it0.z) + " left", "فاضل " + howLong(nowM, it0.z)) : T(ap(it0.a) + " · in " + howLong(nowM, it0.a), ap(it0.a) + " · كمان " + howLong(nowM, it0.a));
+    return '<div class="now-bar' + (cur ? "" : " is-next") + (dn ? " is-done" : "") + '" style="--cat:' + CAT[catOf(g.p || g.x)].c + '">' +
+      '<b class="now-bar__lbl">' + esc(cur ? T("Now", "دلوقتي") : T("Next", "الجاي")) + "</b>" +
+      '<button type="button" class="now-bar__go" data-now-go="' + esc(go) + '" title="' + esc(T("Show it in the day", "وريهولي في اليوم")) + '">' + esc(title) + "</button>" +
+      '<span class="now-bar__left">' + esc(when) + "</span>" +
+      (tick && cur && canTick() ? '<button type="button" class="now-bar__tick' + (dn ? " is-on" : "") + '" data-done="' + esc(tick) + '" aria-pressed="' + !!dn + '" aria-label="' + esc(g.p ? T("Prayed", "صليت") : T("Done", "خلصت")) + '">' + (dn ? "✓" : "○") + '<span class="now-bar__w"> ' + esc(g.p ? T("Prayed", "صليت") : T("Done", "خلصت")) + "</span></button>" : "") +
+      // ▶ Focus (2026-12-21): the page (time.js) opens its Focus timer on the block on now
+      (cur && !(g.p && g.p.kind === "pray") ? '<button type="button" class="now-bar__focus" data-now-focus="' + esc(g.x ? g.x.id : fxKey(g.p)) + '" data-focus-left="' + Math.max(1, it0.z - nowM) + '" data-focus-title="' + esc(g.p ? T(g.p.en, g.p.ar) : g.x.text || T(g.x.en, g.x.ar)) + '" aria-label="' + esc(T("Focus on this block", "ركّز على البلوك ده")) + '" title="' + esc(T("Focus on this block (F)", "ركّز على البلوك ده (F)")) + '">▶<span> ' + esc(T("Focus", "ركّز")) + "</span></button>" : "") +
+      '<button type="button" class="btn btn--primary btn--sm" data-al-stop' + (adhanAud ? "" : " hidden") + ">⏹ " + esc(T("Stop", "وقّف")) + "</button></div>";
+  }
+  /* Quick add (audit item 10): one line at the top of the day. The block goes in the next free stretch of
+     the day on screen (from now on today), 30 min unless the text ends with a length ("call the bank 15m",
+     "1h"), through the same path as "+ Add a time": this day's own copy, then saved. */
+  var qaMsg = null;   // what the last quick add did, under the field for a few seconds (the save's "Saved" takes the status line)
+  function qaForm() {
+    var msg = qaMsg && Date.now() - qaMsg.at < 15000 ? '<small class="qa__msg' + (qaMsg.bad ? " is-bad" : "") + '" role="status">' + esc(qaMsg.t) + "</small>" : "";
+    return '<form class="qa" data-qa><input type="text" name="qa" maxlength="140" autocomplete="off" enterkeyhint="done" placeholder="' +
+      esc(viewOff === 0 ? T("Add to today (30 min)…", "ضيف للنهارده (نص ساعة)…") : T("Add to this day (30 min)…", "ضيف لليوم ده (نص ساعة)…")) +
+      '" title="' + esc(T("Goes in the next free time, 30 min; end with 15m or 1h for another length", "بيتحط في أول وقت فاضي، نص ساعة؛ اكتب في الآخر 15m أو 1h لمدة تانية")) + '" aria-label="' + esc(T("Add a block", "ضيف بلوك")) + '"><button type="submit" class="btn btn--primary btn--sm">+ ' + esc(T("Add", "ضيف")) + "</button>" + msg + "</form>";
+  }
+  function qaAdd(text) {
+    var len = 30, m = text.match(/\s+(\d{1,3})\s*(m|min|mins|h|hr|hrs|د|دقيقة|س|ساعة)\.?$/i);
+    if (m) { len = /^(h|hr|hrs|س|ساعة)$/i.test(m[2]) ? +m[1] * 60 : +m[1]; text = text.slice(0, m.index).trim(); }
+    len = Math.max(5, Math.min(480, len || 30));
+    if (!text) return;
+    var dow = sel, busy = [];
+    mdRows().filter(function (x) { return onDay(x, dow); }).concat(work()).forEach(function (x) { if (x.from && x.to && mins(x.to) > mins(x.from)) busy.push([mins(x.from), mins(x.to)]); });
+    prayers(dow).concat(meetings(dow)).forEach(function (p) { busy.push([p.from, p.to]); });
+    busy.sort(function (a, b) { return a[0] - b[0]; });
+    var ends = mdRows().filter(function (x) { return x.sec === "f" && x.to && onDay(x, dow); }).map(function (x) { return mins(x.to); });
+    var bed = ends.length ? Math.max.apply(null, ends) : 1350;
+    var n = new Date(), t = viewOff === 0 ? Math.ceil((n.getHours() * 60 + n.getMinutes()) / 5) * 5 : (busy.length ? busy[0][0] : 360);
+    for (var guard = 0, moved1 = true; moved1 && guard < 200; guard++) {
+      moved1 = false;
+      for (var i = 0; i < busy.length; i++) if (busy[i][0] < t + len && busy[i][1] > t) { t = Math.ceil(busy[i][1] / 5) * 5; moved1 = true; }
+    }
+    if (t + len > bed || t + len > 1439) return qaSqueeze(text, len);
+    ensureOv();
+    var sec = t < 420 ? "m" : t < workEnd(dow) ? "w" : "f", x = { id: uid(), sec: sec, from: hhmm(t), to: hhmm(t + len), text: text.slice(0, 140) };
+    (sec === "w" ? work() : mdRows()).push(x);
+    qaMsg = { at: Date.now(), t: T("✓ Added: " + text + " · " + ap(t) + " – " + ap(t + len), "✓ اتضاف: " + text + " · " + ap(t) + " – " + ap(t + len)) };
+    save(); render();
+    var li = host.querySelector('.week-row[data-id="' + x.id + '"]'); if (li) li.classList.add("is-new");
+  }
+  /* (2026-12-21) a fully planned day: the new block takes the first free-time / rest block (now or later)
+     that has room, and that block gets shorter (split around it when it starts later). No such block: an
+     untimed "📥 Inbox" item at the top of the day, with Plan it. Either way the line under the field says what happened. */
+  var FREEC = /^(rest|wife|family|friends|me)$/;
+  function qaSqueeze(text, len) {
+    var dow = sel, n = new Date(), nowR = viewOff === 0 ? Math.ceil((n.getHours() * 60 + n.getMinutes()) / 5) * 5 : 0;
+    var rows = mdRows().filter(function (x) { return onDay(x, dow) && !x._z && x.from && x.to; }).concat(work().filter(function (x) { return !x._z && x.from && x.to; }));
+    var hard = prayers(dow).concat(meetings(dow)).map(function (p) { return [p.from, p.to]; })
+      .concat(rows.filter(function (x) { return !FREEC.test(catOf(x)); }).map(function (x) { return [mins(x.from), mins(x.to)]; }));
+    var ok = function (a, b) { return hard.every(function (q) { return b <= q[0] || a >= q[1]; }); };
+    var cand = rows.filter(function (x) { return FREEC.test(catOf(x)) && mins(x.to) - Math.max(mins(x.from), nowR) >= len; }).sort(function (a, b) { return mins(a.from) - mins(b.from); });
+    for (var i = 0; i < cand.length; i++) {
+      var f = cand[i], a0 = mins(f.from), b0 = mins(f.to);
+      for (var t = Math.ceil(Math.max(a0, nowR) / 5) * 5; t + len <= b0; t += 5) {
+        if (!ok(t, t + len)) continue;
+        ensureOv(); var fx = find(f.id); if (!fx) break;
+        unanchor(fx);
+        if (t <= a0) { fx.from = hhmm(t + len); if (b0 - (t + len) < 5) drop1(fx.id); }
+        else { fx.to = hhmm(t); if (b0 - (t + len) >= 15) { var rest = JSON.parse(JSON.stringify(fx)); rest.id = uid(); rest.from = hhmm(t + len); rest.to = hhmm(b0); (work().indexOf(fx) > -1 ? work() : mdRows()).push(rest); } }
+        var sec = t < 420 ? "m" : t < workEnd(dow) ? "w" : "f", x = { id: uid(), sec: sec, from: hhmm(t), to: hhmm(t + len), text: text.slice(0, 140) };
+        (sec === "w" ? work() : mdRows()).push(x);
+        qaMsg = { at: Date.now(), t: T("✓ Added: " + text + " · " + ap(t) + " – " + ap(t + len) + " (taken from " + (f.text || f.en) + ")", "✓ اتضاف: " + text + " · " + ap(t) + " – " + ap(t + len) + " (من وقت " + (f.text || f.ar || f.en) + ")") };
+        save(); render();
+        var li = host.querySelector('.week-row[data-id="' + x.id + '"]'); if (li) li.classList.add("is-new");
+        return;
+      }
+    }
+    ensureOv();
+    mdRows().push({ id: uid(), sec: "f", inbox: 1, text: text.slice(0, 140) });
+    qaMsg = { at: Date.now(), bad: true, t: T("No free " + howLong(0, len) + " left in this day: it is in 📥 Inbox at the top. Plan it when there is room.", "مفيش " + howLong(0, len) + " فاضية في اليوم ده: اتحطت في 📥 الوارد فوق. خطّطلها لما يبقى فيه وقت.") };
+    save(); render();
+  }
+  // the day's untimed Inbox items (from a quick add with no room), each with Plan it
+  function inboxBox(P) {
+    var its = mdRows().filter(function (x) { return x.inbox && !x.from; });
+    if (!its.length) return "";
+    return '<div class="tdy-inbox"><b>📥 ' + esc(T("Inbox · not planned yet", "الوارد · لسه ما اتخططش")) + '</b><ol class="week-list">' + its.map(function (x) {
+      if (editing === x.id) return row(x, P);
+      return '<li class="week-row tdy-inbox__row" data-id="' + esc(x.id) + '"><span>' + esc(x.text || "") + '</span><span class="week-row__acts"><button type="button" class="btn btn--ghost btn--sm" data-edit>🗓 ' + esc(T("Plan it", "خطّطلها")) + "</button>" +
+        '<button type="button" class="iconbtn" data-del aria-label="' + esc(T("Delete", "امسح")) + '" title="' + esc(T("Delete", "امسح")) + '">✕</button></span></li>';
+    }).join("") + "</ol></div>";
   }
   /* Today tab (owner, 2026-11-27): the same day squares as My week, for the week of the day on screen
      (Sat → Fri), each with its date; today's has a "Today" arrow above it. A square, the calendar and
@@ -1620,17 +1789,46 @@
   var OFF_MIN = -120, OFF_MAX = 60;
   function noon(d) { var x = new Date(d); x.setHours(12, 0, 0, 0); return x; }
   function offOf(d) { return Math.round((noon(d) - noon(new Date())) / 864e5); }
-  function dayTiles(vd) {
+  /* Simple Today (owner, 2026-12-21: "it feels so complicated"): one compact day line instead of the
+     ← date → row, the Today / Tomorrow buttons and the seven big day squares. Line 1: the date (opens the
+     calendar), Plan tomorrow / Back to today, the save status and ⋯ (everything else). Line 2: ← seven
+     small day pills (Sat → Fri, today ringed) →. The pills, the calendar, the arrows, a swipe on the plan
+     and the ← → keys all set the same thing (viewOff), so they never disagree. */
+  var DAY_SHORT_AR = ["حد", "اتنين", "تلات", "أربع", "خميس", "جمعة", "سبت"];
+  function dayLine(vd, dayName, asTag) {
     var start = noon(vd); start.setDate(start.getDate() - ((start.getDay() + 1) % 7));
     var mon = function (d) { return d.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }); };
-    return '<div class="week-days week-days--today" role="tablist" aria-label="' + esc(T("The days of this week", "أيام الأسبوع ده")) + '">' + [0, 1, 2, 3, 4, 5, 6].map(function (i) {
+    var pills = [0, 1, 2, 3, 4, 5, 6].map(function (i) {
       var d = new Date(start); d.setDate(start.getDate() + i);
-      var n = d.getDay(), off = offOf(d), x = DAY[asOf(d)], on = off === viewOff, out = off < OFF_MIN || off > OFF_MAX;
-      return '<button type="button" role="tab" class="week-day' + (on ? " is-on" : "") + (off === 0 ? " is-today" : "") + (before(iso(d)) ? " is-noplan" : "") + '" data-daygo="' + off + '" aria-selected="' + on + '"' + (out ? " disabled" : "") + ">" +
-        (off === 0 ? '<span class="week-day__now">' + esc(T("Today", "النهارده")) + ' <i aria-hidden="true">▼</i></span>' : "") +
-        "<small>" + esc(T(DAY[n].en, DAY[n].ar)) + "</small><strong>" + d.getDate() + " <span>" + esc(mon(d)) + "</span></strong>" +
-        (before(iso(d)) ? "<em>💤</em><b>" + esc(T("No plans", "مفيش خطة")) + "</b>" : iso(d) < PLAN_START ? "<em>🧭</em><b>" + esc(T("Planning only", "تخطيط بس")) + "</b>" : "<em>" + x.ico + "</em><b>" + esc(T(x.fen, x.far)) + "</b>") + "</button>";
-    }).join("") + "</div>";
+      var n = d.getDay(), off = offOf(d), x = DAY[asOf(d)], on = off === viewOff, out = off < OFF_MIN || off > OFF_MAX, k = iso(d);
+      var what = before(k) ? T("No plans", "مفيش خطة") : k < PLAN_START ? T("Planning only", "تخطيط بس") : x.ico + " " + T(x.fen, x.far);
+      return '<button type="button" role="tab" class="tdy-d' + (on ? " is-on" : "") + (off === 0 ? " is-today" : "") + (before(k) ? " is-noplan" : "") + (W.dates && W.dates[k] ? " has-own" : "") +
+        '" data-daygo="' + off + '" aria-selected="' + on + '"' + (out ? " disabled" : "") + ' title="' + esc(T(DAY[n].en, DAY[n].ar) + " " + d.getDate() + " " + mon(d) + " · " + what) + '">' +
+        "<small>" + esc(I18N_AR() ? DAY_SHORT_AR[n] : DAY[n].en.slice(0, 2)) + "</small><b>" + d.getDate() + "</b></button>";
+    }).join("");
+    var ar = I18N_AR(), jump = viewOff !== 0
+      ? '<button type="button" class="tdy-jump" data-view="0" aria-label="' + esc(T("Back to today", "ارجع للنهارده")) + '">☀️<span> ' + esc(T("Back to today", "ارجع للنهارده")) + "</span></button>"
+      : '<button type="button" class="tdy-jump" data-view="1" aria-label="' + esc(planOff() > 1 ? T("Plan the first day", "خطّط أول يوم") : T("Plan tomorrow", "خطّط بكرة")) + '">🌙<span> ' + esc(planOff() > 1 ? T("Plan the first day", "خطّط أول يوم") : T("Plan tomorrow", "خطّط بكرة")) + "</span></button>";
+    return '<div class="tdy-top"><div class="tdy-line">' +
+      '<span class="dpk-wrap"><button type="button" class="dpk-btn tdy-date' + (CALP.open ? " is-on" : "") + '" data-cal-toggle aria-expanded="' + CALP.open + '" aria-label="' + esc(T("Open any day", "افتح أي يوم")) + '">' +
+        esc(dayName) + ' <span class="tdy-date__d">· ' + esc((Math.abs(viewOff) > 1 ? "" : T(DAY[vd.getDay()].en.slice(0, 3), DAY[vd.getDay()].ar) + " ") + vd.getDate() + " " + mon(vd) + (vd.getFullYear() !== new Date().getFullYear() ? " " + vd.getFullYear() : "")) + '</span> <i aria-hidden="true">▾</i></button>' + (CALP.open ? calPop(vd) : "") + "</span>" +
+      jump + '<span class="muted week__status" role="status">' + esc(status) + "</span>" +
+      '<button type="button" class="tdy-more' + (TPAN === "menu" ? " is-on" : "") + '" data-tpanel="menu" aria-expanded="' + (TPAN === "menu") + '" aria-controls="tdyPanel" aria-label="' + esc(T("More: edit the week, calendars, settings", "أكتر: عدّل الأسبوع، الكالندر، الإعدادات")) + '" title="' + esc(T("More", "أكتر")) + '">⋯</button></div>' +
+      (asTag ? '<div class="tdy-as">' + asTag + "</div>" : "") +
+      '<div class="tdy-days" role="tablist" aria-label="' + esc(T("The days of this week", "أيام الأسبوع ده")) + '">' +
+        '<button type="button" class="tdy-arrow" data-dayjump="-1" aria-label="' + esc(T("Previous day", "اليوم اللي قبله")) + '">' + (ar ? "→" : "←") + "</button>" + pills +
+        '<button type="button" class="tdy-arrow" data-dayjump="1" aria-label="' + esc(T("Next day", "اليوم اللي بعده")) + '">' + (ar ? "←" : "→") + "</button></div></div>";
+  }
+  /* The one line of chips under quick add: each opens its full panel under the line (one at a time, all
+     closed on every load; nothing is remembered). ⋯ on the day line opens the rest the same way. */
+  var TPAN = "", SUMON = {};
+  function progCount(groups) {
+    var done = planOf(todayKey()).done, n = 0, d = 0;
+    ["m", "w", "f"].forEach(function (k) { groups[k].forEach(function (g) {
+      var id = g.p ? (g.p.kind === "pray" ? "pray:" + g.p.k : null) : g.x.from && g.x.to ? g.x.id : null;
+      if (id) { n++; if (done[id]) d++; }
+    }); });
+    return { done: d, all: n };
   }
   // the calendar: a month at a time, weeks from Saturday; a dot on days that were changed or ticked
   var CALP = { open: false, ym: "" };
@@ -1654,18 +1852,20 @@
   function renderDay() {
     if (mode === "today") { sel = viewDow(); var vk = todayKey(); if (GEVR && (vk < GEVR.from || vk > GEVR.to)) gcEvents(); }
     var got = timesNow(iso(dateOf(sel))), d = { en: DAY[sel].en, ar: DAY[sel].ar, len: DAY[mode === "today" ? asOf(dateOf(sel)) : tpl(sel)].len, lar: DAY[mode === "today" ? asOf(dateOf(sel)) : tpl(sel)].lar }, PR = prayers(sel), P = PR.concat(meetings(sel)), now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), hm = hhmm(nowM);
-    var fri = sel === 5, isToday = sel === todayDow;
+    var fri = sel === 5, isToday = sel === todayDow();
     var wEndM = workEnd(sel), secOf = function (m) { return m < 420 ? "m" : m < wEndM ? "w" : "f"; };
     var groups = { m: [], w: [], f: [] };
     var free = tpl(sel) === 0;
-    var shown = function (x) { return onDay(x, sel); };
+    anchorRows(mdRows(), sel, mode === "today" ? todayKey() : null); anchorRows(work(), sel, mode === "today" ? todayKey() : null);
+    var shown = function (x) { return onDay(x, sel) && !x._z; };
     /* The three parts (owner, 2026-11-27): Morning routine and Free time never hold work. A block whose
        category is work (part-time, business, planning, job hunt, clients, learning) is always in Work,
        whatever part it was added to; the day off has no Work rows at all. */
     var isWorkRow = function (x) { return WORK_PART.test(catOf(x)); };
     var put = function (k, x) { groups[k].push({ x: x }); };
-    mdRows().filter(shown).forEach(function (x) { put(isWorkRow(x) || x.sec === "w" ? "w" : x.sec === "m" ? "m" : "f", x); });
+    mdRows().filter(function (x) { return shown(x) && !(x.inbox && !x.from); }).forEach(function (x) { put(isWorkRow(x) || x.sec === "w" ? "w" : x.sec === "m" ? "m" : "f", x); });
     work().forEach(function (x) {
+      if (x._z) return;
       if (isWorkRow(x)) put("w", x);
       else if (x.sec === "m" || x.sec === "f") put(x.sec, x);
       else if (free) put(x.from && mins(x.from) < 570 ? "m" : "f", x);
@@ -1692,8 +1892,8 @@
     have.forEach(function (h) { if (h[0] - cur >= 15) gaps.push({ kind: "gap", cat: free || secOf(cur) !== "w" ? "rest" : dayFocus(sel), from: cur, to: h[0] }); cur = Math.max(cur, h[1]); });
     gaps.forEach(function (gp) {
       var fr = gp.cat === "rest"; // an empty stretch outside work time is free, never business
-      gp.en = fr ? "Free: rest, wife, family, an outing" : "Open time → " + CAT[gp.cat].en + ": the next task from the desk";
-      gp.ar = fr ? "حر: راحة ومراتي والعيلة وخروجة" : "وقت مفتوح ← " + CAT[gp.cat].ar + ": المهمة الجاية من الـdesk";
+      gp.en = fr ? "Free: rest, family, an outing" : "Open time → " + CAT[gp.cat].en + ": the next task from the desk";
+      gp.ar = fr ? "حر: راحة والعيلة وخروجة" : "وقت مفتوح ← " + CAT[gp.cat].ar + ": المهمة الجاية من الـdesk";
       var g = groups[secOf(gp.from)], i = 0;
       while (i < g.length && ((g[i].p ? g[i].p.from : mins(g[i].x.from)) <= gp.from)) i++;
       g.splice(i, 0, { p: gp });
@@ -1732,36 +1932,79 @@
         html: '<p class="day-sec__sum">' + Object.keys(got).sort(function (a, b) { return got[b] - got[a]; }).map(function (c) { var l = lbl(c);
           return '<i class="day-cat" style="--cat:' + l.c + '">' + esc(l.t) + " <b>" + esc(howLong(0, got[c])) + "</b> <small>" + Math.round(got[c] / all * 100) + "%</small></i>"; }).join("") + "</p>" };
     };
-    var sec = function (k, title) {
-      var shut = !!SECSHUT[k], n = groups[k].filter(function (g) { return !g.p; }).length, sm = secSum(k);
-      return '<h3 class="day-sec"><button type="button" class="day-sec__btn" data-sec-fold="' + k + '" aria-expanded="' + !shut + '"><em aria-hidden="true">' + (shut ? "▸" : "▾") + "</em> " + esc(title + sm.range) +
-        (shut ? ' <small>· ' + n + " " + esc(T("blocks", "بلوك")) + "</small>" : "") + "</button></h3>" + sm.html +
+    /* Simple mode (Today, 2026-12-21): a part's heading is its name and length only; its hours by
+       category (and the office split) come with the small "i" beside it. The heading itself still folds the
+       part (remembered, as before); the "i" is in memory only, closed on every load. */
+    var sec = function (k, title, more) {
+      var shut = !!SECSHUT[k], n = groups[k].filter(function (g) { return !g.p; }).length, sm = secSum(k), simple = mode === "today", info = simple && !!SUMON[k];
+      var len = sm.range ? sm.range.split(" · ").pop() : "";
+      var allIds = groups[k].map(function (g) { return g.p ? (g.p.kind === "pray" ? "pray:" + g.p.k : "") : g.x.from && g.x.to ? g.x.id : ""; }).filter(Boolean);
+      return '<h3 class="day-sec' + (simple ? " day-sec--simple" : "") + '"><button type="button" class="day-sec__btn" data-sec-fold="' + k + '" aria-expanded="' + !shut + '"><em aria-hidden="true">' + (shut ? "▸" : "▾") + "</em> " + esc(simple ? title + (len ? " · " + len : "") : title + (more || "") + sm.range) +
+        (shut ? ' <small>· ' + n + " " + esc(T("blocks", "بلوك")) + "</small>" : "") + "</button>" +
+        (simple && canTick() && allIds.length ? '<button type="button" class="day-sec__all" data-sec-all="' + esc(allIds.join(",")) + '" title="' + esc(T("Mark every block of this part done", "علّم على كل بلوكات الجزء ده")) + '">✓ ' + esc(T("all", "الكل")) + "</button>" : "") +
+        (simple && sm.html ? '<button type="button" class="day-sec__info' + (info ? " is-on" : "") + '" data-sec-info="' + k + '" aria-expanded="' + info + '" aria-label="' + esc(T("Hours by category", "الساعات حسب النوع")) + '" title="' + esc(T("Hours by category", "الساعات حسب النوع")) + '">i</button>' : "") + "</h3>" +
+        (!simple ? sm.html : info ? '<div class="day-sec__more"><small class="muted">' + esc((more ? more.trim().replace(/^·\s*/, "") + " · " : "") + sm.range.replace(/^ · /, "")) + "</small>" + sm.html + "</div>" : "") +
         '<div class="day-sec__body"' + (shut ? " hidden" : "") + '><ol class="week-list" data-sec="' + k + '">' + groups[k].map(function (g) { return g.p ? fixedRow(g.p) : row(g.x, P); }).join("") + "</ol>" +
         '<div class="week__foot"><button type="button" class="btn btn--ghost btn--sm" data-add="' + k + '">+ ' + esc(T("Add a time", "ضيف وقت")) + "</button>" +
         (k === "w" ? '<button type="button" class="btn btn--ghost btn--sm" data-meet>🤝 ' + esc(T("Client meeting", "ميعاد عميل")) + "</button>" : "") + "</div></div>";
     };
     var tday = mode === "today", ov = curOv();
     var doneN = ov && ov.done ? Object.keys(ov.done).length : 0;
-    var vd = new Date(Date.now() + viewOff * 864e5);
+    var vd = dayAt(viewOff);
     var fd0 = new Date(PLAN_START + "T12:00:00"), firstDay = { en: DAY[fd0.getDay()].en, ar: DAY[fd0.getDay()].ar, d: fd0.getDate() + " " + fd0.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }) };
     var dayName = viewOff > 1 && viewOff === planOff() ? "🌙 " + T("Tomorrow · first day of the plan", "بكرة · أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
     var asD = asOf(vd), asTag = iso(vd) < PLAN_START && !before(iso(vd)) ? ' <b class="day-as">🧭 ' + esc(T("Planning only · the full plan starts Mon 7 Dec", "تخطيط بس · الخطة كلها تبدأ الاتنين 7 ديسمبر")) + "</b>" : asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
-    var headToday = '<div class="card__head week__head"><h2>' + esc(dayName) + asTag + ' <small class="muted">' + esc((Math.abs(viewOff) > 1 ? "" : T(DAY[sel].en, DAY[sel].ar) + " ") + vd.getDate() + " " + vd.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" })) + '</small></h2><span class="muted week__status">' + esc(status) + "</span></div>" +
-      '<div class="day-nav2"><button type="button" class="iconbtn" data-dayjump="-1" aria-label="' + esc(T("Previous day", "اليوم اللي قبله")) + '">' + (I18N_AR() ? "→" : "←") + '</button>' +
-      '<span class="dpk-wrap"><button type="button" class="dpk-btn' + (CALP.open ? " is-on" : "") + '" data-cal-toggle aria-expanded="' + CALP.open + '" aria-label="' + esc(T("Open any day", "افتح أي يوم")) + '">📅 ' +
-        esc(T(DAY[sel].en, DAY[sel].ar) + " " + vd.getDate() + " " + vd.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }) + " " + vd.getFullYear()) + ' <i aria-hidden="true">▾</i></button>' + (CALP.open ? calPop(vd) : "") + "</span>" +
-      '<button type="button" class="iconbtn" data-dayjump="1" aria-label="' + esc(T("Next day", "اليوم اللي بعده")) + '">' + (I18N_AR() ? "←" : "→") + '</button>' +
-      '<div class="tp__tabs day-view" role="tablist"><button type="button" data-view="0" class="' + (viewOff === 0 ? "is-on" : "") + '" aria-selected="' + (viewOff === 0) + '">☀️ ' + esc(T("Today", "النهارده")) + '</button><button type="button" data-view="1" class="' + (viewOff === planOff() ? "is-on" : "") + '" aria-selected="' + (viewOff === planOff()) + '">🌙 ' + esc(planOff() > 1 ? T("Tomorrow (" + firstDay.en + " " + firstDay.d + "): plan it", "بكرة (" + firstDay.ar + " " + firstDay.d + "): خطّطله") : T("Tomorrow: plan it", "بكرة: خطّطله")) + "</button></div></div>" +
-      dayTiles(vd) +
-      (viewOff ? "" : alertBar()) + (viewOff < 0 ? "" : gcBar()) +
-      '<div class="today-bar"><span>' + esc(viewOff < 0
+    // what the old "From My week…" bar said; it lives in ⋯ now, with Edit the week and the calendars
+    var barTxt = (viewOff < 0
         ? (ov ? T("✎ This day had its own changes · ✓ " + doneN + " done", "✎ اليوم ده كان متعدّل · ✓ " + doneN + " خلص") : T("This day as it was in My week (nothing ticked)", "اليوم ده زي ما كان في أسبوعي (مفيش حاجة متعلّم عليها)"))
         : viewOff > 1 ? (ov ? T("✎ This day is planned, the week is as it was", "✎ اليوم ده متخطط، والأسبوع زي ما هو") : T("From My week. Change anything: it changes this day only", "من أسبوعي. عدّل أي حاجة: بتتغير اليوم ده بس"))
         : viewOff
         ? (ov ? T("✎ Tomorrow is planned, the week is as it was", "✎ بكرة متخطط، والأسبوع زي ما هو") : T("Tomorrow from My week. Change anything: it changes tomorrow only", "بكرة من أسبوعي. عدّل أي حاجة: بتتغير بكرة بس"))
-        : (ov ? T("✎ Changed for today only, the week is as it was", "✎ متعدّل للنهارده بس، والأسبوع زي ما هو") : T("From My week. Change anything: it changes today only", "من أسبوعي. عدّل أي حاجة: بتتغير النهارده بس"))) + (doneN && viewOff === 0 ? " · ✓ " + doneN : "") + "</span>" +
-      (ov ? '<button type="button" class="btn btn--ghost btn--sm" data-reset-today>↺ ' + esc(T("Back to the week", "رجّعه زي الأسبوع")) + "</button>" : "") +
-      '<button type="button" class="btn btn--ghost btn--sm" data-to-week>🗓️ ' + esc(T("Edit the week", "عدّل الأسبوع")) + "</button></div>";
+        : (ov ? T("✎ Changed for today only, the week is as it was", "✎ متعدّل للنهارده بس، والأسبوع زي ما هو") : T("From My week. Change anything: it changes today only", "من أسبوعي. عدّل أي حاجة: بتتغير النهارده بس"))) + (doneN && viewOff === 0 ? " · ✓ " + doneN : "");
+    var dayFor = '<p class="week__for"><b>' + esc(T(d.en, d.ar)) + " " + dateOf(sel).getDate() + ":</b> " + esc(T(d.len, d.lar)) +
+        (nextP ? ' · <b>🕌 ' + esc(T(nextP.en + " iqama " + ap(nextP.iq), "إقامة " + nextP.ar + " " + ap(nextP.iq))) + "</b>" : "") +
+        " · " + gymNote() + " · 😴 " + esc(T("sleep ", "نوم ") + howLong(0, sleep)) + "</p>";
+    var menuPanel = function () {
+      return '<div class="tdy-menu">' + dayFor +
+        '<div class="today-bar"><span>' + esc(barTxt) + "</span>" +
+          (ov ? '<button type="button" class="btn btn--ghost btn--sm" data-reset-today>↺ ' + esc(T("Back to the week", "رجّعه زي الأسبوع")) + "</button>" : "") +
+          '<button type="button" class="btn btn--ghost btn--sm" data-to-week>🗓️ ' + esc(T("Edit the week", "عدّل الأسبوع")) + "</button></div>" +
+        (viewOff < 0 ? "" : gcBar()) +
+        '<div class="tdy-menu__go"><button type="button" class="btn btn--ghost btn--sm" data-tpanel="rg">📈 ' + esc(T("Plan vs real: weeks or any dates", "الخطة والحقيقة: أسابيع أو أي تواريخ")) + "</button>" +
+          (viewOff === 0 ? '<button type="button" class="btn btn--ghost btn--sm" data-tpanel="al">⚙ ' + esc(T("Prayer & adhan settings", "إعدادات الصلاة والأذان")) + "</button>" : "") + "</div>" +
+        '<div class="tdy-opts">' +
+          '<label><input type="checkbox" data-opt="auto"' + (opt("auto") ? " checked" : "") + "> " + esc(T("Past blocks count as done unless I mark them missed (tap ✓ → ✗)", "البلوكات اللي وقتها خلص تتحسب خلصت إلا لو علّمت إنها فاتتني (دوس ✓ ← ✗)")) + "</label>" +
+          '<label><input type="checkbox" data-opt="isha"' + (opt("isha") ? " checked" : "") + "> " + esc(T("Warn me about work after Isha", "نبّهني لو فيه شغل بعد العشا")) + "</label></div>" +
+        '<p class="tdy-kbd muted">⌨ ' + esc(T("Shortcuts: N add · Space done · ← → days · T today · F focus · 1–4 tabs", "اختصارات: N ضيف · Space خلصت · ← → الأيام · T النهارده · F ركّز · 1–4 التابات")) + "</p></div>";
+    };
+    var panelBox = function (body) {
+      return body ? '<div class="tdy-panel" id="tdyPanel" data-tpanel-box="' + TPAN + '">' + body + '<button type="button" class="tdy-panel__x" data-tpanel="' + TPAN + '">✕ ' + esc(T("Close", "اقفل")) + "</button></div>" : "";
+    };
+    // the chips (progress, clashes, jobs, Top 3, plan vs real) and the one panel that is open
+    var tdyChips = function () {
+      var j = jobs(), pc = viewOff <= 0 ? progCount(groups) : null, cl = viewOff >= 0 ? clashes(sel) : null;
+      var ncl = cl ? cl.rows.length + cl.two.length + cl.rules.length : 0, pvr = viewOff <= 0 ? realPanel(nowM) : "";
+      var list = [];
+      if (pc && pc.all) list.push({ k: "pg", t: "✓ " + pc.done + "/" + pc.all, l: T("Progress and plan vs real: " + pc.done + " of " + pc.all + " blocks done", "التقدّم والخطة والحقيقة: " + pc.done + " من " + pc.all + " بلوك خلصوا"), c: pc.done >= pc.all ? " is-good" : "" });
+      if (ncl) list.push({ k: "clash", t: "⚠ " + ncl, l: T(ncl + " clash" + (ncl > 1 ? "es" : "") + " on this day", "فيه " + ncl + " تعارض في اليوم ده"), c: " is-warn" });
+      if (!j.rest) list.push({ k: "jobs", t: "🎯 " + T("Jobs", "وظايف") + " " + j.today + "/" + j.quota, l: T("Job applications today: " + j.today + " of " + j.quota, "التقديم النهارده: " + j.today + " من " + j.quota), c: j.today >= j.quota ? " is-good" : "" });
+      list.push({ k: "t3", t: "⭐ " + T("Top 3", "أهم 3"), l: T("Top 3", "أهم 3"), c: "" });
+      var ok = list.map(function (x) { return x.k; }).concat(["menu", "rg"], viewOff === 0 ? ["al"] : []);
+      if (TPAN && ok.indexOf(TPAN) < 0) TPAN = "";
+      var body = "";
+      // progress and plan vs real are one panel: how the day is going
+      if (TPAN === "pg") body = progressPanel(groups, viewOff < 0 ? 1440 : nowM) + pvr;
+      else if (TPAN === "clash") body = clashBar();
+      else if (TPAN === "jobs") body = jobsCard();
+      else if (TPAN === "t3") body = top3Panel();
+      else if (TPAN === "menu") body = menuPanel();
+      else if (TPAN === "rg") { var rgo = RG.open; RG.open = true; body = rangePanel(); RG.open = rgo; }
+      else if (TPAN === "al") body = '<div class="tdy-al"><b>⚙ ' + esc(T("Prayer & adhan settings", "إعدادات الصلاة والأذان")) + "</b>" + alertBar() + "</div>";
+      return '<div class="tdy-chips" role="group" aria-label="' + esc(T("This day at a glance", "اليوم ده في سطر")) + '">' + list.map(function (x) {
+        return '<button type="button" class="tdy-chip' + x.c + (TPAN === x.k ? " is-on" : "") + '" data-tpanel="' + x.k + '" aria-expanded="' + (TPAN === x.k) + '" aria-controls="tdyPanel" aria-label="' + esc(x.l) + '" title="' + esc(x.l) + '">' + esc(x.t) + "</button>";
+      }).join("") + "</div>" + panelBox(body);
+    };
+    var headToday = dayLine(vd, dayName, asTag) + (viewOff === 0 ? nowBar(groups, nowM) : "") + (viewOff >= 0 ? qaForm() : "");
     // before the plan's first day (Mon 7 Dec; Sat 5 Dec is planning only): Today says so; Tomorrow on Wednesday shows Thursday
     if (tday && before(todayKey())) {
       var startD = new Date(PLAN_START + "T12:00:00");
@@ -1772,7 +2015,7 @@
         return '<div class="plan-meets__row"><span class="plan-meets__t" dir="ltr">' + esc(ap(p.from)) + "</span><span><b>" + esc(T(p.en, p.ar)) + "</b><small>" + esc(T(p.sub[0], p.sub[1])) + "</small></span>" +
           (p.link ? '<a class="btn btn--primary btn--sm" href="' + esc(p.link) + '" target="_blank" rel="noopener">' + esc(T("Join", "ادخل")) + "</a>" : "") + "</div>";
       }).join("") + "</div>" : "";
-      host.innerHTML = headToday + meetList + '<div class="plan-wait"><div class="nop" aria-hidden="true"><i class="nop__star nop__star--1">✦</i><i class="nop__star nop__star--2">✦</i><i class="nop__star nop__star--3">✧</i>' +
+      host.innerHTML = headToday + (TPAN === "menu" ? panelBox(menuPanel()) : "") + meetList + '<div class="plan-wait"><div class="nop" aria-hidden="true"><i class="nop__star nop__star--1">✦</i><i class="nop__star nop__star--2">✦</i><i class="nop__star nop__star--3">✧</i>' +
         '<div class="nop__moon"><span class="nop__eye nop__eye--l"></span><span class="nop__eye nop__eye--r"></span><span class="nop__mouth"></span><span class="nop__cheek nop__cheek--l"></span><span class="nop__cheek nop__cheek--r"></span></div>' +
         '<b class="nop__z nop__z--1">z</b><b class="nop__z nop__z--2">z</b><b class="nop__z nop__z--3">Z</b><div class="nop__cloud"></div></div>' +
         "<b>" + esc(viewOff === 0 ? T("No plans today", "مفيش خطة النهارده") : T("No plans this day", "مفيش خطة اليوم ده")) + "</b><span>" +
@@ -1780,27 +2023,26 @@
         '<button type="button" class="btn btn--primary btn--sm" data-view="1">🌙 ' + esc(T("Plan " + firstDay.en + " now", "خطّط " + firstDay.ar + " دلوقتي")) + "</button></div>";
       return;
     }
-    host.innerHTML = (tday ? headToday :
-      '<div class="card__head week__head"><h2>🗓️ ' + esc(T("My week", "أسبوعي")) + '</h2><span class="muted week__status">' + esc(status) + "</span></div>" +
-      modeSwitch() + weekendSwitch() + hoursTable()) +
+    var secs = sec("m", T(SEC.m.en, SEC.m.ar)) +
+      sec("w", free ? T("🌿 " + DAY[sel].en + ": free day, no office, no business", "🌿 " + DAY[sel].ar + ": يوم حر، مفيش مكتب ولا بيزنس") : T(SEC.w.en, SEC.w.ar), free ? "" : officeSplit()) +
+      sec("f", T(SEC.f.en, SEC.f.ar));
+    host.innerHTML = (tday
+      // Today (2026-12-21): the day line, Now, quick add, one line of chips, then straight to the plan;
+      // the analytics stay under the day. Plan vs real for weeks and the adhan settings are in ⋯.
+      ? headToday + tdyChips() + inboxBox(P) + '<div class="tdy-plan">' + strip + secs + "</div>" + timePanel()
+      : '<div class="card__head week__head"><h2>🗓️ ' + esc(T("My week", "أسبوعي")) + '</h2><span class="muted week__status">' + esc(status) + "</span></div>" +
+      modeSwitch() + weekendSwitch() + hoursTable() +
       jobsCard() +
       // (owner, 2026-12-07) the job-hunt numbers line is gone: the 72 h week has no job-hunt block
-      (tday ? "" : '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" +
+      '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" +
       '<div class="week-days" role="tablist">' + WK.map(function (n) {
         var x = { en: DAY[n].en, ar: DAY[n].ar, ico: DAY[tpl(n)].ico, fen: DAY[tpl(n)].fen, far: DAY[tpl(n)].far };
-        return '<button type="button" role="tab" class="week-day' + (n === sel ? " is-on" : "") + (n === todayDow ? " is-today" : "") + (tpl(n) !== 0 ? " is-movable" : "") + '" data-day="' + n + '" aria-selected="' + (n === sel) + '">' +
+        return '<button type="button" role="tab" class="week-day' + (n === sel ? " is-on" : "") + (n === todayDow() ? " is-today" : "") + (tpl(n) !== 0 ? " is-movable" : "") + '" data-day="' + n + '" aria-selected="' + (n === sel) + '">' +
           "<small>" + esc(T(x.en, x.ar)) + "</small><em>" + x.ico + "</em><b>" + esc(T(x.fen, x.far)) + "</b></button>";
-      }).join("") + "</div>") +
-      '<p class="week__for"><b>' + esc(T(d.en, d.ar)) + " " + dateOf(sel).getDate() + ":</b> " + esc(T(d.len, d.lar)) +
-        (nextP ? ' · <b>🕌 ' + esc(T(nextP.en + " iqama " + ap(nextP.iq), "إقامة " + nextP.ar + " " + ap(nextP.iq))) + "</b>" : "") +
-        " · " + gymNote() + " · 😴 " + esc(T("sleep ", "نوم ") + howLong(0, sleep)) + "</p>" + (tday && viewOff >= 0 ? clashBar() : tday ? "" : clashBar()) + (tday ? top3Panel() + (viewOff > 0 ? "" : progressPanel(groups, viewOff < 0 ? 1440 : nowM) + realPanel(nowM)) : top3Panel() + timePanel()) + strip +
-      sec("m", T(SEC.m.en, SEC.m.ar)) +
-      sec("w", free ? T("🌿 " + DAY[sel].en + ": free day, no office, no business", "🌿 " + DAY[sel].ar + ": يوم حر، مفيش مكتب ولا بيزنس") : T(SEC.w.en, SEC.w.ar) + officeSplit()) +
-      sec("f", T(SEC.f.en, SEC.f.ar)) +
-      // in Today the plan comes first, then live progress, then the analytics
-      (tday ? timePanel() : "") + rangePanel() +
-      '<p class="muted day-note">' + esc(T("Prayers: " + (got.place.name || "Dubai") + (got.src === "device" ? ", worked out on this device" : ", times from AlAdhan") + ". Each prayer is 30 min at most, from about 10 min before the iqama, on quarter hours (Jumu'ah is longer, for the khutba); change your mosque's wait on the Time page. Client meetings come from Clients by themselves, each with 30 min of prep before. Morning and evening are the same every day; the work part is this day's own. Every block = the work + 25% buffer (the bar under it). 🍅 = 25 min focus, 5 min break; the clock stops for prayer and meetings. Drag ⠿ to reorder.",
-        "الصلاة: " + (got.place.name || "دبي") + (got.src === "device" ? "، محسوبة على الجهاز" : "، المواعيد من AlAdhan") + ". كل صلاة 30 دقيقة بالكتير، من قبل الإقامة بحوالي 10 دقايق، على أرباع الساعة (الجمعة أطول عشان الخطبة)؛ غيّر انتظار مسجدك من صفحة Time. مواعيد العملاء بتيجي من Clients لوحدها، وقبل كل واحد نص ساعة تحضير. الصبح والليل نفسهم كل يوم؛ جزء الشغل خاص باليوم ده. كل بلوك = الشغل + 25% وقت احتياطي (الشريط اللي تحته). 🍅 = 25 دقيقة تركيز و5 بريك؛ العداد بيقف للصلاة والمواعيد. اسحب ⠿ عشان ترتّب.")) + "</p>" +
+      }).join("") + "</div>" +
+      dayFor + clashBar() + top3Panel() + timePanel() + strip + secs + rangePanel()) +
+      '<p class="muted day-note">' + esc(T("Prayers: " + (got.place.name || "Dubai") + (got.src === "device" ? ", worked out on this device" : ", times from AlAdhan") + ". Each prayer is 30 min at most, from about 10 min before the iqama, on quarter hours (Jumu'ah is longer, for the khutba); change your mosque's wait on the Time page. Client meetings come from Clients by themselves, each with 15 min of prep before (when that time is free). Morning and evening are the same every day; the work part is this day's own. Every block = the work + 25% buffer (the bar under it). 🍅 = 25 min focus, 5 min break; the clock stops for prayer and meetings. Drag ⠿ to reorder.",
+        "الصلاة: " + (got.place.name || "دبي") + (got.src === "device" ? "، محسوبة على الجهاز" : "، المواعيد من AlAdhan") + ". كل صلاة 30 دقيقة بالكتير، من قبل الإقامة بحوالي 10 دقايق، على أرباع الساعة (الجمعة أطول عشان الخطبة)؛ غيّر انتظار مسجدك من صفحة Time. مواعيد العملاء بتيجي من Clients لوحدها، وقبل كل واحد ربع ساعة تحضير (لو الوقت ده فاضي). الصبح والليل نفسهم كل يوم؛ جزء الشغل خاص باليوم ده. كل بلوك = الشغل + 25% وقت احتياطي (الشريط اللي تحته). 🍅 = 25 دقيقة تركيز و5 بريك؛ العداد بيقف للصلاة والمواعيد. اسحب ⠿ عشان ترتّب.")) + "</p>" +
       (tday ? "" : '<div class="week-post"><span class="week-chip week-chip--uae">🇦🇪 ' + esc(T("Post, UAE time: LinkedIn Wed Thu Fri 4 PM · Instagram Tue Wed Thu 9 AM", "النشر بتوقيت الإمارات: LinkedIn الأربعاء والخميس والجمعة 4 العصر · Instagram الثلاثاء والأربعاء والخميس 9 الصبح")) + "</span>" +
         '<span class="week-chip week-chip--egy">🇪🇬 ' + esc(T("Post, Egypt time: TikTok Sat 1 PM · Sun 9 AM · Mon 1 PM", "النشر بتوقيت مصر: TikTok السبت 1 الضهر · الأحد 9 الصبح · الاثنين 1 الضهر")) + "</span></div>" +
       '<details class="week-pic"><summary>🖼️ ' + esc(T("The whole week as one picture", "الأسبوع كله في صورة واحدة")) + "</summary>" +
@@ -1887,7 +2129,7 @@
   function checkAlert() {
     if (!AL.on || !W) return;
     var now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), day = ymd(now);
-    prayers(todayDow).forEach(function (p) {
+    prayers(todayDow()).forEach(function (p) {
       var at = p.at - (+AL.before || 0), key = day + p.k;
       // the adhan itself, when its time comes
       if (AL.adhan !== "off" && nowM >= p.at && nowM < p.at + 2 && !alFired[key + "A"]) {
@@ -1938,6 +2180,8 @@
       var t = tally(planOf(date), 1440), plan = 0, done = 0; for (var c in t) { plan += t[c].plan; done += t[c].done; }
       return plan ? { done: done, total: plan } : null;
     },
+    // the quarter's Logged hours (time.js weekLogged): a day's {cat: {plan, due, done}} minutes, same tally as pct
+    byCat: function (date) { if (!W || before(date) || date > iso(new Date())) return null; return tally(planOf(date), 1440); },
     open: function (date) {
       var tt = document.querySelector('#tabbar [data-tab="today"]'); if (tt) tt.click();
       setTimeout(function () { viewOff = Math.max(OFF_MIN, Math.min(OFF_MAX, offOf(new Date(date + "T12:00:00")))); editing = null; render(); host.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
@@ -1945,7 +2189,7 @@
     life: function (date) {
       if (!W) return null;
       if (date < PLAN_START) return { none: true };
-      var dow = new Date(date + "T12:00:00").getDay(), rows = rowsOf(dow);
+      var dow = new Date(date + "T12:00:00").getDay(), rows = anchorRows(rowsOf(dow), dow, date).filter(live0);
       var bf = rows.filter(function (x) { return catOf(x) === "food" && /breakfast|فطار/i.test(x.en || ""); })[0];
       var gym = rows.filter(function (x) { return catOf(x) === "fitness"; })[0];
       var ends = rows.filter(function (x) { return x.sec === "f" && x.to; }).map(function (x) { return mins(x.to); });
@@ -1963,7 +2207,7 @@
     if (!W) return null;
     if (before(date)) return [];
     var dow = new Date(date + "T12:00:00").getDay(), own = W.dates && W.dates[date];
-    return (own ? own.myday.concat(own.work) : rowsOf(dow)).filter(function (x) { return x.from && x.to && !/^📿 Morning azkar/.test(x.en || ""); }).map(function (x) {
+    return anchorRows(own ? own.myday.concat(own.work) : rowsOf(dow), dow, date).filter(function (x) { return x.from && x.to && !x._z && !/^📿 Morning azkar/.test(x.en || ""); }).map(function (x) {
       var cat = catOf(x), name = x.text || T(x.en, x.ar), m = name.match(/^(\S+)\s+(.*)$/);
       var lead = m && !/[A-Za-z0-9\u0600-\u06FF]/.test(m[1]) ? m[1] : "";
       var its = Array.isArray(x.items) ? x.items.map(function (y) { return T(y.en, y.ar); }) : [];
@@ -1979,21 +2223,226 @@
   });
 
   /* ---------- actions ---------- */
+  // the Now bar's title: to that row of the day (its part unfolded if it was folded), lit for a moment
+  function nowGo(v) {
+    var q = (v.indexOf("id:") === 0 ? '.week-row[data-id="' : '.week-row[data-fx="') + v.slice(3).replace(/["\\]/g, "\\$&") + '"]', el = host.querySelector(q);
+    var body = el && el.closest(".day-sec__body"), ol = body && body.querySelector("[data-sec]");
+    if (body && body.hidden && ol) { delete SECSHUT[ol.getAttribute("data-sec")]; try { localStorage.setItem("week.secs", JSON.stringify(SECSHUT)); } catch (x) {} render(); el = host.querySelector(q); }
+    if (!el) return;
+    var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+    el.classList.add("is-flash"); setTimeout(function () { el.classList.remove("is-flash"); }, 1600);
+  }
+  /* ▶ Focus in the Now bar. The contract with time.js (it opens its Focus timer):
+     window "time:focus", detail { title: the block's name, minutesLeft: whole minutes to its end (≥ 1),
+     id: the block's id (a fixed row: its address, like "gap:930" or "meet:abc") }. */
+  /* a small message at the bottom for 5 s, with Undo when there is one */
+  var toastEl = null, toastT = 0;
+  function toast(msg, undo) {
+    clearTimeout(toastT); if (toastEl) toastEl.remove();
+    toastEl = document.createElement("div"); toastEl.className = "tdy-toast"; toastEl.setAttribute("role", "status");
+    toastEl.setAttribute("dir", document.documentElement.getAttribute("dir") || (I18N_AR() ? "rtl" : "ltr"));
+    toastEl.innerHTML = "<span>" + esc(msg) + "</span>" + (undo ? '<button type="button">↺ ' + esc(T("Undo", "رجّع")) + "</button>" : "");
+    var el = toastEl, bt = el.querySelector("button");
+    if (bt) bt.addEventListener("click", function () { clearTimeout(toastT); el.remove(); if (toastEl === el) toastEl = null; undo(); });
+    document.body.appendChild(el);
+    toastT = setTimeout(function () { el.remove(); if (toastEl === el) toastEl = null; }, 5000);
+  }
+  function focusNow(b) {
+    var d = { title: b.getAttribute("data-focus-title") || "", minutesLeft: +b.getAttribute("data-focus-left") || 25, id: b.getAttribute("data-now-focus") || "" };
+    try { window.dispatchEvent(new CustomEvent("time:focus", { detail: d })); } catch (x) {}
+  }
+  /* Another day, from a swipe or a key: the same viewOff as the arrows, the plan slides in from that side
+     (no slide with reduced motion). dir: +1 = later, −1 = earlier. */
+  function goDay(off, dir) {
+    var nv = Math.max(OFF_MIN, Math.min(OFF_MAX, off)); if (nv === viewOff) return;
+    viewOff = nv; editing = null; CALP.open = false; CALP.ym = ""; render();
+    var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches, pl = host.querySelector(".tdy-plan");
+    if (!still && pl && dir) { var rtl = getComputedStyle(host).direction === "rtl"; pl.classList.add((dir > 0) !== rtl ? "is-from-r" : "is-from-l"); setTimeout(function () { pl.classList.remove("is-from-r", "is-from-l"); }, 320); }
+  }
+  /* Long-press a block (about half a second, finger still) → a small sheet: Done, Move to the next day,
+     Edit, Delete. Every button runs the row's own button, so the same paths and the same confirms. */
+  var sheetEl = null;
+  function sheetClose() { if (sheetEl) { sheetEl.remove(); sheetEl = null; } }
+  function sheetOpen(id) {
+    sheetClose();
+    var li = host.querySelector('.week-row[data-id="' + id.replace(/["\\]/g, "\\$&") + '"]'), x = find(id); if (!li || !x) return;
+    var tick = li.querySelector("[data-done]"), dn = tick && tick.getAttribute("aria-pressed") === "true";
+    var nd = dayAt(viewOff + 1), nxt = viewOff === 0 ? T("Move to tomorrow", "أجّلها لبكرة") : T("Move to " + DAY[nd.getDay()].en + " " + nd.getDate(), "أجّلها لـ" + DAY[nd.getDay()].ar + " " + nd.getDate());
+    sheetEl = document.createElement("div");
+    sheetEl.className = "tdy-sheet";
+    sheetEl.setAttribute("dir", document.documentElement.getAttribute("dir") || (I18N_AR() ? "rtl" : "ltr"));
+    sheetEl.innerHTML = '<div class="tdy-sheet__bg" data-sh="x"></div><div class="tdy-sheet__box" role="dialog" aria-modal="true" aria-label="' + esc(x.text || T(x.en, x.ar)) + '">' +
+      "<b>" + esc(x.text || T(x.en, x.ar)) + (x.from ? ' <small dir="ltr">' + esc(ap(mins(x.from)) + (x.to ? " – " + ap(mins(x.to)) : "")) + "</small>" : "") + "</b>" +
+      (tick ? '<button type="button" data-sh="done">' + (dn ? "↺ " + esc(T("Not done", "لسه ما خلصتش")) : "✓ " + esc(T("Done", "خلصت"))) + "</button>" : "") +
+      // a block he added himself moves to the next day; a block of the weekly plan is skipped for this day only
+      (mode === "today" && !fromWeek(id) && viewOff >= 0 && viewOff < OFF_MAX ? '<button type="button" data-sh="next">↪ ' + esc(nxt) + "</button>" : "") +
+      (mode === "today" && fromWeek(id) ? '<button type="button" data-sh="skip">⤼ ' + esc(viewOff === 0 ? T("Skip today", "شيلها النهارده") : T("Skip this day", "شيلها اليوم ده")) + "</button>" : "") +
+      '<button type="button" data-sh="edit">✎ ' + esc(T("Edit", "عدّل")) + "</button>" +
+      '<button type="button" class="is-bad" data-sh="del">🗑 ' + esc(T("Delete", "امسح")) + "</button>" +
+      '<button type="button" class="tdy-sheet__cancel" data-sh="x">' + esc(T("Cancel", "إلغاء")) + "</button></div>";
+    document.body.appendChild(sheetEl);
+    sheetEl.addEventListener("click", function (e) {
+      var a = e.target.closest("[data-sh]"); if (!a) return;
+      var k = a.getAttribute("data-sh"); sheetClose();
+      var row = host.querySelector('.week-row[data-id="' + id.replace(/["\\]/g, "\\$&") + '"]'); if (!row && k !== "x") return;
+      if (k === "done") { var tb = row.querySelector("[data-done]"); if (tb) tb.click(); }
+      else if (k === "edit") { var eb = row.querySelector("[data-edit]"); if (eb) eb.click(); }
+      else if (k === "del") { var db = row.querySelector("[data-del]"); if (db) db.click(); }
+      else if (k === "next") moveNext(id);
+      else if (k === "skip") skipDay(id);
+    });
+    var f = sheetEl.querySelector(".tdy-sheet__box button"); if (f) try { f.focus({ preventScroll: true }); } catch (x2) {}
+  }
+  /* ↪ to the next day: out of this day's own copy and into the next day's own copy (the same W.dates
+     copies any change to a day makes), same times, a new id so it never twins a row already there. */
+  // a block of the weekly plan (its id is in the week), not one added to this day by hand
+  function fromWeek(id) { return W.myday.some(function (x) { return x.id === id; }) || Object.keys(W.days || {}).some(function (k) { return (W.days[k] || []).some(function (x) { return x.id === id; }); }); }
+  // undo for a change to one or two days: put their own copies back as they were
+  function daySnap(keys) {
+    var was = {}; keys.forEach(function (k) { was[k] = W.dates && W.dates[k] ? JSON.stringify(W.dates[k]) : null; });
+    return function () { if (!W.dates) W.dates = {}; keys.forEach(function (k) { if (was[k] == null) delete W.dates[k]; else W.dates[k] = JSON.parse(was[k]); }); save(); render(); };
+  }
+  function skipDay(id) {
+    if (mode !== "today") return;
+    var undo = daySnap([todayKey()]); ensureOv(); var x = find(id); if (!x) return;
+    drop1(id); save(); render();
+    toast(T("⤼ Skipped this day: ", "⤼ اتشالت اليوم ده: ") + (x.text || T(x.en, x.ar)), undo);
+  }
+  function moveNext(id) {
+    if (mode !== "today") return;
+    var undo = daySnap([todayKey(), iso(dayAt(viewOff + 1))]);
+    ensureOv(); var x = find(id); if (!x) return;
+    var inWork = work().indexOf(x) > -1, ov = curOv();
+    drop1(id); if (ov && ov.done) delete ov.done[id];
+    var nk = iso(dayAt(viewOff + 1)), no = ovFor(nk), y = JSON.parse(JSON.stringify(x));
+    y.id = uid(); delete y.on; delete y.eve; delete y.noeve;
+    (inWork ? no.work : no.myday).push(y);
+    var nd = dayAt(viewOff + 1);
+    save(); render(); toast(T("↪ Moved to " + DAY[nd.getDay()].en + " " + nd.getDate() + ": " + (y.text || y.en), "↪ اتأجّلت لـ" + DAY[nd.getDay()].ar + " " + nd.getDate() + ": " + (y.text || y.ar || y.en)), undo);
+  }
+  // swipe and long-press on the plan (touch only; a mouse keeps its clicks and the ⠿ drag)
+  var tch = null, lpT = 0, lpFired = false, lpDone = 0;
+  function noGesture(el) {
+    for (var n = el; n && n !== host; n = n.parentNode) {
+      if (n.nodeType !== 1) continue;
+      if (/^(INPUT|TEXTAREA|SELECT|OPTION|LABEL)$/.test(n.tagName) || n.isContentEditable || n.hasAttribute("data-drag") || n.classList.contains("week-form")) return true;
+      var cs = getComputedStyle(n); if (/(auto|scroll)/.test(cs.overflowX) && n.scrollWidth > n.clientWidth + 2) return true;
+    }
+    return false;
+  }
+  host.addEventListener("touchstart", function (e) {
+    clearTimeout(lpT); tch = null;
+    if (mode !== "today" || e.touches.length !== 1) return;
+    // only on the list of blocks (not the timeline strip or the tables), and not from the screen's edges (the OS back swipe)
+    var t = e.target, plan = t.closest && t.closest(".tdy-plan .week-list"); if (!plan || noGesture(t)) return;
+    var p = e.touches[0], vw = window.innerWidth || document.documentElement.clientWidth;
+    var edge = p.clientX < 24 || p.clientX > vw - 24;
+    tch = { x: p.clientX, y: p.clientY, at: Date.now(), moved: false, edge: edge };
+    var li = t.closest(".week-row[data-id]");
+    if (li && !li.classList.contains("is-edit")) lpT = setTimeout(function () {
+      if (!tch || tch.moved) return;
+      lpFired = true; tch = null;
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (x) {}
+      sheetOpen(li.getAttribute("data-id"));
+    }, 450);
+  }, { passive: true });
+  host.addEventListener("touchmove", function (e) {
+    if (!tch) return;
+    var p = e.touches[0]; if (Math.abs(p.clientX - tch.x) > 10 || Math.abs(p.clientY - tch.y) > 10) { tch.moved = true; clearTimeout(lpT); }
+  }, { passive: true });
+  host.addEventListener("touchend", function (e) {
+    clearTimeout(lpT);
+    if (lpFired) { lpFired = false; lpDone = Date.now(); if (e.cancelable) e.preventDefault(); return; }   // no click from the finger that opened the sheet
+    var s = tch; tch = null; if (!s) return;
+    var p = e.changedTouches[0], dx = p.clientX - s.x, dy = p.clientY - s.y;
+    if (s.edge || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - s.at > 900) return;
+    var rtl = getComputedStyle(host).direction === "rtl", later = rtl ? dx > 0 : dx < 0;
+    goDay(viewOff + (later ? 1 : -1), later ? 1 : -1);
+  });
+  host.addEventListener("touchcancel", function () { clearTimeout(lpT); tch = null; if (lpFired) { lpFired = false; lpDone = Date.now(); } });
+  host.addEventListener("contextmenu", function (e) { if ((tch || lpFired || Date.now() - lpDone < 800) && e.target.closest && e.target.closest(".tdy-plan .week-row")) e.preventDefault(); });
+  /* Keys on Today (desktop; not while typing, no Ctrl/Alt/⌘): N quick add · Space done on Now ·
+     ← → another day · T today. F and 1–4 are time.js's. */
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && sheetEl) { sheetClose(); return; }
+    if (e.key === "Escape" && TPAN && !CALP.open && mode === "today") { var tk = TPAN; TPAN = ""; render(); var cb = host.querySelector('[data-tpanel="' + tk + '"]'); if (cb) try { cb.focus({ preventScroll: true }); } catch (x) {} return; }
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || mode !== "today" || !W || sheetEl) return;
+    var tp = document.querySelector('.tabpanel[data-tabpanel="today"]'); if (!tp || tp.hidden || !host.offsetParent) return;
+    var t = e.target;
+    if (t && t.closest && (t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='tablist'], [role='slider'], [role='listbox'], [role='menu'], dialog") || t.isContentEditable)) return;
+    if (document.querySelector("dialog[open], [aria-modal='true']:not([hidden])")) return;
+    var code = e.code || "", key = e.key;
+    if (code === "KeyN" || key === "n" || key === "N") {
+      var qi = host.querySelector("[data-qa] input"); if (!qi) return;
+      e.preventDefault(); try { qi.focus({ preventScroll: true }); } catch (x) { qi.focus(); }
+      qi.scrollIntoView({ block: "center", behavior: "auto" }); return;
+    }
+    if (code === "KeyT" || key === "t" || key === "T") { if (viewOff !== 0) { e.preventDefault(); goDay(0, viewOff > 0 ? -1 : 1); } return; }
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      e.preventDefault();
+      var rtl = getComputedStyle(host).direction === "rtl", later = (key === "ArrowRight") !== rtl;
+      goDay(viewOff + (later ? 1 : -1), later ? 1 : -1); return;
+    }
+    if (code === "Space" || key === " ") {
+      if (t && t.closest && t.closest("button, a, summary, [role='button'], [role='tab']")) return;   // Space still presses the focused button
+      var nb = host.querySelector(".now-bar .now-bar__tick"); if (!nb) return;
+      e.preventDefault();
+      var nid = nb.getAttribute("data-done"), was = nb.classList.contains("is-on"), nk = todayKey(), ttl = ((host.querySelector(".now-bar__go") || {}).textContent || "").trim();
+      // never a prayer from the keyboard: it is ticked on purpose, with the ○
+      if (/^pray:/.test(nid)) { toast(T("Tap ○ to mark prayed", "دوس على ○ عشان تعلّم إنك صليت")); return; }
+      var was0 = was ? ((W.dates && W.dates[nk] && W.dates[nk].done) || {})[nid] : null;
+      nb.click();
+      toast((was ? T("↺ Not done: ", "↺ لسه ما خلصش: ") : T("✓ Done: ", "✓ خلص: ")) + ttl, function () {
+        var o = W.dates && W.dates[nk]; if (!o) return; if (!o.done) o.done = {};
+        if (was) o.done[nid] = was0 || 1; else delete o.done[nid];
+        save(); render();
+      });
+    }
+  });
+  window.addEventListener("scroll", function () { clearTimeout(lpT); }, { passive: true });
   host.addEventListener("click", function (e) {
     var t = e.target, b;
+    if (Date.now() - lpDone < 400) { lpDone = 0; e.preventDefault(); return; }
+    if (t.closest("[data-reload]")) { location.reload(); return; }
+    if ((b = t.closest("[data-now-go]"))) { nowGo(b.getAttribute("data-now-go")); return; }
+    if ((b = t.closest("[data-now-focus]"))) { focusNow(b); return; }
+    if ((b = t.closest("[data-tpanel]"))) { var tk0 = b.getAttribute("data-tpanel"); TPAN = TPAN === tk0 ? "" : tk0; CALP.open = false; render(); var pf = host.querySelector(TPAN ? '[data-tpanel="' + TPAN + '"]:not(.tdy-panel__x)' : '[data-tpanel="' + tk0 + '"]'); if (pf && b.isConnected === false) try { pf.focus({ preventScroll: true }); } catch (x) {} return; }
+    if ((b = t.closest("[data-sec-info]"))) { var sik = b.getAttribute("data-sec-info"); if (SUMON[sik]) delete SUMON[sik]; else SUMON[sik] = 1; render(); var sib = host.querySelector('[data-sec-info="' + sik + '"]'); if (sib) try { sib.focus({ preventScroll: true }); } catch (x) {} return; }
     if ((b = t.closest("[data-top3]"))) {
       var tk = b.getAttribute("data-top3"), k3 = b.getAttribute("data-top3-key") || todayKey(), pl3 = planOf(k3), ids = pl3.items.filter(function (x) { return x.top === tk; }).map(function (x) { return x.id; });
       var ov3 = mode === "today" ? ensureOv() : ovFor(k3); if (!ov3.done) ov3.done = {};
-      var allOn = ids.length && ids.every(function (id) { return ov3.done[id]; }), nw3 = new Date(), at = nw3.getHours() * 60 + nw3.getMinutes() || 1;
-      ids.forEach(function (id) { if (allOn) delete ov3.done[id]; else if (!ov3.done[id]) ov3.done[id] = at; });
+      var eff3 = pl3.done, allOn = ids.length && ids.every(function (id) { return eff3[id]; }), nw3 = new Date(), at = nw3.getHours() * 60 + nw3.getMinutes() || 1;
+      // off: the ticks go, and a block that only counted by itself (ended) is marked missed
+      ids.forEach(function (id) { if (allOn) { delete ov3.done[id]; if (eff3[id] === "auto") { if (!ov3.miss) ov3.miss = {}; ov3.miss[id] = 1; } } else { if (ov3.miss) delete ov3.miss[id]; if (!ov3.done[id]) ov3.done[id] = at; } });
       save(); return render();
     }
-    if ((b = t.closest("[data-done]"))) { var ov = mode === "today" ? ensureOv() : ovFor(iso(new Date())); if (!ov.done) ov.done = {}; var did = b.getAttribute("data-done"); if (ov.done[did]) delete ov.done[did]; else { var nw = new Date(); ov.done[did] = nw.getHours() * 60 + nw.getMinutes() || 1; } save(); return render(); }
+    if ((b = t.closest("[data-done]"))) {
+      // ○ → ✓; an ended block: auto ✓ → ✗ missed → ✓ done → auto ✓ again
+      var did = b.getAttribute("data-done"), de = b.getAttribute("data-end"), st0 = tickState(did, de ? +de : null);
+      var ov = mode === "today" ? ensureOv() : ovFor(iso(new Date())); if (!ov.done) ov.done = {};
+      var nw = new Date(), at0 = nw.getHours() * 60 + nw.getMinutes() || 1;
+      if (st0 === "done") delete ov.done[did];
+      else if (st0 === "auto") { if (!ov.miss) ov.miss = {}; ov.miss[did] = 1; }
+      else { if (ov.miss) delete ov.miss[did]; ov.done[did] = at0; }
+      save(); return render();
+    }
+    if ((b = t.closest("[data-sec-all]"))) {
+      var ova = ensureOv(); if (!ova.done) ova.done = {};
+      var snapD = JSON.stringify(ova.done), snapM = JSON.stringify(ova.miss || {}), kA = todayKey(), nA = 0, nwA = new Date(), atA = nwA.getHours() * 60 + nwA.getMinutes() || 1;
+      b.getAttribute("data-sec-all").split(",").forEach(function (id) { if (!id) return; if (ova.miss) delete ova.miss[id]; if (!ova.done[id]) { ova.done[id] = atA; nA++; } });
+      save(); render();
+      toast(nA ? T("✓ " + nA + " marked done", "✓ اتعلّم على " + nA) : T("All of it was already done", "كله كان خلصان"), nA ? function () {
+        var o2 = W.dates && W.dates[kA]; if (!o2) return; o2.done = JSON.parse(snapD); o2.miss = JSON.parse(snapM); save(); render();
+      } : null);
+      return;
+    }
     if (t.closest("[data-gc-now]")) { gcSync(); gcEvents(); return; }
     if (t.closest("[data-clash-auto]")) { afOpen(); return; }
     if ((b = t.closest("[data-clash]"))) {
       ensureOv(); var cx = find(b.getAttribute("data-cid")); if (!cx) return;
       var how = b.getAttribute("data-clash"), ca = mins(cx.from), cb = mins(cx.to), pa = +b.getAttribute("data-pa"), pb = +b.getAttribute("data-pb");
+      if (how !== "drop") unanchor(cx);
       if (how === "drop") drop1(cx.id);
       else if (how === "move") { var len = cb - ca, st = pb, en = Math.min(1439, pb + len); cx.from = hhmm(st); cx.to = hhmm(en); }
       else if (how === "end") cx.to = hhmm(+b.getAttribute("data-at"));
@@ -2028,7 +2477,7 @@
     if ((b = t.closest("[data-view]"))) { viewOff = +b.getAttribute("data-view") ? planOff() : 0; editing = null; return render(); }
     if ((b = t.closest("[data-cal-toggle]"))) { CALP.open = !CALP.open; CALP.ym = ""; return render(); }
     if ((b = t.closest("[data-cal-nav]"))) {
-      var cy = CALP.ym || iso(new Date(Date.now() + viewOff * 864e5)).slice(0, 7), cd = new Date(+cy.slice(0, 4), +cy.slice(5, 7) - 1 + +b.getAttribute("data-cal-nav"), 1, 12);
+      var cy = CALP.ym || iso(dayAt(viewOff)).slice(0, 7), cd = new Date(+cy.slice(0, 4), +cy.slice(5, 7) - 1 + +b.getAttribute("data-cal-nav"), 1, 12);
       CALP.ym = iso(cd).slice(0, 7); return render();
     }
     if ((b = t.closest("[data-daygo]"))) { viewOff = Math.max(OFF_MIN, Math.min(OFF_MAX, +b.getAttribute("data-daygo"))); CALP.open = false; CALP.ym = ""; editing = null; return render(); }
@@ -2098,6 +2547,7 @@
     }
   });
   host.addEventListener("change", alChange);
+  host.addEventListener("change", function (e) { var el = e.target; if (!el.matches || !el.matches("[data-opt]")) return; setOpt(el.getAttribute("data-opt"), el.checked); render(); });
   host.addEventListener("change", function (e) {
     var el = e.target; if (!el.matches || !el.matches("[data-t3pick]")) return;
     var id = el.getAttribute("data-t3pick"), v = el.value, x = find(id); if (!x) return;
@@ -2126,13 +2576,17 @@
     }
   }
   host.addEventListener("submit", function (e) {
+    var qf = e.target.closest && e.target.closest("[data-qa]");
+    if (qf) { e.preventDefault(); var qi = qf.querySelector("input"), qt = qi.value.trim(); if (!qt) { qi.focus(); return; } qi.value = ""; qaAdd(qt); return; }
     var f = e.target.closest(".week-form"); if (!f) return;
     e.preventDefault(); ensureOv();
     var x = find(f.closest(".week-row").getAttribute("data-id"));
     if (!x) return;
     var text = f.elements.text.value.trim();
     if (!text) { f.elements.text.focus(); return; }
+    if (x.from !== f.elements.from.value || x.to !== f.elements.to.value) unanchor(x);
     x.from = f.elements.from.value; x.to = f.elements.to.value;
+    if (x.inbox && x.from && x.to) { delete x.inbox; x.sec = mins(x.from) < 420 ? "m" : mins(x.from) < workEnd(sel) ? "w" : "f"; }
     if (f.elements.pomo.checked) x.pomo = 1; else delete x.pomo;
     var pick = f.elements.cat && f.elements.cat.value; delete x.cat; if (pick && pick !== catOf(x)) x.cat = pick;
     var tp = f.elements.top ? f.elements.top.value : "auto"; delete x.top; if (tp !== "auto") x.top = tp;
@@ -2140,6 +2594,7 @@
     editing = null; save(); render();
   });
 
+  host.addEventListener("toggle", function (e) { if (e.target.matches && e.target.matches("[data-al-fold]")) { AL.fold = e.target.open; alSave(); } }, true);
   host.addEventListener("toggle", function (e) { if (e.target.matches && e.target.matches("[data-rg-box]")) { RG.open = e.target.open; try { localStorage.setItem("week.rg", JSON.stringify(RG)); } catch (x) {} } }, true);
   host.addEventListener("change", function (e) {
     var rf = e.target.closest && e.target.closest("[data-rg-from],[data-rg-to]");
@@ -2250,1398 +2705,20 @@
   host.addEventListener("pointercancel", drop);
 
   /* ================= ⏱️ Now (owner, 2026-11-24) =================
-     One screen while working: the next prayer, what to do right now and the next 2 hours (from
-     Today, with its own changes), money in one tap (adds straight to Floosy, no need to open it)
-     with what is left to spend today, a quick client meeting, and sticky notes. */
-  var nowHost = document.getElementById("nowCard");
-  var FIN = { S: null, rev: "", err: "", RL: null, last: null }, CLIENTS = null, noteDrag = null, noteTimer = null;
-  var NOTE_COLORS = ["#FFE58F", "#FFB3C7", "#B8F2C9", "#B3D4FF", "#FFC78F", "#D9C2FF"];
-  function finLoad() {
-    if (LOCAL || !nowHost) return;
-    Promise.all([
-      FIN.RL ? Promise.resolve(FIN.RL) : import("/finance/rules.js").then(function (m) { FIN.RL = m; return m; }),
-      fetch("/api/ideas?finance=data", { cache: "no-store" }).then(function (r) { FIN.rev = r.headers.get("X-Rev") || ""; return r.ok ? r.json() : null; })
-    ]).then(function (x) { FIN.S = x[1]; FIN.err = x[1] ? "" : T("Floosy has no data yet", "مفيش داتا في فلوسي لسه"); renderNow(); })
-      .catch(function () { FIN.err = T("Could not read Floosy", "ما قدرتش أقرا فلوسي"); renderNow(); });
-  }
-  // Floosy's own daily rule: (this cycle's Essentials budget − spent before today) ÷ days left in the cycle.
-  // Spend more today and every coming day's number drops by itself.
-  function money() {
-    var S = FIN.S, RL = FIN.RL; if (!S || !RL || !Array.isArray(S.tx)) return null;
-    try {
-      var rate = function (c) { return (S.rates && S.rates[c] != null) ? S.rates[c] : 1; };
-      var aed = function (x) { return x.amount * (x.rate || rate(x.cur || "AED")); };
-      var today = iso(new Date()), pd = RL.paydayOf(S), k = RL.periodOf(today, pd), first = RL.periodOf(RL.sinceOf(S), pd);
-      var f = k < first ? 0 : RL.cycleInfo(S, k).f, R = RL.replay(S, rate);
-      var end = new Date(+k.slice(0, 4), +k.slice(5, 7), pd), D = new Date(today + "T00:00:00");
-      var daysLeft = Math.max(1, Math.round((end - D) / 864e5));
-      var ess = S.tx.filter(function (x) { return x.type === "expense" && x.bucket === "essentials"; });
-      var before = ess.filter(function (x) { return RL.periodOf(x.date, pd) === k && x.date < today; }).reduce(function (n, x) { return n + aed(x); }, 0);
-      var spent = ess.filter(function (x) { return x.date === today; }).reduce(function (n, x) { return n + aed(x); }, 0);
-      var pool = R.E * f - before, max = Math.max(0, pool / daysLeft), left = max - spent;
-      var tomorrow = daysLeft > 1 ? Math.max(0, (pool - spent) / (daysLeft - 1)) : 0;
-      var income = S.tx.filter(function (x) { return x.type === "income" && x.date === today; }).reduce(function (n, x) { return n + aed(x); }, 0);
-      return { max: max, spent: spent, left: left, tomorrow: tomorrow, daysLeft: daysLeft, income: income, rate: rate };
-    } catch (e) { return null; }
-  }
-  function finAdd(type, amount, cur, note, bucket) {
-    var S = FIN.S; if (!S) return;
-    var rate = function (c) { return (S.rates && S.rates[c] != null) ? S.rates[c] : 1; };
-    var tx = { id: Math.random().toString(36).slice(2, 10), date: iso(new Date()), amount: amount, cur: cur, rate: rate(cur), note: note || "" };
-    if (type === "expense") { tx.type = "expense"; tx.bucket = bucket || "essentials"; }
-    else {
-      tx.type = "income"; tx.kind = "side"; tx.cat = note || T("Side income", "دخل جانبي"); tx.sub = ""; tx.done = {}; tx.sad = +S.sadaqa || 0;
-      tx.Efix = (S.essentials || []).filter(function (e) { return (e.cur || "AED") === cur && !(FIN.RL && FIN.RL.isDynamic(e)); }).reduce(function (n, e) { return n + (+e.amount || 0); }, 0);
-    }
-    var put = function (retry) {
-      S.tx.push(tx);
-      return fetch("/api/ideas?finance=data", { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": FIN.rev }, body: JSON.stringify(S) }).then(function (r) {
-        if (r.status === 409) return r.json().then(function (d) { FIN.rev = r.headers.get("X-Rev") || FIN.rev; FIN.S = S = d; if (retry) return put(false); throw new Error("conflict"); });
-        if (!r.ok) { S.tx.pop(); throw new Error("save " + r.status); }
-        FIN.rev = r.headers.get("X-Rev") || FIN.rev; FIN.last = tx.id;
-      });
-    };
-    put(true).then(function () { note(type === "expense" ? T("Expense added to Floosy ✓", "المصروف اتضاف لفلوسي ✓") : T("Income added to Floosy ✓", "الدخل اتضاف لفلوسي ✓")); renderNow(); })
-      .catch(function () { window.alert(T("Not saved in Floosy. Check the connection.", "ما اتحفظش في فلوسي. شوف النت.")); renderNow(); });
-  }
-  function finUndo() {
-    var S = FIN.S, id = FIN.last; if (!S || !id) return;
-    var keep = S.tx; S.tx = S.tx.filter(function (x) { return x.id !== id; });
-    fetch("/api/ideas?finance=data", { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": FIN.rev }, body: JSON.stringify(S) }).then(function (r) {
-      if (!r.ok) { S.tx = keep; throw new Error("x"); } FIN.rev = r.headers.get("X-Rev") || FIN.rev; FIN.last = null; note(T("Undone", "اتلغى")); renderNow();
-    }).catch(function () { finLoad(); });
-  }
-  function clientsLoad() {
-    if (LOCAL || CLIENTS) return;
-    fetch("/api/clients", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { CLIENTS = d && Array.isArray(d.clients) ? d.clients.map(function (c) { return { id: c.id, name: c.name }; }) : []; renderNow(); }).catch(function () {});
-  }
-  // what is on now and in the next 2 hours, from Today (with today's own changes), prayers and meetings
-  function nowItems() {
-    var dow = todayDow, o = W.dates && W.dates[iso(new Date())], rows = o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []);
-    if (before(iso(new Date()))) rows = [];   // before the plan starts: only prayers and meetings
-    var list = rows.filter(function (x) { return x.from && x.to; }).map(function (x) { return { from: mins(x.from), to: mins(x.to), title: x.text || T(x.en, x.ar), cat: catOf(x), items: x.items, id: x.id }; });
-    prayers(dow).forEach(function (p) { list.push({ from: p.from, to: p.to, title: "🕌 " + T(p.en, p.ar) + " · " + T("iqama ", "الإقامة ") + ap(p.iq), cat: "deen", pray: p }); });
-    meetings(dow).forEach(function (m) { list.push({ from: m.from, to: m.to, title: (m.kind === "prep" ? "📝 " : "🤝 ") + T(m.en, m.ar), cat: catOf(m) }); });
-    list.sort(function (a, b) { return a.from - b.from; });
-    return list;
-  }
-  /* Drawn art for the Now cards: a masjid under the sky of the hour, and a coin stack with a note */
-  function masjidArt(phase) {
-    var stars = phase === "night" || phase === "dusk" ? [[18, 14], [44, 26], [70, 10], [128, 18], [150, 34], [104, 30], [30, 40]].map(function (s, i) { return '<circle cx="' + s[0] + '" cy="' + s[1] + '" r="' + (i % 3 ? 0.9 : 1.4) + '" class="ms__star" style="animation-delay:' + (i * 0.4) + 's"/>'; }).join("") : "";
-    var orb = phase === "night" ? '<circle cx="140" cy="22" r="9" fill="#F4EDE0"/><circle cx="144" cy="19" r="8" fill="url(#msSky)"/>' : phase === "dusk" || phase === "dawn" ? '<circle cx="' + (phase === "dawn" ? 22 : 140) + '" cy="78" r="14" fill="url(#msSun)" opacity=".95"/>' : '<circle cx="' + (phase === "gold" ? 130 : 84) + '" cy="' + (phase === "gold" ? 34 : 18) + '" r="10" fill="url(#msSun)"/>';
-    return '<svg class="ms ms--' + phase + '" viewBox="0 0 170 100" aria-hidden="true"><defs>' +
-      '<linearGradient id="msSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="ms__s1"/><stop offset="1" class="ms__s2"/></linearGradient>' +
-      '<radialGradient id="msSun"><stop offset="0" stop-color="#FFF3C4"/><stop offset=".6" stop-color="#F9B233"/><stop offset="1" stop-color="#F9B233" stop-opacity="0"/></radialGradient>' +
-      '<linearGradient id="msWall" x1="0" x2="1"><stop offset="0" stop-color="#FFFDF7"/><stop offset=".6" stop-color="#EFE6D3"/><stop offset="1" stop-color="#CDBF9F"/></linearGradient>' +
-      '<radialGradient id="msDome" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#FFE9A8"/><stop offset=".45" stop-color="#E2A93B"/><stop offset="1" stop-color="#8A5A12"/></radialGradient>' +
-      '<radialGradient id="msDome2" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#9FE3CB"/><stop offset=".5" stop-color="#2F9C7A"/><stop offset="1" stop-color="#155744"/></radialGradient>' +
-      '<linearGradient id="msGround" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9c9a3"/><stop offset="1" stop-color="#a99566"/></linearGradient></defs>' +
-      '<rect width="170" height="100" fill="url(#msSky)"/>' + stars + orb +
-      '<path d="M0 86 Q85 78 170 86 V100 H0Z" fill="url(#msGround)"/>' +
-      '<ellipse cx="85" cy="90" rx="62" ry="5" fill="#000" opacity=".22"/>' +
-      // minarets
-      [30, 140].map(function (x) { return '<g><rect x="' + (x - 5) + '" y="30" width="10" height="58" fill="url(#msWall)"/><rect x="' + (x - 7) + '" y="44" width="14" height="3" rx="1" fill="#CDBF9F"/><rect x="' + (x - 7) + '" y="62" width="14" height="3" rx="1" fill="#CDBF9F"/><path d="M' + (x - 6) + ' 30 Q' + x + ' 14 ' + (x + 6) + ' 30Z" fill="url(#msDome2)"/><line x1="' + x + '" y1="10" x2="' + x + '" y2="17" stroke="#E2A93B" stroke-width="1.2"/><rect x="' + (x - 1.5) + '" y="36" width="3" height="5" rx="1.5" class="ms__win"/></g>'; }).join("") +
-      // body, side domes, main dome
-      '<rect x="44" y="56" width="82" height="32" rx="2" fill="url(#msWall)"/>' +
-      '<path d="M48 56 Q58 40 68 56Z" fill="url(#msDome2)"/><path d="M102 56 Q112 40 122 56Z" fill="url(#msDome2)"/>' +
-      '<rect x="60" y="48" width="50" height="10" fill="url(#msWall)"/>' +
-      '<path d="M58 49 C58 26 74 18 85 10 C96 18 112 26 112 49Z" fill="url(#msDome)"/>' +
-      '<path d="M66 44 C66 30 76 22 83 16" stroke="#FFF6D8" stroke-width="2" fill="none" opacity=".7" stroke-linecap="round"/>' +
-      '<path d="M85 2 a4 4 0 1 0 3 7 a3.2 3.2 0 1 1 -3 -7z" fill="#E2A93B"/><line x1="85" y1="9" x2="85" y2="12" stroke="#E2A93B" stroke-width="1.2"/>' +
-      // door and windows (lit at night)
-      '<path d="M78 88 V74 Q85 64 92 74 V88Z" fill="#6B4A1E"/>' +
-      [54, 66, 104, 116].map(function (x) { return '<path d="M' + (x - 3) + ' 80 V70 Q' + x + ' 65 ' + (x + 3) + ' 70 V80Z" class="ms__win"/>'; }).join("") + "</svg>";
-  }
-  function moneyArt(neg) {
-    var coin = function (y, i) { return '<g transform="translate(0 ' + y + ')"><ellipse cx="38" cy="6" rx="26" ry="8" fill="#8A5A12"/><rect x="12" y="0" width="52" height="6" fill="url(#mnEdge)"/><ellipse cx="38" cy="0" rx="26" ry="8" fill="url(#mnFace)"/>' + (i === 0 ? '<ellipse cx="38" cy="0" rx="17" ry="5" fill="none" stroke="#FFF1B8" stroke-width="1.2" opacity=".8"/><text x="38" y="2.6" text-anchor="middle" font-size="7.5" font-weight="800" fill="#8A5A12">Đ</text>' : "") + "</g>"; };
-    return '<svg class="mn' + (neg ? " is-neg" : "") + '" viewBox="0 0 110 90" aria-hidden="true"><defs>' +
-      '<linearGradient id="mnEdge" x1="0" x2="1"><stop offset="0" stop-color="#B07A1C"/><stop offset=".4" stop-color="#F6CF62"/><stop offset="1" stop-color="#9A6614"/></linearGradient>' +
-      '<radialGradient id="mnFace" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="#FFF4C2"/><stop offset=".5" stop-color="#F4C24A"/><stop offset="1" stop-color="#C08A22"/></radialGradient>' +
-      '<linearGradient id="mnNote" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9BE3C2"/><stop offset="1" stop-color="#2F9C7A"/></linearGradient></defs>' +
-      '<ellipse cx="55" cy="84" rx="44" ry="5" fill="#000" opacity=".2"/>' +
-      '<g class="mn__note" transform="translate(44 18) rotate(-14)"><rect width="58" height="32" rx="4" fill="url(#mnNote)" stroke="#1d6f56" stroke-width="1"/><rect x="5" y="5" width="48" height="22" rx="3" fill="none" stroke="#E9FFF4" stroke-width="1" opacity=".7"/><circle cx="29" cy="16" r="7" fill="#E9FFF4" opacity=".85"/><text x="29" y="19.5" text-anchor="middle" font-size="9" font-weight="800" fill="#1d6f56">Đ</text></g>' +
-      '<g transform="translate(0 30)">' + [42, 34, 26, 18, 10].map(function (y, i) { return coin(y, 4 - i === 0 ? 0 : 1); }).join("") + "</g>" +
-      '<g class="mn__coin" transform="translate(64 2)"><ellipse cx="14" cy="14" rx="12" ry="12" fill="url(#mnEdge)"/><ellipse cx="13" cy="13" rx="10.5" ry="10.5" fill="url(#mnFace)"/><text x="13" y="16.5" text-anchor="middle" font-size="10" font-weight="800" fill="#8A5A12">Đ</text></g></svg>';
-  }
-  /* Reminders: "remind me in X". Kept with the week (so every open device rings), checked every second. */
-  function rems() { if (!Array.isArray(W.reminders)) W.reminders = []; return W.reminders; }
-  function leftTxt(ms) { var s0 = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s0 / 3600), mm = Math.floor(s0 % 3600 / 60), ss = s0 % 60; return (h ? h + ":" + ("0" + mm).slice(-2) : mm) + ":" + ("0" + ss).slice(-2); }
-  function remHtml() {
-    var list = rems().slice().sort(function (a, b) { return a.at - b.at; });
-    var q = [[5, "5 min", "٥ د"], [15, "15 min", "١٥ د"], [30, "30 min", "٣٠ د"], [60, "1 h", "ساعة"], [120, "2 h", "ساعتين"]];
-    return '<section class="nw nw--rem"><div class="nw__k">⏰ ' + esc(T("Remind me", "فكّرني")) + "</div>" +
-      '<form class="nw__form rem__form" data-rem><input name="text" type="text" maxlength="120" placeholder="' + esc(T("What? (e.g. call Sara)", "بإيه؟ (مثلاً كلّم سارة)")) + '">' +
-      '<div class="rem__q">' + q.map(function (x) { return '<button type="button" class="btn btn--ghost btn--sm" data-rem-in="' + x[0] + '">' + esc(T("in " + x[1], "بعد " + x[2])) + "</button>"; }).join("") + "</div>" +
-      '<div class="rem__c"><input name="h" type="number" min="0" max="72" placeholder="' + esc(T("hours", "ساعات")) + '"><input name="m" type="number" min="0" max="59" placeholder="' + esc(T("min", "دقايق")) + '"><button class="btn btn--primary btn--sm" type="submit">' + esc(T("Set", "اضبط")) + "</button></div></form>" +
-      (list.length ? '<ul class="rem__list">' + list.map(function (r) {
-        var due = r.at <= Date.now(), d = new Date(r.at);
-        return '<li class="' + (due ? "is-due" : "") + '"><span>' + esc(r.text || T("Reminder", "تذكير")) + '</span><b data-rem-left="' + r.at + '">' + (due ? "⏰" : leftTxt(r.at - Date.now())) + "</b><small>" + esc(ap(d.getHours() * 60 + d.getMinutes())) + '</small><button type="button" class="nt__x" data-rem-del="' + r.id + '" aria-label="' + esc(T("Delete", "امسح")) + '">✕</button></li>';
-      }).join("") + "</ul>" : '<p class="muted nw__hint">' + esc(T("Nothing set.", "مفيش تذكيرات.")) + "</p>") + "</section>";
-  }
-  function remAdd(text, min) {
-    if (!(min > 0)) return;
-    rems().push({ id: uid(), text: String(text || "").trim().slice(0, 120), at: Date.now() + Math.round(min * 60000) });
-    try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
-    sfx("pop"); save();
-    note(T("I will remind you in ", "هفكّرك بعد ") + (min >= 60 ? Math.floor(min / 60) + T(" h", " س") + (min % 60 ? " " + Math.round(min % 60) + T(" min", " د") : "") : Math.round(min) + T(" min", " دقيقة")));
-  }
-  var remShown = {};
-  function remTick() {
-    if (!W) return;
-    var now = Date.now();
-    rems().forEach(function (r) {
-      if (r.at > now || remShown[r.id]) return;
-      remShown[r.id] = 1;
-      tone([{ f: 880, d: 0.25, t: 0, v: 0.2 }, { f: 1175, d: 0.25, t: 0.25, v: 0.2 }, { f: 880, d: 0.25, t: 0.6, v: 0.2 }, { f: 1175, d: 0.5, t: 0.85, v: 0.2 }]);
-      try { if (window.Notification && Notification.permission === "granted") new Notification("⏰ " + (r.text || T("Reminder", "تذكير")), { tag: "rem" + r.id, requireInteraction: true }); } catch (e) {}
-      var t0 = document.createElement("div"); t0.className = "rem-toast";
-      t0.innerHTML = "<b>⏰ " + esc(r.text || T("Reminder", "تذكير")) + '</b><span><button type="button" class="btn btn--ghost btn--sm" data-rem-snooze>' + esc(T("10 min more", "١٠ دقايق كمان")) + '</button><button type="button" class="btn btn--primary btn--sm" data-rem-done>' + esc(T("Done", "تمام")) + "</button></span>";
-      t0.addEventListener("click", function (e) {
-        var sn = e.target.closest("[data-rem-snooze]"), dn = e.target.closest("[data-rem-done]"); if (!sn && !dn) return;
-        var it = rems().filter(function (x) { return x.id === r.id; })[0];
-        if (it && sn) { it.at = Date.now() + 10 * 60000; delete remShown[r.id]; }
-        if (dn) W.reminders = rems().filter(function (x) { return x.id !== r.id; });
-        t0.remove(); save();
-      });
-      document.body.appendChild(t0);
-    });
-    if (nowHost) [].forEach.call(nowHost.querySelectorAll("[data-rem-left]"), function (el) { var at = +el.getAttribute("data-rem-left"); el.textContent = at <= now ? "⏰" : leftTxt(at - now); });
-  }
-
-  /* Archive: 3D folders of files, stored on the site (api/_lib/archive.js). */
-  var ARC = { folders: null, files: [], err: "", open: null, busy: "" };
-  var ARC_COLORS = ["#F9B233", "#4F7CFF", "#3AA682", "#FF6B5B", "#B48EE8", "#14213D"];
-  var ARC_API = "/api/ideas?archive=";
-  function arcLoad() {
-    fetch(ARC_API + "list", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-      .then(function (d) { ARC.folders = d.folders; ARC.files = d.files; ARC.err = ""; renderNow(); arcModalDraw(); })
-      .catch(function () { ARC.err = LOCAL ? T("The archive works on the live site.", "الأرشيف شغال على الموقع نفسه.") : T("Could not load the archive.", "ما قدرتش أحمّل الأرشيف."); ARC.folders = ARC.folders || []; renderNow(); });
-  }
-  function arcCall(method, what, body) {
-    return fetch(ARC_API + what, { method: method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || r.status); return d; }); });
-  }
-  function fmtSize(n) { n = +n || 0; return n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
-  function fileIco(t, name) {
-    t = t || ""; name = name || "";
-    if (/^image\//.test(t)) return "🖼️"; if (/pdf/.test(t)) return "📕"; if (/^audio\//.test(t)) return "🎵"; if (/^video\//.test(t)) return "🎬";
-    if (/sheet|excel|csv/.test(t) || /\.(xlsx?|csv)$/i.test(name)) return "📊";
-    if (/presentation|powerpoint|keynote/.test(t) || /\.(pptx?|key)$/i.test(name)) return "📽️";
-    if (/word|document/.test(t) || /\.docx?$/i.test(name)) return "📝";
-    if (/zip|compressed/.test(t)) return "🗜️"; if (/^text\//.test(t)) return "📄"; return "📎";
-  }
-  function folderSvg(c) { return '<span class="af3" style="--fc:' + (c || "#F9B233") + '"><i class="af3__back"></i><i class="af3__paper"></i><i class="af3__paper af3__paper--2"></i><i class="af3__front"></i></span>'; }
-  function arcHtml() {
-    if (ARC.folders == null) { ARC.folders = []; setTimeout(arcLoad, 0); }
-    var F = ARC.folders || [];
-    return '<section class="nw nw--arc"><div class="nw__k">🗄️ ' + esc(T("Archive", "الأرشيف")) + '<span class="fl__ctl"><button type="button" class="btn btn--ghost btn--sm" data-arc-new>＋ ' + esc(T("Folder", "فولدر")) + "</button></span></div>" +
-      (ARC.err ? '<p class="muted nw__hint">' + esc(ARC.err) + "</p>" : "") +
-      '<div class="arc__grid">' + F.map(function (f) {
-        return '<button type="button" class="arc__f" data-arc-open="' + f.id + '" data-arc-drop="' + f.id + '" title="' + esc(T("Open · drop files here to upload", "افتح · ارمي ملفات هنا ترفعها")) + '">' + folderSvg(f.color) +
-          "<b>" + esc(f.name) + "</b><small>" + f.count + " · " + fmtSize(f.size) + "</small></button>";
-      }).join("") + "</div>" + (F.length || ARC.err ? "" : '<p class="muted nw__hint">' + esc(T("Make your first folder, then drop files on it.", "اعمل أول فولدر، وبعدين ارمي الملفات عليه.")) + "</p>") +
-      (ARC.busy ? '<p class="arc__busy">⏳ ' + esc(ARC.busy) + "</p>" : "") + "</section>";
-  }
-  function arcUpload(folderId, files) {
-    files = [].slice.call(files || []); if (!files.length || !folderId) return;
-    var LIM = 25 * 1048576, big = files.filter(function (f) { return f.size > LIM; });
-    if (big.length) { window.alert(T("Too big (max 25 MB): ", "كبير أوي (أقصى حاجة 25 ميجا): ") + big.map(function (f) { return f.name; }).join(", ")); files = files.filter(function (f) { return f.size <= LIM; }); }
-    var i = 0, PIECE = 2.5 * 1048576;
-    var next = function () {
-      if (i >= files.length) { ARC.busy = ""; sfx("coin"); return arcLoad(); }
-      var f = files[i++], up = (uid() + uid() + Date.now().toString(36) + "xxxxxxxxxxxxxxxx").replace(/[^\w-]/g, "").slice(0, 40), n = Math.max(1, Math.ceil(f.size / PIECE)), k = 0;
-      var piece = function () {
-        ARC.busy = T("Uploading ", "برفع ") + f.name + " (" + (k + 1) + "/" + n + ")"; renderNow(); arcModalDraw();
-        var rd = new FileReader();
-        rd.onload = function () {
-          var b64 = String(rd.result).split(",")[1] || "";
-          arcCall("POST", "upload", { upload_id: up, index: k, data_base64: b64 }).then(function () {
-            k++; if (k < n) return piece();
-            return arcCall("POST", "file", { upload_id: up, folder_id: folderId, name: f.name, type: f.type }).then(next);
-          }).catch(function (e) { ARC.busy = ""; window.alert(f.name + ": " + e.message); arcLoad(); });
-        };
-        rd.readAsDataURL(f.slice(k * PIECE, (k + 1) * PIECE));
-      };
-      piece();
-    };
-    next();
-  }
-  function saveBlob(u, name) { var a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-  function arcGet(file, download) {
-    var url = ARC_API + "get&id=" + file.id;
-    if (file.size <= 4 * 1048576) { if (download) saveBlob(url + "&dl=1", file.name); else window.open(url, "_blank", "noopener"); return; }
-    ARC.busy = T("Downloading ", "بنزّل ") + file.name; arcModalDraw();
-    fetch(url + "&info=1").then(function (r) { return r.json(); }).then(function (inf) {
-      var parts = [], k = 0;
-      var step = function () {
-        if (k >= inf.parts) {
-          var u = URL.createObjectURL(new Blob(parts, { type: inf.type }));
-          if (download || !/^(image|application\/pdf|video|audio)/.test(inf.type)) saveBlob(u, file.name); else window.open(u, "_blank", "noopener");
-          ARC.busy = ""; arcModalDraw(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000); return;
-        }
-        fetch(url + "&part=" + k).then(function (r) { return r.arrayBuffer(); }).then(function (b) { parts.push(b); k++; step(); });
-      };
-      step();
-    }).catch(function () { ARC.busy = ""; arcModalDraw(); });
-  }
-  // the open folder: a window over the page (outside the board, so the board can redraw under it)
-  function arcModalDraw() {
-    var M = document.getElementById("arcModal");
-    var f = ARC.open && (ARC.folders || []).filter(function (x) { return x.id === ARC.open; })[0];
-    if (!f) { if (M) M.remove(); return; }
-    if (!M) {
-      M = document.createElement("div"); M.id = "arcModal"; M.className = "arcm"; document.body.appendChild(M);
-      M.addEventListener("click", arcModalClick); M.addEventListener("change", arcModalChange);
-      M.addEventListener("dragover", function (e) { e.preventDefault(); M.classList.add("is-drop"); });
-      M.addEventListener("dragleave", function (e) { if (e.target === M) M.classList.remove("is-drop"); });
-      M.addEventListener("drop", function (e) { e.preventDefault(); M.classList.remove("is-drop"); arcUpload(ARC.open, e.dataTransfer.files); });
-    }
-    var files = ARC.files.filter(function (x) { return x.folder_id === f.id; });
-    M.innerHTML = '<div class="arcm__box" style="--fc:' + (f.color || "#F9B233") + '"><div class="arcm__head">' + folderSvg(f.color) + "<h3>" + esc(f.name) + "</h3><small>" + files.length + " · " + fmtSize(f.size) + "</small>" +
-      '<span class="arcm__acts"><span class="arcm__colors">' + ARC_COLORS.map(function (c) { return '<button type="button" class="bt__c' + (c === f.color ? " is-on" : "") + '" style="--c:' + c + '" data-arc-color="' + c + '"></button>'; }).join("") + "</span>" +
-      '<button type="button" class="btn btn--ghost btn--sm" data-arc-rename>✏️ ' + esc(T("Rename", "غيّر الاسم")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-arc-delfolder>🗑 ' + esc(T("Delete folder", "امسح الفولدر")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-arc-close>✕</button></span></div>' +
-      '<label class="arcm__drop"><input type="file" multiple hidden data-arc-files>⬆️ ' + esc(T("Upload files (or drop them here) · up to 25 MB each", "ارفع ملفات (أو ارميها هنا) · لحد 25 ميجا للملف")) + "</label>" +
-      (ARC.busy ? '<p class="arc__busy">⏳ ' + esc(ARC.busy) + "</p>" : "") +
-      '<ul class="arcm__list">' + (files.length ? files.map(function (x) {
-        return '<li data-arc-file="' + x.id + '"><span class="arcm__ico">' + fileIco(x.type, x.name) + '</span><button type="button" class="arcm__name" data-arc-view title="' + esc(T("Open", "افتح")) + '">' + esc(x.name) + "</button><small>" + fmtSize(x.size) + " · " + esc(new Date(x.created_at).toLocaleDateString()) + "</small>" +
-          '<select data-arc-move aria-label="' + esc(T("Move to", "انقل لـ")) + '"><option value="">' + esc(T("Move…", "انقل…")) + "</option>" + ARC.folders.filter(function (o) { return o.id !== f.id; }).map(function (o) { return '<option value="' + o.id + '">' + esc(o.name) + "</option>"; }).join("") + "</select>" +
-          '<button type="button" class="btn btn--ghost btn--sm" data-arc-dl title="' + esc(T("Download", "نزّل")) + '">⬇️</button><button type="button" class="btn btn--ghost btn--sm" data-arc-fren title="' + esc(T("Rename", "غيّر الاسم")) + '">✏️</button><button type="button" class="btn btn--ghost btn--sm" data-arc-fdel title="' + esc(T("Delete", "امسح")) + '">🗑</button></li>';
-      }).join("") : '<li class="muted">' + esc(T("Empty folder.", "الفولدر فاضي.")) + "</li>") + "</ul></div>";
-  }
-  function arcModalClick(e) {
-    var t = e.target, M = document.getElementById("arcModal"), f = (ARC.folders || []).filter(function (x) { return x.id === ARC.open; })[0]; if (!f) return;
-    if (t === M || t.closest("[data-arc-close]")) { ARC.open = null; return arcModalDraw(); }
-    var c = t.closest("[data-arc-color]"); if (c) { arcCall("PATCH", "folder&id=" + f.id, { color: c.getAttribute("data-arc-color") }).then(arcLoad); return; }
-    if (t.closest("[data-arc-rename]")) { var nm = window.prompt(T("Folder name", "اسم الفولدر"), f.name); if (nm && nm.trim()) arcCall("PATCH", "folder&id=" + f.id, { name: nm.trim() }).then(arcLoad); return; }
-    if (t.closest("[data-arc-delfolder]")) {
-      if (!window.confirm(T('Delete the folder "' + f.name + '" and its ' + f.count + " files? This cannot be undone.", 'تمسح فولدر "' + f.name + '" و' + f.count + " ملف جواه؟ مش هتقدر ترجّعهم."))) return;
-      arcCall("DELETE", "folder&id=" + f.id).then(function () { ARC.open = null; arcModalDraw(); arcLoad(); }); return;
-    }
-    var li = t.closest("[data-arc-file]"); if (!li) return;
-    var file = ARC.files.filter(function (x) { return x.id === +li.getAttribute("data-arc-file"); })[0]; if (!file) return;
-    if (t.closest("[data-arc-view]")) return arcGet(file, false);
-    if (t.closest("[data-arc-dl]")) return arcGet(file, true);
-    if (t.closest("[data-arc-fren]")) { var n2 = window.prompt(T("File name", "اسم الملف"), file.name); if (n2 && n2.trim()) arcCall("PATCH", "file&id=" + file.id, { name: n2.trim() }).then(arcLoad); return; }
-    if (t.closest("[data-arc-fdel]")) { if (!window.confirm(T('Delete "' + file.name + '"? This cannot be undone.', 'تمسح "' + file.name + '"؟ مش هتقدر ترجّعه.'))) return; arcCall("DELETE", "file&id=" + file.id).then(arcLoad); }
-  }
-  function arcModalChange(e) {
-    var t = e.target;
-    if (t.matches("[data-arc-files]")) { arcUpload(ARC.open, t.files); t.value = ""; return; }
-    if (t.matches("[data-arc-move]") && t.value) { var li = t.closest("[data-arc-file]"); arcCall("PATCH", "file&id=" + li.getAttribute("data-arc-file"), { folder_id: +t.value }).then(arcLoad); }
-  }
-  // drop files from the computer straight onto a folder on the board
-  if (nowHost) {
-    nowHost.addEventListener("dragover", function (e) { var f = e.target.closest && e.target.closest("[data-arc-drop]"); if (f) { e.preventDefault(); f.classList.add("is-drop"); } });
-    nowHost.addEventListener("dragleave", function (e) { var f = e.target.closest && e.target.closest("[data-arc-drop]"); if (f) f.classList.remove("is-drop"); });
-    nowHost.addEventListener("drop", function (e) { var f = e.target.closest && e.target.closest("[data-arc-drop]"); if (!f) return; e.preventDefault(); f.classList.remove("is-drop"); arcUpload(+f.getAttribute("data-arc-drop"), e.dataTransfer.files); });
-  }
-  /* ---------- World clock on /now (owner, 2026-11-27): a 3D clock that shows now in any time zone ----------
-     The big clock is one zone; the list under it is the others at the same instant. The arrows move
-     that instant (15 minutes or an hour at a time; also ← → ↑ ↓ on the card) to see "what time is it
-     there when it is X here"; Now goes back to the live time. Zones are kept in this browser. */
-  var CK = (function () { var d = null; try { d = JSON.parse(localStorage.getItem("now.clock") || "null"); } catch (e) {}
-    var here = "Asia/Dubai"; try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || here; } catch (e) {}
-    // owner, 2026-11-27: three clocks to start with: Dubai, Cairo and Saudi Arabia
-    if (!d || d.v !== 2 || !Array.isArray(d.zones)) d = { v: 2, zones: ["Asia/Dubai", "Africa/Cairo", "Asia/Riyadh"] };
-    d.zones = d.zones.filter(function (z, i) { return d.zones.indexOf(z) === i; });
-    return d; })(), CKOFF = 0, CKF = {}, CKLIST = "";
-  function ckSave() { try { localStorage.setItem("now.clock", JSON.stringify(CK)); } catch (e) {} }
-  function ckCity(z) { return z.split("/").pop().replace(/_/g, " "); }
-  function ckAt() { return new Date(Date.now() + CKOFF * 60000); }
-  function ckParts(z, d) {
-    var f = CKF[z] || (CKF[z] = new Intl.DateTimeFormat("en-GB", { timeZone: z, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "shortOffset" }));
-    var o = {}; f.formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
-    return { h: +o.hour % 24, m: +o.minute, s: +o.second, gmt: o.timeZoneName || "" };
-  }
-  function ckDay(z, d) { return new Intl.DateTimeFormat(I18N_AR() ? "ar-EG" : "en-GB", { timeZone: z, weekday: "short", day: "numeric", month: "short" }).format(d); }
-  function ckTime(p, withSec) { var pm = p.h >= 12; return (p.h % 12 || 12) + ":" + ("0" + p.m).slice(-2) + (withSec ? ":" + ("0" + p.s).slice(-2) : "") + " " + T(pm ? "PM" : "AM", pm ? "م" : "ص"); }
-  function ckValid(z) { try { new Intl.DateTimeFormat("en-GB", { timeZone: z }); return true; } catch (e) { return false; } }
-  function ckAll() { try { return Intl.supportedValuesOf("timeZone"); } catch (e) { return ["Asia/Dubai", "Africa/Cairo", "Asia/Riyadh", "Europe/London", "Europe/Berlin", "Europe/Amsterdam", "America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney"]; } }
-  // a typed city or zone: the exact zone, or the first one whose city starts with / holds those letters
-  function ckAdd(v) {
-    v = String(v || "").trim(); if (!v) return false;
-    var all = ckAll(), q = v.toLowerCase().replace(/ /g, "_");
-    var z = all.filter(function (x) { return x.toLowerCase() === q; })[0] || all.filter(function (x) { return x.split("/").pop().toLowerCase() === q; })[0] ||
-      all.filter(function (x) { return x.split("/").pop().toLowerCase().indexOf(q) === 0; })[0] || all.filter(function (x) { return x.toLowerCase().indexOf(q) > -1; })[0] || (ckValid(v) ? v : "");
-    if (!z || !ckValid(z)) return false;
-    if (CK.zones.indexOf(z) < 0) { CK.zones.push(z); ckSave(); }
-    return true;
-  }
-  function ckStep(min) { CKOFF = Math.max(-7 * 1440, Math.min(7 * 1440, CKOFF + min)); clockTick(); }
-  function ckOffTxt() {
-    if (!CKOFF) return T("live", "مباشر");
-    var a = Math.abs(CKOFF), h = Math.floor(a / 60), m = a % 60;
-    return (CKOFF > 0 ? "+" : "−") + (h ? h + T(" h", " س") : "") + (h && m ? " " : "") + (m ? m + T(" min", " د") : "") + T(" from now", " من دلوقتي");
-  }
-  /* Each clock is one real watch for one time zone (owner, 2026-11-27: "many clocks, every one real, an
-     Arabic dial with numbers, like a luxury watch"): a fluted gold bezel, a sunburst dial, the hours in
-     Eastern Arabic numerals (١ … ١٢), a date window, and three hands that move every second. */
-  // the country of a time zone, for the flag on its clock (the common ones; any other zone shows a globe)
-  var CK_CC = { "Asia/Dubai": "AE", "Africa/Cairo": "EG", "Asia/Riyadh": "SA", "Asia/Kuwait": "KW", "Asia/Qatar": "QA", "Asia/Bahrain": "BH", "Asia/Muscat": "OM", "Asia/Amman": "JO", "Asia/Beirut": "LB", "Asia/Baghdad": "IQ",
-    "Asia/Damascus": "SY", "Asia/Gaza": "PS", "Asia/Hebron": "PS", "Asia/Aden": "YE", "Africa/Tripoli": "LY", "Africa/Tunis": "TN", "Africa/Algiers": "DZ", "Africa/Casablanca": "MA", "Africa/Khartoum": "SD", "Europe/Istanbul": "TR",
-    "Asia/Tehran": "IR", "Asia/Karachi": "PK", "Asia/Kolkata": "IN", "Asia/Calcutta": "IN", "Asia/Dhaka": "BD", "Asia/Jakarta": "ID", "Asia/Kuala_Lumpur": "MY", "Asia/Singapore": "SG", "Asia/Bangkok": "TH", "Asia/Manila": "PH",
-    "Asia/Hong_Kong": "HK", "Asia/Shanghai": "CN", "Asia/Seoul": "KR", "Asia/Tokyo": "JP", "Australia/Sydney": "AU", "Australia/Melbourne": "AU", "Australia/Perth": "AU", "Pacific/Auckland": "NZ",
-    "Europe/London": "GB", "Europe/Dublin": "IE", "Europe/Lisbon": "PT", "Europe/Madrid": "ES", "Europe/Paris": "FR", "Europe/Brussels": "BE", "Europe/Amsterdam": "NL", "Europe/Berlin": "DE", "Europe/Zurich": "CH", "Europe/Rome": "IT",
-    "Europe/Vienna": "AT", "Europe/Prague": "CZ", "Europe/Warsaw": "PL", "Europe/Stockholm": "SE", "Europe/Oslo": "NO", "Europe/Copenhagen": "DK", "Europe/Helsinki": "FI", "Europe/Athens": "GR", "Europe/Bucharest": "RO", "Europe/Kyiv": "UA", "Europe/Kiev": "UA", "Europe/Moscow": "RU",
-    "Africa/Lagos": "NG", "Africa/Nairobi": "KE", "Africa/Johannesburg": "ZA", "Africa/Addis_Ababa": "ET", "Africa/Accra": "GH",
-    "America/New_York": "US", "America/Chicago": "US", "America/Denver": "US", "America/Los_Angeles": "US", "America/Phoenix": "US", "America/Anchorage": "US", "Pacific/Honolulu": "US", "America/Toronto": "CA", "America/Vancouver": "CA",
-    "America/Mexico_City": "MX", "America/Bogota": "CO", "America/Lima": "PE", "America/Santiago": "CL", "America/Sao_Paulo": "BR", "America/Argentina/Buenos_Aires": "AR", "America/Buenos_Aires": "AR" };
-  function ckFlag(z) { var c = CK_CC[z]; return c ? String.fromCodePoint(0x1F1E6 + c.charCodeAt(0) - 65, 0x1F1E6 + c.charCodeAt(1) - 65) : "🌐"; }
-  var CK_NUM = ["١٢", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩", "١٠", "١١"];
-  var CK_DIAL = [["#1f8a5b", "#0b3d2a"], ["#2a4d8f", "#0e1d3d"], ["#f3e2b4", "#c9a45c"], ["#3a3a3f", "#0c0c0e"], ["#8a2f3a", "#3d0f17"], ["#d9dde3", "#8e96a3"]];
-  function ckAng(p) { return { h: (((p.h % 12) + p.m / 60) * 30).toFixed(2), m: ((p.m + p.s / 60) * 6).toFixed(2), s: p.s * 6 }; }
-  function ckDom(z, d) { return new Intl.DateTimeFormat("en-GB", { timeZone: z, day: "numeric" }).format(d); }
-  function ckArabic(n) { return String(n).replace(/\d/g, function (c) { return "٠١٢٣٤٥٦٧٨٩"[+c]; }); }
-  function ckWatch(z, i, d, sfx0) {
-    var p = ckParts(z, d), a = ckAng(p), col = CK_DIAL[i % CK_DIAL.length], light = i % CK_DIAL.length === 2 || i % CK_DIAL.length === 5, ink = light ? "#3b2a08" : "#f6e3a1", id = "ckg" + (sfx0 || "") + i, flute = "", track = "", nums = "";
-    for (var k = 0; k < 72; k++) { var fa = k * 5 * Math.PI / 180; flute += '<line x1="' + (100 + Math.sin(fa) * 86).toFixed(1) + '" y1="' + (100 - Math.cos(fa) * 86).toFixed(1) + '" x2="' + (100 + Math.sin(fa) * 97).toFixed(1) + '" y2="' + (100 - Math.cos(fa) * 97).toFixed(1) + '"/>'; }
-    for (k = 0; k < 60; k++) { var ta = k * 6 * Math.PI / 180, r1 = k % 5 ? 79 : 76; track += '<line x1="' + (100 + Math.sin(ta) * r1).toFixed(1) + '" y1="' + (100 - Math.cos(ta) * r1).toFixed(1) + '" x2="' + (100 + Math.sin(ta) * 82).toFixed(1) + '" y2="' + (100 - Math.cos(ta) * 82).toFixed(1) + '"' + (k % 5 ? "" : ' stroke-width="1.8"') + "/>"; }
-    for (k = 0; k < 12; k++) { if (k === 3) continue; var na = k * 30 * Math.PI / 180; nums += '<text x="' + (100 + Math.sin(na) * 62).toFixed(1) + '" y="' + (100 - Math.cos(na) * 62 + 6.5).toFixed(1) + '">' + CK_NUM[k] + "</text>"; }
-    return '<li class="ckw"><div class="ckw__stage" data-ck-big title="' + esc(T("Open it big", "افتحها كبيرة")) + '"><svg class="ckw__svg" viewBox="0 0 200 200" role="img" aria-label="' + esc(ckCity(z) + " " + ckTime(p)) + '">' +
-      '<defs><radialGradient id="' + id + 'd" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="' + col[0] + '"/><stop offset="1" stop-color="' + col[1] + '"/></radialGradient>' +
-        '<linearGradient id="' + id + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.45" stop-color="#d9a93c"/><stop offset="0.7" stop-color="#9c6f17"/><stop offset="1" stop-color="#f1d27a"/></linearGradient>' +
-        '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>' +
-      '<circle cx="100" cy="100" r="99" fill="url(#' + id + 'b)"/><g stroke="#7a560f" stroke-width="1.3" opacity="0.55">' + flute + "</g>" +
-      '<circle cx="100" cy="100" r="85.5" fill="#6b4a0c"/><circle cx="100" cy="100" r="84" fill="url(#' + id + 'd)"/>' +
-      '<g stroke="' + ink + '" stroke-width="1" opacity="0.85">' + track + "</g>" +
-      '<g class="ckw__nums" fill="' + ink + '">' + nums + "</g>" +
-      '<rect x="146" y="91" width="24" height="18" rx="2.5" fill="#fffdf5" stroke="url(#' + id + 'b)" stroke-width="1.6"/><text class="ckw__date" x="158" y="105" data-ck-dom="' + esc(z) + '">' + ckArabic(ckDom(z, d)) + "</text>" +
-      '<text class="ckw__flag" x="100" y="82">' + ckFlag(z) + '</text><text class="ckw__city" x="100" y="138" fill="' + ink + '">' + esc(ckCity(z).toUpperCase().slice(0, 14)) + "</text>" +
-      '<g class="ckw__hands"><g data-ck-h="' + esc(z) + '" transform="rotate(' + a.h + ' 100 100)"><path d="M97 104 L97 66 a3 3 0 0 1 6 0 L103 104 z" fill="url(#' + id + 'b)" stroke="#5c400a" stroke-width="0.6"/><circle cx="100" cy="64" r="7" fill="url(#' + id + 'b)" stroke="#5c400a" stroke-width="0.6"/><circle cx="100" cy="64" r="4.2" fill="#fffbe8"/></g>' +
-        '<g data-ck-m="' + esc(z) + '" transform="rotate(' + a.m + ' 100 100)"><path d="M97.4 106 L97.4 30 L100 24 L102.6 30 L102.6 106 z" fill="url(#' + id + 'b)" stroke="#5c400a" stroke-width="0.6"/><rect x="99" y="34" width="2" height="48" fill="#fffbe8"/></g>' +
-        '<g data-ck-s="' + esc(z) + '" transform="rotate(' + a.s + ' 100 100)"><line x1="100" y1="122" x2="100" y2="22" stroke="#f6e3a1" stroke-width="1.2"/><circle cx="100" cy="40" r="3.2" fill="#f6e3a1"/></g></g>' +
-      '<circle cx="100" cy="100" r="5" fill="url(#' + id + 'b)" stroke="#5c400a" stroke-width="0.6"/><ellipse cx="100" cy="60" rx="70" ry="44" fill="url(#' + id + 'g)" pointer-events="none"/></svg></div>' +
-      '<div class="ckw__cap"><b>' + ckFlag(z) + " " + esc(ckCity(z)) + '</b><strong dir="ltr" data-ck-z="' + esc(z) + '">' + esc(ckTime(p, true)) + '</strong><small><span data-ck-zd="' + esc(z) + '">' + esc(ckDay(z, d)) + '</span> · <span dir="ltr">' + esc(p.gmt) + "</span></small></div>" +
-      '<button type="button" class="ckw__del" data-ck-del="' + esc(z) + '" aria-label="' + esc(T("Remove " + ckCity(z), "شيل " + ckCity(z))) + '">✕</button></li>';
-  }
-  function clockHtml() {
-    CK.zones = CK.zones.filter(ckValid);
-    var d = ckAt();
-    if (!CKLIST) CKLIST = ckAll().map(function (z) { return '<option value="' + esc(z) + '">'; }).join("");
-    var arrow = function (n, lbl, ico) { return '<button type="button" class="btn btn--ghost btn--sm" data-ck-step="' + n + '" title="' + esc(lbl) + '" aria-label="' + esc(lbl) + '">' + ico + "</button>"; };
-    return '<section class="nw nw--clock" tabindex="0" data-ck-card><div class="nw__k">🕰️ ' + esc(T("World clocks", "ساعات العالم")) + ' <button type="button" class="btn btn--ghost btn--sm ck__bigbtn" data-ck-big>⛶ ' + esc(T("Full screen", "ملء الشاشة")) + "</button></div>" +
-      (CK.zones.length ? '<ul class="ckw-grid">' + CK.zones.map(function (z, i) { return ckWatch(z, i, d); }).join("") + "</ul>" : '<p class="muted ck__hint">' + esc(T("No clocks yet: add a city below.", "مفيش ساعات لسه: ضيف مدينة تحت.")) + "</p>") +
-      '<div class="ck__set" role="group" aria-label="' + esc(T("Move the time", "حرّك الوقت")) + '">' + arrow(-60, T("One hour back", "ساعة لورا"), "⏪") + arrow(-15, T("15 minutes back", "ربع ساعة لورا"), "◀") +
-        '<button type="button" class="btn btn--ghost btn--sm ck__now" data-ck-now>' + esc(T("Now", "دلوقتي")) + "</button>" + arrow(15, T("15 minutes forward", "ربع ساعة لقدام"), "▶") + arrow(60, T("One hour forward", "ساعة لقدام"), "⏩") +
-        '<em data-ck-off class="' + (CKOFF ? "is-set" : "") + '">' + esc(ckOffTxt()) + "</em></div>" +
-      '<div class="nw__form ck__add"><input type="text" list="ckZones" data-ck-add autocomplete="off" placeholder="' + esc(T("＋ Add a clock: a city or time zone (Tokyo, Europe/Berlin)", "＋ ضيف ساعة: مدينة أو منطقة زمنية (Tokyo، Europe/Berlin)")) + '" aria-label="' + esc(T("Add a clock", "ضيف ساعة")) + '">' +
-        '<datalist id="ckZones">' + CKLIST + "</datalist></div>" +
-      '<p class="muted ck__hint">' + esc(T("Each clock is one time zone. Arrows move the time on all of them (← → 15 min, ↑ ↓ 1 hour).", "كل ساعة منطقة زمنية واحدة. الأسهم بتحرّك الوقت في كل الساعات (← → ربع ساعة، ↑ ↓ ساعة).")) + "</p></section>";
-  }
-  /* Full screen (owner, 2026-11-27: "very small to see"): the same clocks, large, over the whole page, with
-     the arrows. A click on a clock or on ⛶ opens it; Escape, ✕ or a click on the dark part closes it. */
-  var ckBigEl = null;
-  function ckBigDraw() {
-    if (!ckBigEl) return; var d = ckAt();
-    var arrow = function (n, ico) { return '<button type="button" class="btn btn--ghost" data-ck-step="' + n + '">' + ico + "</button>"; };
-    ckBigEl.innerHTML = '<div class="ckbig__box" data-ck-card><button type="button" class="ckbig__x" data-ck-close aria-label="' + esc(T("Close", "اقفل")) + '">✕</button>' +
-      '<ul class="ckw-grid ckw-grid--big">' + CK.zones.map(function (z, i) { return ckWatch(z, i, d, "B"); }).join("") + "</ul>" +
-      '<div class="ck__set">' + arrow(-60, "⏪") + arrow(-15, "◀") + '<button type="button" class="btn btn--ghost ck__now" data-ck-now>' + esc(T("Now", "دلوقتي")) + "</button>" + arrow(15, "▶") + arrow(60, "⏩") +
-      '<em data-ck-off class="' + (CKOFF ? "is-set" : "") + '">' + esc(ckOffTxt()) + "</em></div></div>";
-  }
-  function ckBigOpen() {
-    if (ckBigEl) return;
-    ckBigEl = document.createElement("div"); ckBigEl.className = "ckbig"; ckBigEl.setAttribute("role", "dialog"); ckBigEl.setAttribute("aria-modal", "true"); ckBigEl.setAttribute("aria-label", T("World clocks", "ساعات العالم"));
-    document.body.appendChild(ckBigEl); ckBigDraw();
-    ckBigEl.addEventListener("click", function (e) {
-      var b; if ((b = e.target.closest("[data-ck-step]"))) return ckStep(+b.getAttribute("data-ck-step"));
-      if (e.target.closest("[data-ck-now]")) { CKOFF = 0; return clockTick(); }
-      if (e.target === ckBigEl || e.target.closest("[data-ck-close]")) ckBigClose();
-    });
-    var x = ckBigEl.querySelector("[data-ck-close]"); if (x) x.focus();
-  }
-  function ckBigClose() { if (ckBigEl) { ckBigEl.remove(); ckBigEl = null; } }
-  document.addEventListener("keydown", function (e) {
-    if (!ckBigEl) return;
-    if (e.key === "Escape") return ckBigClose();
-    var n = { ArrowLeft: -15, ArrowRight: 15, ArrowUp: 60, ArrowDown: -60 }[e.key]; if (n) { e.preventDefault(); ckStep(n); }
-  });
-  // every second: the hands, the time and the date of every clock, without drawing the card again
-  function clockTick() {
-    if (!nowHost) return;
-    [nowHost.querySelector("[data-ck-card]"), ckBigEl].forEach(function (card) { if (card) clockTickIn(card); });
-  }
-  function clockTickIn(card) {
-    var d = ckAt(), set = function (el, v) { if (el && el.textContent !== v) el.textContent = v; }, one = function (k, z) { return card.querySelector("[" + k + '="' + z + '"]'); };
-    CK.zones.forEach(function (z) {
-      var p = ckParts(z, d), a = ckAng(p), hh = one("data-ck-h", z), mm = one("data-ck-m", z), ss = one("data-ck-s", z);
-      if (hh) hh.setAttribute("transform", "rotate(" + a.h + " 100 100)"); if (mm) mm.setAttribute("transform", "rotate(" + a.m + " 100 100)"); if (ss) ss.setAttribute("transform", "rotate(" + a.s + " 100 100)");
-      set(one("data-ck-z", z), ckTime(p, true)); set(one("data-ck-zd", z), ckDay(z, d)); set(one("data-ck-dom", z), ckArabic(ckDom(z, d)));
-    });
-    var off = card.querySelector("[data-ck-off]"); if (off) { set(off, ckOffTxt()); off.classList.toggle("is-set", !!CKOFF); }
-  }
-  if (nowHost) nowHost.addEventListener("keydown", function (e) {
-    var c = e.target.closest && e.target.closest("[data-ck-card]"); if (!c || e.target.matches("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
-    var n = { ArrowLeft: -15, ArrowRight: 15, ArrowUp: 60, ArrowDown: -60 }[e.key]; if (!n) return;
-    e.preventDefault(); e.stopPropagation(); ckStep(I18N_AR() && Math.abs(n) === 15 ? -n : n);
-  });
-  function renderNow() {
-    if (!nowHost || !W) return;
-    if (nbDrag || tabDrag || nowHost.querySelector(".nt__text:focus") || nowHost.querySelector(".sndp :focus") || nowHost.querySelector(".nw__form :focus") || nowHost.querySelector("[contenteditable='true']")) return;   // not under a drag or the typing
-    var now = new Date(), m = now.getHours() * 60 + now.getMinutes(), sec = now.getSeconds();
-    var P = prayers(todayDow), next = P.filter(function (p) { return p.at > m; })[0] || null, inPray = P.filter(function (p) { return m >= p.from && m < p.to; })[0];
-    var items = nowItems(), cur = items.filter(function (x) { return m >= x.from && m < x.to; }), soon = items.filter(function (x) { return x.from > m && x.from < m + 120; });
-    var mainNow = cur.filter(function (x) { return !x.pray; })[0] || cur[0];
-    var leftOf = function (x) { return x.to - m; };
-    // 1) prayer
-    var cd = next ? next.at * 60 - (m * 60 + sec) : 0, cdh = Math.floor(cd / 3600), cdm = Math.floor(cd % 3600 / 60), cds = cd % 60;
-    var lastP = P.filter(function (p) { return p.at <= m; }).pop();
-    var phase = !lastP ? "night" : lastP.en === "Fajr" ? (m - lastP.at < 80 ? "dawn" : "day") : lastP.en === "Dhuhr" ? "day" : lastP.en === "Asr" ? "gold" : lastP.en === "Maghrib" ? "dusk" : "night";
-    var prayHtml = '<section class="nw nw--pray"><div class="nw__k">🕌 ' + esc(T("Prayer", "الصلاة")) + '</div><div class="nw__scene">' + masjidArt(phase) + "</div>" +
-      (inPray ? '<div class="nw__big">' + esc(T(inPray.en + " now: go to the masjid", inPray.ar + " دلوقتي: روح المسجد")) + '</div><div class="nw__sub">' + esc(T("iqama ", "الإقامة ") + ap(inPray.iq)) + "</div>"
-        : next ? '<div class="nw__big">' + esc(T(next.en, next.ar)) + ' <span class="nw__cd" dir="ltr">' + (cdh ? cdh + ":" : "") + ("0" + cdm).slice(-2) + ":" + ("0" + cds).slice(-2) + "</span></div>" +
-          '<div class="nw__sub">' + esc(T("adhan ", "الأذان ") + ap(next.at) + " · " + T("iqama ", "الإقامة ") + ap(next.iq) + " · " + T("leave at ", "اتحرك ") + ap(next.from)) + "</div>"
-        : '<div class="nw__big">' + esc(T("Isha is done. Fajr tomorrow", "خلصت العشا. الفجر بكرة")) + "</div>") +
-      '<div class="nw__times">' + P.map(function (p) { return '<span class="' + (p === next ? "is-next" : m >= p.to ? "is-past" : "") + '"><b>' + esc(T(p.en, p.ar)) + "</b> " + esc(ap(p.at)) + "</span>"; }).join("") + "</div></section>";
-    // 2) now: the block you are in
-    var doHtml = '<section class="nw nw--do"><div class="nw__k">▶️ ' + esc(T("Now", "دلوقتي")) + "</div>" +
-      (mainNow ? '<div class="nw__big" style="--cat:' + (CAT[mainNow.cat] || CAT.product).c + '"><i class="nw__dot"></i>' + esc(mainNow.title) + "</div>" +
-        '<div class="nw__bar"><i data-now-bar style="width:' + Math.round((m - mainNow.from) / Math.max(1, mainNow.to - mainNow.from) * 100) + '%"></i></div>' +
-        '<div class="nw__sub">' + esc(ap(mainNow.from) + " → " + ap(mainNow.to) + " · " + T(leftOf(mainNow) + " min left", "فاضل " + leftOf(mainNow) + " دقيقة")) + "</div>" +
-        (Array.isArray(mainNow.items) && mainNow.items.length ? '<ul class="nw__items">' + mainNow.items.map(function (y) { return "<li>" + esc(T(y.en, y.ar)) + (y.est ? " <em>" + esc(howLong(0, y.est)) + "</em>" : "") + "</li>"; }).join("") + "</ul>" : "")
-        : '<div class="nw__big">' + esc(T("Nothing planned right now", "مفيش حاجة متخططة دلوقتي")) + "</div>") + "</section>";
-    // the day as cards standing on a 3D board: now in the middle, the next 2 hours lit, later dimmed;
-    // it moves one card at a time (arrows, wheel, swipe) and comes back to now by itself
-    var flowItems = items.filter(function (x) { return x.to > m; });
-    var flowHtml = '<section class="nw nw--flow"><div class="nw__k">🧭 ' + esc(T("Now and the next 2 hours", "دلوقتي والساعتين الجايين")) +
-      '<span class="fl__ctl"><button type="button" class="btn btn--ghost btn--sm" data-fl-step="-1" aria-label="' + esc(T("Previous", "اللي قبله")) + '">◀</button><button type="button" class="btn btn--ghost btn--sm" data-fl-now>' + esc(T("Now", "دلوقتي")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-fl-step="1" aria-label="' + esc(T("Next", "اللي بعده")) + '">▶</button></span></div>' +
-      '<div class="fl"><div class="fl__floor" aria-hidden="true"></div><div class="fl__track" tabindex="0">' + (flowItems.length ? flowItems.map(function (x, i) {
-        var c = CAT[x.cat] || CAT.product, isNow = m >= x.from && m < x.to, soon = !isNow && x.from < m + 120, inMin = x.from - m;
-        var tag = isNow ? T("NOW", "دلوقتي") : soon ? T("in " + (inMin >= 60 ? Math.floor(inMin / 60) + " h " + (inMin % 60 ? inMin % 60 + " min" : "") : inMin + " min"), "بعد " + (inMin >= 60 ? Math.floor(inMin / 60) + " س " + (inMin % 60 ? inMin % 60 + " د" : "") : inMin + " دقيقة")) : T("later", "بعدين");
-        return '<article class="fl__card' + (isNow ? " is-now" : soon ? " is-soon" : " is-later") + '" style="--cat:' + c.c + '" data-fl="' + i + '"' + (isNow ? " data-fl-current" : "") + ">" +
-          '<div class="fl__top"><span class="fl__ico">' + c.ico + '</span><span class="fl__tag">' + esc(tag) + "</span></div>" +
-          '<div class="fl__time" dir="ltr">' + esc(ap(x.from)) + "<small> → " + esc(ap(x.to)) + "</small></div>" +
-          '<div class="fl__title">' + esc(x.title) + "</div>" +
-          '<div class="fl__foot"><span>⏱ ' + esc(howLong(x.from, x.to)) + "</span>" + (isNow ? '<i class="fl__prog"><b style="width:' + Math.round((m - x.from) / Math.max(1, x.to - x.from) * 100) + '%"></b></i>' : "") + "</div></article>";
-      }).join("") : '<p class="muted">' + esc(T("The day is done.", "اليوم خلص.")) + "</p>") + "</div></div></section>";
-    // 3) money
-    var mo = money(), cs = function (n) { return (n < 0 ? "−" : "") + Math.round(Math.abs(n)).toLocaleString() + " Đ"; };
-    var moneyHtml = '<section class="nw nw--money"><div class="nw__k">💰 ' + esc(T("Money today", "فلوس النهارده")) + ' <a href="/finance" class="nw__link">' + esc(T("Open Floosy ↗", "افتح فلوسي ↗")) + "</a></div>" +
-      (LOCAL ? '<div class="nw__left"><span class="nw__money-art">' + moneyArt(false) + '</span><p class="muted">' + esc(T("Floosy works on the live site.", "فلوسي شغالة على الموقع نفسه.")) + "</p></div>" : !mo ? '<p class="muted">' + esc(FIN.err || T("Loading Floosy…", "بحمّل فلوسي…")) + "</p>" :
-        '<div class="nw__left ' + (mo.left < 0 ? "is-neg" : mo.left < mo.max * 0.25 ? "is-low" : "") + '"><span class="nw__money-art">' + moneyArt(mo.left < 0) + "</span><small>" + esc(T("Left to spend today", "فاضل تصرف النهارده")) + "</small><strong dir=\"ltr\">" + esc(cs(mo.left)) + "</strong>" +
-          "<em>" + esc(T("max today ", "أقصى النهارده ") + cs(mo.max) + " · " + T("spent ", "اتصرف ") + cs(mo.spent) + (mo.income ? " · " + T("in ", "دخل ") + cs(mo.income) : "")) + "</em>" +
-          (mo.left < 0 ? '<em class="nw__warn">⚠️ ' + esc(T("Over by " + cs(-mo.left) + ": it comes out of the next " + (mo.daysLeft - 1) + " days. Tomorrow's max is now " + cs(mo.tomorrow) + ".", "زيادة " + cs(-mo.left) + ": هتتخصم من الـ" + (mo.daysLeft - 1) + " يوم الجايين. أقصى بكرة بقى " + cs(mo.tomorrow) + ".")) + "</em>"
-            : '<em>' + esc(T("If you stop here, tomorrow's max is ", "لو وقفت هنا، أقصى بكرة ") + cs(mo.tomorrow)) + "</em>") + "</div>" +
-        '<form class="nw__form" data-money><div class="tp__tabs"><button type="button" data-mt="expense" class="' + (FIN.mt !== "income" ? "is-on" : "") + '">− ' + esc(T("Expense", "مصروف")) + '</button><button type="button" data-mt="income" class="' + (FIN.mt === "income" ? "is-on" : "") + '">+ ' + esc(T("Income", "دخل")) + "</button></div>" +
-          '<input name="amount" type="number" inputmode="decimal" min="0" step="any" placeholder="' + esc(T("Amount", "المبلغ")) + '" required>' +
-          '<select name="cur">' + ["AED", "EGP", "USD", "EUR", "SAR"].filter(function (c) { return c === "AED" || (FIN.S.rates && FIN.S.rates[c] != null); }).map(function (c) { return "<option>" + c + "</option>"; }).join("") + "</select>" +
-          (FIN.mt !== "income" ? '<select name="bucket"><option value="essentials">' + esc(T("🍞 Daily / essentials", "🍞 يومي / أساسيات")) + '</option><option value="reward">' + esc(T("🎉 Fun money", "🎉 فلوس حرّة")) + "</option></select>" : "") +
-          '<input name="note" type="text" maxlength="80" placeholder="' + esc(T("What for? (optional)", "على إيه؟ (اختياري)")) + '">' +
-          '<button class="btn btn--primary btn--sm" type="submit">' + esc(FIN.mt === "income" ? T("Add income", "ضيف دخل") : T("Add expense", "ضيف مصروف")) + "</button>" +
-          (FIN.last ? '<button type="button" class="btn btn--ghost btn--sm" data-fin-undo>↶ ' + esc(T("Undo", "تراجع")) + "</button>" : "") + "</form>") + "</section>";
-    // 4) quick meeting
-    var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
-    var meetHtml = '<section class="nw nw--meet"><div class="nw__k">🤝 ' + esc(T("Quick meeting", "ميعاد سريع")) + "</div>" +
-      (LOCAL ? '<p class="muted">' + esc(T("Meetings are added on the live site.", "المواعيد بتتضاف على الموقع نفسه.")) + "</p>" :
-        '<form class="nw__form" data-meetnow><select name="client" required><option value="">' + esc(CLIENTS ? T("Client…", "العميل…") : T("Loading clients…", "بحمّل العملاء…")) + "</option>" + (CLIENTS || []).map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + "</option>"; }).join("") + "</select>" +
-        '<input name="date" type="date" value="' + iso(new Date()) + '" required><input name="time" type="time" required><select name="dur"><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>1 h</option><option value="90">1 h 30</option></select>' +
-        '<input name="topic" type="text" maxlength="120" placeholder="' + esc(T("Topic (optional)", "الموضوع (اختياري)")) + '"><button class="btn btn--primary btn--sm" type="submit">' + esc(T("Add meeting", "ضيف الميعاد")) + "</button></form>" +
-        '<p class="muted nw__hint">' + esc(T("It goes to that client's page, into Today/Tomorrow with 30 min of prep, and to Google Calendar.", "بيروح لصفحة العميل، وللنهارده/بكرة ومعاه نص ساعة تحضير، ولجوجل كالندر.")) + "</p>") + "</section>";
-    // 5) the board (whiteboard: notes, text, pen, shapes, eraser, Pomodoro timers)
-    var page = nowHost.getAttribute("data-layout") === "page";
-    var notesHtml = page ? "" : boardHtml(false);
-    var calHtml = page ? calDay(items, m) : "";
-    var fl = nowHost.querySelector(page ? ".cl" : ".fl__track"), keepScroll = fl ? (page ? fl.scrollTop : fl.scrollLeft) : null;
-    if (page) {
-      // one full-screen board: the day's cards (prayer, now, today, money, meeting) sit on it with the
-      // notes, drawings and Pomodoros; drag a card by its title, zoom and pan like the rest
-      var WG = boardWidgets(), wcard = function (k, html) { var g = WG[k]; if (g.hidden) return ""; return '<div class="bw bw--' + k + (g.locked ? " is-locked" : "") + '" data-w="' + k + '" style="left:' + g.x + "px;top:" + g.y + "px;width:" + g.w + "px;z-index:" + (g.z || 0) + '">' + html +
-        '<button type="button" class="bw__hide" data-whide="' + k + '" title="' + esc(T("Hide this card (bring it back from 🧩 Cards)", "اخفي الكارت (ترجّعه من 🧩 الكروت)")) + '">✕</button>' +
-        '<button type="button" class="bw__lock" data-wlock="' + k + '" title="' + esc(g.locked ? T("Locked: tap to unlock", "مقفول: دوس تفتحه") : T("Lock in place", "اقفله مكانه")) + '">' + (g.locked ? "🔒" : "🔓") + "</button></div>"; };
-      var head = '<h2>⏱️ ' + esc(T("Now", "دلوقتي")) + ' <small class="muted" data-now-clock>' + esc(ap(m)) + '</small></h2><span class="nwp__nav"><a class="btn btn--ghost btn--sm" href="/time">⏱ ' + esc(T("Time", "الوقت")) + '</a><a class="btn btn--ghost btn--sm" href="/admin">← ' + esc(T("Home", "الرئيسية")) + "</a></span>";
-      var hiddenW = Object.keys(WG).filter(function (k) { return WG[k].hidden; }), WNAMES = { pray: T("🕌 Prayer", "🕌 الصلاة"), rem: T("⏰ Remind me", "⏰ فكّرني"), arc: T("🗄️ Archive", "🗄️ الأرشيف"), do: T("▶️ Now", "▶️ دلوقتي"), cal: T("📅 Today", "📅 النهارده"), money: T("💰 Money", "💰 الفلوس"), meet: T("🤝 Meeting", "🤝 ميعاد"), clock: T("🕰️ World clock", "🕰️ ساعة العالم") };
-      if (isMainTab()) head += '<span class="wcards"><button type="button" class="btn btn--ghost btn--sm" data-wcards>🧩 ' + esc(T("Cards", "الكروت")) + (hiddenW.length ? " (" + hiddenW.length + ")" : "") + "</button>" +
-        (cardsOpen ? '<span class="wcards__menu">' + (hiddenW.length ? hiddenW.map(function (k) { return '<button type="button" data-wshow="' + k + '">＋ ' + esc(WNAMES[k] || k) + "</button>"; }).join("") : '<em>' + esc(T("All cards are showing.", "كل الكروت ظاهرة.")) + "</em>") + "</span>" : "") + "</span>";
-      head += '<a class="btn btn--ghost btn--sm nw__notion" href="https://app.notion.com/p/awasisai/Workstation-75dde5a5cb184f0abc1aab133d9deb59" target="_blank" rel="noopener">📓 Notion</a>' +
-        '<button type="button" class="btn btn--ghost btn--sm" data-theme-tg title="' + esc(T("Light / dark", "فاتح / غامق")) + '">' + (document.documentElement.getAttribute("data-theme") === "light" ? "🌙" : "☀️") + "</button>" +
-        '<button type="button" class="btn btn--ghost btn--sm" data-snd title="' + esc(T("Sounds", "الأصوات")) + '">' + (SFX ? "🔊" : "🔇") + "</button>" +
-        (sndOpen ? '<div class="sndp nw__form"><label class="al-on"><input type="checkbox" data-sfx-on' + (SFX ? " checked" : "") + "> 🔊 " + esc(T("Sound effects (clicks, coins, notes)", "مؤثرات صوتية (كليك، فلوس، نوتس)")) + "</label>" + alertBar() + "</div>" : "");
-      nowHost.innerHTML = boardHtml("full", isMainTab() ? wcard("pray", prayHtml) + wcard("rem", remHtml()) + wcard("arc", arcHtml()) + wcard("do", doHtml) + wcard("cal", calHtml) + wcard("money", moneyHtml) + wcard("meet", meetHtml) + wcard("clock", clockHtml()) : "", head);
-      setTimeout(selBar, 0);
-      return calSetup(keepScroll);
-    }
-    nowHost.innerHTML = '<div class="card__head week__head"><h2>⏱️ ' + esc(T("Now", "دلوقتي")) + ' <small class="muted" data-now-clock>' + esc(ap(m)) + '</small></h2><span class="muted week__status">' + esc(status) + "</span></div>" +
-      '<div class="nw__grid">' + prayHtml + doHtml + "</div>" + flowHtml + '<div class="nw__grid">' + moneyHtml + meetHtml + "</div>" + notesHtml;
-    // back to where the cards were, or to now if you have not moved them for a while
-    flowSetup(keepScroll);
-  }
-  var NBS = (function () { try { return JSON.parse(localStorage.getItem("now.board") || "null") || {}; } catch (e) { return {}; } })();
-  if (NBS.z > 0) NBS = { main: NBS };   // one view before tabs → the Now tab's view
-  var NB = NBS.main || {};
-  if (!(NB.z > 0)) NB = { x: 0, y: 0, z: 1 };
-  var ZMIN = 0.08, ZMAX = 8;
-  function nbSave() { try { NBS[W && W.board && W.board.cur || "main"] = NB; localStorage.setItem("now.board", JSON.stringify(NBS)); } catch (e) {} }
-  function nbApply() { var pl = nowHost.querySelector(".nb__plane"); if (pl) pl.style.transform = "translate(" + NB.x + "px," + NB.y + "px) scale(" + NB.z + ")"; var f = nowHost.querySelector("[data-nb-fit]"); if (f) f.textContent = Math.round(NB.z * 100) + "%"; }
-  // auto arrange: the day's cards back in their three columns, notes/timers/text in a neat grid to
-  // the right, drawings kept together under them; then zoom to fit the screen (undo brings it back)
-  function bArrange() {
-    var B = board(), R = boardRoot(); bSnap();
-    if (isMainTab()) { var old = R.widgets || {}; R.widgets = JSON.parse(JSON.stringify(WDEF)); R.widgetsV = 3; Object.keys(old).forEach(function (k) { if (old[k] && old[k].locked) R.widgets[k] = old[k]; }); }
-    var X0 = isMainTab() ? 1210 : 20, COLS = 3, GAP = 24, x = X0, y = 20, rowH = 0, col = 0, maxX = X0;
-    var size = function (it) { var el = nowHost.querySelector('.nb__plane [data-item="' + it.id + '"]'); return el ? [el.offsetWidth || 220, el.offsetHeight || 180] : [220, 180]; };
-    B.items.filter(function (it) { return !it.locked && /^(note|timer|text)$/.test(it.type); }).sort(function (a, b) { return (a.type === "timer") - (b.type === "timer") || a.y - b.y || a.x - b.x; }).forEach(function (it) {
-      var sz = size(it);
-      if (col === COLS) { col = 0; x = X0; y += rowH + GAP; rowH = 0; }
-      it.x = x; it.y = y; x += Math.max(sz[0], 200) + GAP; maxX = Math.max(maxX, x); rowH = Math.max(rowH, sz[1]); col++;
-    });
-    var inkTop = y + rowH + (rowH ? GAP * 2 : 0);
-    var ink = B.items.filter(function (it) { return !it.locked && /^(path|rect|ellipse|arrow)$/.test(it.type); });
-    if (ink.length) {
-      var minX = 1e9, minY = 1e9;
-      ink.forEach(function (it) {
-        var xs = [it.x], ys = [it.y];
-        if (it.pts) it.pts.forEach(function (q) { xs.push(it.x + q[0]); ys.push(it.y + q[1]); }); else { xs.push(it.x + (it.dx || 0)); ys.push(it.y + (it.dy || 0)); }
-        minX = Math.min(minX, Math.min.apply(null, xs)); minY = Math.min(minY, Math.min.apply(null, ys));
-      });
-      var sx = X0 - minX, sy = inkTop - minY; ink.forEach(function (it) { it.x += sx; it.y += sy; });
-    }
-    save(); renderNow(); if (isMainTab()) { stackCol3(); save(); } setTimeout(nbFit, 30);
-  }
-  /* Export the open page as an image or a PDF: everything on it is drawn onto a canvas from the
-     page itself (boxes, colours, every word where it sits, the ink, the drawings), so it looks like
-     the board and works in Safari on iPad too. */
-  function bExport(fmt) {
-    var v = nowHost.querySelector("[data-nb]"), pl = v && v.querySelector(".nb__plane"); if (!pl) return;
-    var vr = v.getBoundingClientRect(), toP = function (r) { return { x: (r.left - vr.left - NB.x) / NB.z, y: (r.top - vr.top - NB.y) / NB.z, w: r.width / NB.z, h: r.height / NB.z }; };
-    var parts = [].slice.call(pl.children).filter(function (el) { return !el.classList.contains("nb__ink"); });
-    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, grow = function (b) { if (!b.w && !b.h) return; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); };
-    parts.forEach(function (el) { grow(toP(el.getBoundingClientRect())); });
-    [].forEach.call(pl.querySelectorAll(".nb__ink [data-item]"), function (el) { grow(toP(el.getBoundingClientRect())); });
-    if (x1 < x0) { note(T("This page is empty.", "الصفحة دي فاضية.")); return; }
-    var PAD = 40; x0 -= PAD; y0 -= PAD; x1 += PAD; y1 += PAD;
-    var W0 = x1 - x0, H0 = y1 - y0, S = Math.min(3, Math.sqrt(15e6 / (W0 * H0)));
-    var cv = document.createElement("canvas"); cv.width = Math.round(W0 * S); cv.height = Math.round(H0 * S);
-    var c = cv.getContext("2d");
-    // the svg pictures (masjid, coins) as images first
-    var arts = [].slice.call(pl.querySelectorAll(".bw svg"));
-    Promise.all(arts.map(function (svg) {
-      return new Promise(function (ok) {
-        var cl = svg.cloneNode(true), src = svg.querySelectorAll("*"), dst = cl.querySelectorAll("*");
-        for (var i = 0; i < src.length; i++) { var cs0 = getComputedStyle(src[i]); if (src[i].tagName === "stop") dst[i].setAttribute("stop-color", cs0.stopColor); else if (src[i].getAttribute("class")) { dst[i].setAttribute("fill", cs0.fill); dst[i].setAttribute("opacity", cs0.opacity); } }
-        cl.setAttribute("xmlns", "http://www.w3.org/2000/svg"); var b = svg.getBoundingClientRect(); cl.setAttribute("width", b.width); cl.setAttribute("height", b.height);
-        var im = new Image(); im.onload = function () { ok({ svg: svg, im: im }); }; im.onerror = function () { ok(null); };
-        im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(cl));
-      });
-    })).then(function (imgs) {
-      var IM = new Map(); imgs.forEach(function (q) { if (q) IM.set(q.svg, q.im); });
-      draw(true);
-      var done = function (blob) {
-        var name = (board().name || "board").replace(/[^\w؀-ۿ -]+/g, "").trim() + " " + iso(new Date());
-        if (fmt === "pdf") blob = pdfFromJpeg(cv, W0 * 0.75, H0 * 0.75);
-        var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name + "." + fmt; document.body.appendChild(a); a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000); sfx("page");
-      };
-      try { cv.toBlob(function (b) { done(b); }, "image/png"); }
-      catch (err) { IM = new Map(); draw(false); cv.toBlob(function (b) { done(b); }, "image/png"); }   // a browser that will not mix svg pictures in
-      function col(cs, prop) { var v0 = cs[prop]; return v0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(v0) ? v0 : null; }
-      function firstGrad(bg) { var m = (bg || "").match(/rgba?\([^)]+\)|#[0-9a-fA-F]{3,8}/g) || []; for (var i = 0; i < m.length; i++) if (!/rgba\([^)]*,\s*0(\.0+)?\)/.test(m[i])) return m[i]; return null; }
-      function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
-      function box(el, alpha) {
-        var cs = getComputedStyle(el); if (cs.display === "none" || cs.visibility === "hidden") return;
-        if (el.matches(".bt, .nb__hint, .nt__bar .nt__c, script")) return;
-        alpha *= +cs.opacity || 1;
-        if (el.tagName === "svg") { var im = IM.get(el); if (im) { var b0 = toP(el.getBoundingClientRect()); c.globalAlpha = alpha; c.drawImage(im, b0.x, b0.y, b0.w, b0.h); } return; }
-        var b = toP(el.getBoundingClientRect()), fill = col(cs, "backgroundColor") || firstGrad(cs.backgroundImage), rad = parseFloat(cs.borderTopLeftRadius) || 0;
-        if (fill && b.w > 1 && b.h > 1) {
-          c.globalAlpha = alpha; c.save();
-          if (cs.boxShadow && cs.boxShadow !== "none" && b.w > 60) { c.shadowColor = "rgba(0,0,0,.35)"; c.shadowBlur = 18 * S; c.shadowOffsetY = 8 * S; }
-          c.fillStyle = fill; rr(b.x, b.y, b.w, b.h, rad); c.fill(); c.restore();
-        }
-        var bl = parseFloat(cs.borderLeftWidth) || 0; if (bl >= 2 && col(cs, "borderLeftColor")) { c.globalAlpha = alpha; c.fillStyle = cs.borderLeftColor; c.fillRect(b.x, b.y, bl, b.h); }
-        if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") { textLines(el.value || "", b, cs, alpha); return; }
-        var clip = cs.overflowX !== "visible" || cs.overflowY !== "visible";   // a scrolled box shows only what is inside it
-        if (clip) { c.save(); rr(b.x, b.y, b.w, b.h, rad); c.clip(); }
-        [].forEach.call(el.childNodes, function (n) {
-          if (n.nodeType === 3) { if (n.nodeValue.trim()) words(n, cs, alpha); }
-          else if (n.nodeType === 1) box(n, alpha);
-        });
-        if (clip) c.restore();
-      }
-      function font(cs) { return cs.fontStyle + " " + cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; }
-      function words(n, cs, alpha) {
-        c.globalAlpha = alpha; c.fillStyle = cs.color; c.font = font(cs); c.textBaseline = "alphabetic"; c.direction = cs.direction || "ltr"; c.textAlign = "left";
-        var fs = parseFloat(cs.fontSize), txt = n.nodeValue, re = /\S+/g, m, rg = document.createRange();
-        if (cs.textTransform === "uppercase") txt = txt.toUpperCase();
-        while ((m = re.exec(n.nodeValue))) {
-          rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length);
-          var rs = rg.getClientRects(); if (!rs.length) continue;
-          var b = toP(rs[0]); if (b.w < 0.5) continue;
-          c.fillText(txt.substr(m.index, m[0].length), b.x, b.y + (b.h - fs) / 2 + fs * 0.82, b.w + 2);
-        }
-      }
-      function textLines(val, b, cs, alpha) {
-        c.globalAlpha = alpha; c.fillStyle = cs.color; c.font = font(cs); c.textBaseline = "top";
-        var fs = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight) || fs * 1.35, padL = parseFloat(cs.paddingLeft) || 0, padT = parseFloat(cs.paddingTop) || 0, maxW = b.w - padL * 2, y = b.y + padT;
-        String(val).split("\n").forEach(function (para) {
-          var line = ""; para.split(/(\s+)/).forEach(function (w) { var t = line + w; if (c.measureText(t).width > maxW && line) { if (y + lh <= b.y + b.h) c.fillText(line, b.x + padL, y); y += lh; line = w.trimStart(); } else line = t; });
-          if (y + lh <= b.y + b.h + 2) c.fillText(line, b.x + padL, y); y += lh;
-        });
-      }
-      function draw(withArt) {
-        if (!withArt) IM = new Map();
-        c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
-        var g = c.createLinearGradient(0, 0, 0, cv.height); g.addColorStop(0, "#13203f"); g.addColorStop(1, "#0e1832"); c.fillStyle = g; c.fillRect(0, 0, cv.width, cv.height);
-        c.setTransform(S, 0, 0, S, -x0 * S, -y0 * S);
-        c.fillStyle = "rgba(244,237,224,.16)"; for (var gx = Math.ceil(x0 / 22) * 22; gx < x1; gx += 22) for (var gy = Math.ceil(y0 / 22) * 22; gy < y1; gy += 22) c.fillRect(gx - 0.75, gy - 0.75, 1.5, 1.5);
-        // ink under the cards (highlighter lowest), then cards / notes / text / timers by their z
-        var its = board().items.filter(function (x) { return /^(path|rect|ellipse|arrow)$/.test(x.type); }).sort(function (a, b) { return (a.z || 0) - (b.z || 0); });
-        its.forEach(function (it) {
-          var el = pl.querySelector('.nb__ink [data-item="' + it.id + '"]'); if (!el) return;
-          var d = el.getAttribute("d"), cs = getComputedStyle(el); c.save(); c.globalAlpha = +cs.opacity * (parseFloat(cs.strokeOpacity) || 1);
-          if (el.tagName === "path") { c.translate(it.x, it.y); var P = new Path2D(d);
-            if (el.classList.contains("bi--fill")) { c.fillStyle = it.color; c.fill(P); } else { c.strokeStyle = it.color; c.lineWidth = +el.getAttribute("stroke-width"); c.lineCap = "round"; c.lineJoin = "round"; c.stroke(P); } }
-          else { c.strokeStyle = it.color; c.lineWidth = it.w || 3; c.beginPath();
-            if (it.type === "rect") rr(Math.min(it.x, it.x + it.dx), Math.min(it.y, it.y + it.dy), Math.abs(it.dx), Math.abs(it.dy), 10);
-            else c.ellipse(it.x + it.dx / 2, it.y + it.dy / 2, Math.abs(it.dx / 2), Math.abs(it.dy / 2), 0, 0, Math.PI * 2);
-            c.stroke(); }
-          c.restore();
-        });
-        parts.slice().sort(function (a, b) { return (parseInt(a.style.zIndex) || 0) - (parseInt(b.style.zIndex) || 0); }).forEach(function (el) { box(el, 1); });
-      }
-    });
-  }
-  // a one-page PDF holding the board as a JPEG (no library needed)
-  function pdfFromJpeg(cv, pw, ph) {
-    var b64 = cv.toDataURL("image/jpeg", 0.92).split(",")[1], bin = atob(b64), img = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) img[i] = bin.charCodeAt(i);
-    var enc = function (t) { var u = new Uint8Array(t.length); for (var k = 0; k < t.length; k++) u[k] = t.charCodeAt(k) & 255; return u; };
-    var W = pw.toFixed(2), H = ph.toFixed(2), content = "q " + W + " 0 0 " + H + " 0 0 cm /Im0 Do Q";
-    var chunks = [], off = [], len = 0, push = function (u) { chunks.push(u); len += u.length; };
-    push(enc("%PDF-1.4\n"));
-    var obj = function (n, body) { off[n] = len; push(enc(n + " 0 obj\n" + body + "\nendobj\n")); };
-    obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
-    off[4] = len; push(enc("4 0 obj\n<< /Type /XObject /Subtype /Image /Width " + cv.width + " /Height " + cv.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + img.length + " >>\nstream\n")); push(img); push(enc("\nendstream\nendobj\n"));
-    obj(5, "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream");
-    var xref = len, x = "xref\n0 6\n0000000000 65535 f \n"; for (var n = 1; n <= 5; n++) x += ("000000000" + off[n]).slice(-10) + " 00000 n \n";
-    push(enc(x + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF"));
-    return new Blob(chunks, { type: "application/pdf" });
-  }
-  // fit everything on the board (cards, notes, drawings, timers) to the screen
-  function nbFit() {
-    var v = nowHost.querySelector("[data-nb]"), pl = v && v.querySelector(".nb__plane"); if (!pl) return;
-    var vr = v.getBoundingClientRect(), x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    [].forEach.call(pl.querySelectorAll(".bw, .nt, .btx, .pm3, .nb__ink [data-item]"), function (el) {
-      var r = el.getBoundingClientRect(); if (!r.width) return;
-      x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
-    });
-    if (x1 < x0) { NB = { x: 0, y: 0, z: 1 }; nbApply(); return nbSave(); }
-    // back to plane units, then scale to fit with a margin (and room for the toolbar at the bottom)
-    var px0 = (x0 - vr.left - NB.x) / NB.z, py0 = (y0 - vr.top - NB.y) / NB.z, pw = (x1 - x0) / NB.z, ph = (y1 - y0) / NB.z;
-    var z = Math.max(ZMIN, Math.min(1.2, Math.min((vr.width - 40) / pw, (vr.height - 90) / ph)));
-    NB = { z: z, x: Math.round((vr.width - pw * z) / 2 - px0 * z), y: Math.round(20 - py0 * z) };
-    nbGlide(); nbApply(); nbSave();
-  }
-  function nbZoom(f, cx, cy, live) {
-    var z = Math.max(ZMIN, Math.min(ZMAX, NB.z * f)), k = z / NB.z;
-    NB.x = cx - (cx - NB.x) * k; NB.y = cy - (cy - NB.y) * k; NB.z = z;
-    if (!live) nbGlide(); nbApply(); if (!live) nbSave();
-  }
-  function nbGlide() { var pl = nowHost.querySelector(".nb__plane"); if (!pl) return; pl.classList.add("is-glide"); clearTimeout(nbGlide.t); nbGlide.t = setTimeout(function () { pl.classList.remove("is-glide"); }, 260); }
-  /* The day standing in 3D, like a Google Calendar day: blocks by their real time, hours down
-     the side, a red line for now, the next 2 hours lit. It moves 30 minutes per wheel notch,
-     arrow key or button, and goes back to now by itself after 20 seconds. */
-  var CAL_PX = 2.2, calMoved = 0, calLock = 0, calStart = 0;
-  function calDay(items, m) {
-    var evs = items.filter(function (x) { return x.to > x.from; });
-    var d0 = Math.floor(Math.min(evs.length ? evs[0].from : m, m - 60) / 60) * 60, d1 = Math.ceil(Math.max.apply(null, evs.map(function (x) { return x.to; }).concat([m + 180])) / 60) * 60;
-    d0 = Math.max(0, d0); d1 = Math.min(1440, d1); calStart = d0;
-    var Y = function (t) { return ((t - d0) * CAL_PX).toFixed(1); };
-    // side by side when blocks overlap (a prayer inside a work block, a meeting)
-    var lanes = [], cluster = [], clEnd = -1, out = [];
-    var flush = function () { var n = cluster.reduce(function (a, e) { return Math.max(a, e.lane + 1); }, 1); cluster.forEach(function (e) { e.n = n; }); cluster = []; lanes = []; };
-    evs.slice().sort(function (a, b) { return a.from - b.from || b.to - a.to; }).forEach(function (e) {
-      if (e.from >= clEnd) { flush(); clEnd = -1; }
-      var l = 0; while (lanes[l] > e.from) l++; lanes[l] = e.to;
-      var o = { e: e, lane: l }; cluster.push(o); out.push(o); clEnd = Math.max(clEnd, e.to);
-    });
-    flush();
-    var hours = ""; for (var h = d0; h <= d1; h += 60) hours += '<div class="cl__hr" style="top:' + Y(h) + 'px"><span>' + esc(ap(h).replace(":00", "")) + "</span></div>";
-    var snaps = ""; for (var t = d0; t < d1; t += 30) snaps += '<i class="cl__snap" style="top:' + Y(t) + 'px"></i>';
-    var evHtml = out.map(function (o) {
-      var e = o.e, c = CAT[e.cat] || CAT.product, isNow = m >= e.from && m < e.to, past = e.to <= m, soon = !isNow && !past && e.from < m + 120;
-      var h = Math.max(22, (e.to - e.from) * CAL_PX - 3), w = 100 / o.n;
-      return '<div class="cl__ev ' + (isNow ? "is-now" : past ? "is-past" : soon ? "is-soon" : "is-later") + (h < 44 ? " is-short" : "") + '" style="--cat:' + c.c + ";top:" + Y(e.from) + "px;height:" + h.toFixed(1) + "px;left:calc(" + (o.lane * w) + "% + 2px);width:calc(" + w + '% - 4px)">' +
-        '<b dir="ltr">' + esc(ap(e.from)) + " – " + esc(ap(e.to)) + "</b><span>" + (/^[\u0000-\u024F\u0600-\u06FF]/.test(e.title) ? c.ico + " " : "") + esc(e.title) + "</span>" +
-        (isNow ? '<i class="cl__prog"><em style="width:' + Math.round((m - e.from) / Math.max(1, e.to - e.from) * 100) + '%"></em></i>' : "") + "</div>";
-    }).join("");
-    return '<section class="nw nw--cal"><div class="nw__k">📅 ' + esc(T("Today", "النهارده")) + " · " + esc(T("now and the next 2 hours", "دلوقتي والساعتين الجايين")) +
-      '<span class="fl__ctl"><button type="button" class="btn btn--ghost btn--sm" data-cl-step="-1" aria-label="' + esc(T("Earlier", "قبل")) + '">▲</button><button type="button" class="btn btn--ghost btn--sm" data-cl-now>' + esc(T("Now", "دلوقتي")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-cl-step="1" aria-label="' + esc(T("Later", "بعد")) + '">▼</button></span></div>' +
-      '<div class="cl" tabindex="0"><div class="cl__plane" style="height:' + ((d1 - d0) * CAL_PX).toFixed(0) + 'px">' + hours + snaps +
-        '<div class="cl__win" style="top:' + Y(m) + "px;height:" + (120 * CAL_PX).toFixed(0) + 'px"><span>' + esc(T("next 2 h", "الساعتين الجايين")) + "</span></div>" +
-        '<div class="cl__lanes">' + evHtml + "</div>" +
-        '<div class="cl__now" style="top:' + Y(m) + 'px"><span>' + esc(ap(m)) + "</span></div></div></div>" +
-      '<div class="wb__tray" aria-hidden="true"><i style="--mk:#FF6B5B"></i><i style="--mk:#4F7CFF"></i><i style="--mk:#3AA682"></i><b></b></div></section>';
-  }
-  function calSetup(keep) {
-    var cl = nowHost.querySelector(".cl"); if (!cl) return;
-    var now = new Date(), m = now.getHours() * 60 + now.getMinutes();
-    cl.style.scrollBehavior = "auto";   // a redraw lands in place, no slide up from 5 AM
-    if (keep != null && Date.now() - calMoved < 20000) cl.scrollTop = keep;
-    else cl.scrollTop = Math.max(0, (m - calStart) * CAL_PX - 50);
-    cl.style.scrollBehavior = "";
-    // drawn while the page was still hidden: centre on now once it can scroll
-    if (keep == null) (function retry(n) {
-      var want = Math.max(0, (m - calStart) * CAL_PX - 50);
-      if (!cl.isConnected || calMoved || Math.abs(cl.scrollTop - want) < 4 || n > 20) return;
-      if (cl.clientHeight) { cl.style.scrollBehavior = "auto"; cl.scrollTop = want; cl.style.scrollBehavior = ""; }
-      setTimeout(function () { retry(n + 1); }, 150);
-    })(0);
-    cl.addEventListener("wheel", function () { calMoved = Date.now(); }, { passive: true });
-    cl.addEventListener("keydown", function (e) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); calMoved = Date.now(); cl.scrollBy({ top: (e.key === "ArrowDown" ? 1 : -1) * 30 * CAL_PX, behavior: "smooth" }); } });
-    cl.addEventListener("pointerdown", function () { calMoved = Date.now(); });
-    cl.addEventListener("touchmove", function () { calMoved = Date.now(); }, { passive: true });
-  }
-  var flowMoved = 0, flowLock = 0;
-  function flowApply() {
-    var tr = nowHost.querySelector(".fl__track"); if (!tr) return;
-    var mid = tr.scrollLeft + tr.clientWidth / 2;
-    [].forEach.call(tr.children, function (c) {
-      if (!c.classList || !c.classList.contains("fl__card")) return;
-      var d = (c.offsetLeft + c.offsetWidth / 2 - mid) / (c.offsetWidth + 16), a = Math.max(-3, Math.min(3, d));
-      c.style.transform = "perspective(900px) translateZ(" + (-Math.abs(a) * 70) + "px) rotateY(" + (-a * 28) + "deg) scale(" + (1 - Math.min(0.25, Math.abs(a) * 0.08)) + ")";
-      c.style.zIndex = String(10 - Math.round(Math.abs(a)));
-      c.style.opacity = String(Math.max(0.35, 1 - Math.abs(a) * 0.18));
-    });
-  }
-  function flowTo(card, smooth) {
-    var tr = nowHost.querySelector(".fl__track"); if (!tr || !card) return;
-    tr.scrollTo({ left: card.offsetLeft + card.offsetWidth / 2 - tr.clientWidth / 2, behavior: smooth ? "smooth" : "auto" });
-  }
-  function flowSetup(keep) {
-    var tr = nowHost.querySelector(".fl__track"); if (!tr) return;
-    if (keep != null && Date.now() - flowMoved < 20000) tr.scrollLeft = keep;
-    else flowTo(tr.querySelector("[data-fl-current]") || tr.querySelector(".fl__card"), false);
-    flowApply();
-    tr.addEventListener("scroll", function () { flowApply(); }, { passive: true });
-    // the wheel moves exactly one card per notch
-    tr.addEventListener("wheel", function (e) {
-      if (Math.abs(e.deltaY) < Math.abs(e.deltaX) && Math.abs(e.deltaX) < 4) return;
-      e.preventDefault(); if (Date.now() - flowLock < 320) return; flowLock = Date.now();
-      flowStep((e.deltaY || e.deltaX) > 0 ? 1 : -1);
-    }, { passive: false });
-    tr.addEventListener("keydown", function (e) { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); flowStep(e.key === "ArrowRight" ? 1 : -1); } });
-    tr.addEventListener("pointerdown", function () { flowMoved = Date.now(); });
-  }
-  function flowStep(dir) {
-    var tr = nowHost.querySelector(".fl__track"); if (!tr) return;
-    flowMoved = Date.now();
-    var mid = tr.scrollLeft + tr.clientWidth / 2, cards = [].slice.call(tr.querySelectorAll(".fl__card")), best = 0, bd = 1e9;
-    cards.forEach(function (c, i) { var d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = i; } });
-    flowTo(cards[Math.max(0, Math.min(cards.length - 1, best + dir))], true);
-  }
-  // every second: the clock, the prayer countdown and the progress bars, without redrawing
-  var nowMin = -1;
-  function tickNow() {
-    if (!nowHost || !W) return;
-    boardTick(); remTick(); clockTick();
-    var now = new Date(), m = now.getHours() * 60 + now.getMinutes();
-    if (m !== nowMin) { nowMin = m; return renderNow(); }
-    var cdEl = nowHost.querySelector(".nw__cd"); if (!cdEl) return;
-    var next = prayers(todayDow).filter(function (p) { return p.at > m; })[0]; if (!next) return;
-    var cd = next.at * 60 - (m * 60 + now.getSeconds()), h = Math.floor(cd / 3600), mm = Math.floor(cd % 3600 / 60), ss = cd % 60;
-    cdEl.textContent = (h ? h + ":" : "") + ("0" + mm).slice(-2) + ":" + ("0" + ss).slice(-2);
-  }
-  /* ================= the board (Miro-like whiteboard on /now) =================
-     One list of items in W.board.items, saved with the week: sticky notes, text, pen ink, shapes
-     (box, circle, arrow) and 3D Pomodoro timers. Every item has x, y on the board; ink points and
-     shape sizes are relative to that, so moving is just x, y. Tools: select/move (V), note (N),
-     text (T), pen (P), box (R), circle (O), arrow (A), eraser (E), timer; Delete removes what is
-     selected, ⌘/Ctrl+Z undoes, drag the empty board to move around, ⌘/Ctrl + wheel to zoom. */
-  var BT = { tool: "select", color: "#FF6B5B", width: 3, sel: null, pen: (function () { try { return localStorage.getItem("now.pen") || "fountain"; } catch (e) { return "fountain"; } })() };
-  var PENS = [["fountain", "🖋️", "Fountain pen", "قلم حبر"], ["ball", "🖊️", "Ballpoint", "قلم جاف"], ["brush", "🖌️", "Brush pen", "قلم فرشاة"], ["hl", "🖍️", "Highlighter", "هايلايتر"]];
-  var BCOLORS = ["#14213D", "#FF6B5B", "#3AA682", "#4F7CFF", "#F9B233", "#B48EE8", "#F4EDE0"];
-  var BTOOLS = [["select", "🖐️", "V", "Select and move"], ["note", "🗒️", "N", "Sticky note"], ["text", "🔤", "T", "Text"], ["pen", "✏️", "P", "Pen"],
-    ["rect", "▭", "R", "Box"], ["ellipse", "◯", "O", "Circle"], ["arrow", "↗", "A", "Arrow"], ["eraser", "🧽", "E", "Eraser"]];
-  var undoStack = [];
-  // the board has tabs (pages): the first, "Now", carries the day's cards; the others are blank pages
-  function boardRoot() {
-    if (!W.board) W.board = {};
-    if (!Array.isArray(W.board.tabs)) {
-      var items = Array.isArray(W.board.items) ? W.board.items : [];
-      if (!Array.isArray(W.board.items)) (W.notes || []).forEach(function (n, i) { items.push({ id: n.id, type: "note", x: n.x != null ? n.x : 24 + (i % 4) * 220, y: n.y != null ? n.y : 24 + Math.floor(i / 4) * 200, color: n.color || NOTE_COLORS[0], text: n.text || "", z: n.z || 1 }); });
-      delete W.notes; delete W.board.items;
-      W.board.tabs = [{ id: "main", name: "Now", items: items }]; W.board.cur = "main";
-    }
-    return W.board;
-  }
-  function board() { var R = boardRoot(); return R.tabs.filter(function (t) { return t.id === R.cur; })[0] || R.tabs[0]; }
-  function isMainTab() { return board().id === "main"; }
-  // three columns: the masjid | today's whiteboard | now, money, meeting; notes to the right
-  var WDEF = { rem: { x: 20, y: 380, w: 340 }, arc: { x: 20, y: 640, w: 340 }, pray: { x: 20, y: 20, w: 340 }, cal: { x: 390, y: 20, w: 380 }, do: { x: 800, y: 20, w: 380 }, money: { x: 800, y: 300, w: 380 }, meet: { x: 800, y: 660, w: 380 }, clock: { x: 1210, y: 20, w: 800 } };
-  // stack the third column by the cards' real heights so none covers another
-  function stackCol3() {
-    var R = boardRoot();
-    [["pray", "rem", "arc"], ["do", "money", "meet"]].forEach(function (col) {
-      var y = 20;
-      col.forEach(function (k) {
-        var el = nowHost.querySelector('[data-w="' + k + '"]'), g = R.widgets[k]; if (!el || !g || g.hidden) return;
-        if (g.locked) { y = Math.max(y, g.y + el.offsetHeight + 24); return; }
-        g.x = WDEF[k].x; g.y = y; el.style.left = g.x + "px"; el.style.top = y + "px"; y += el.offsetHeight + 24;
-      });
-    });
-  }
-  function boardWidgets() {
-    var B = boardRoot(), mainT = B.tabs.filter(function (t) { return t.id === "main"; })[0] || B.tabs[0];
-    if (!B.widgets || B.widgetsV !== 3) {
-      var had = B.widgetsV === 2 ? 0 : B.widgets ? 380 : 1210; B.widgets = JSON.parse(JSON.stringify(WDEF)); B.widgetsV = 3;
-      mainT.items.forEach(function (it) { it.x = (it.x || 0) + had; });
-      setTimeout(function () { if (isMainTab()) { stackCol3(); bsave(); } }, 60);   // keep the notes clear of the cards
-      setTimeout(function () { nbFit(); bsave(); }, 80);                 // and show all of it the first time
-    }
-    var added = false;
-    Object.keys(WDEF).forEach(function (k) { if (!B.widgets[k]) { B.widgets[k] = JSON.parse(JSON.stringify(WDEF[k])); added = true; } });
-    if (added) setTimeout(function () { if (isMainTab()) { stackCol3(); bsave(); } }, 80);   // a new card: make room for it
-    // the clocks were too small to read: the card is wider now, and the board is shown whole once so it is in view
-    if (B.widgets.clock && B.widgets.clock.w < WDEF.clock.w) { B.widgets.clock.w = WDEF.clock.w; added = true; }
-    if (added) setTimeout(function () { if (isMainTab()) { nbFit(); bsave(); } }, 160);
-    return B.widgets;
-  }
-  function bSnap() { undoStack.push(JSON.stringify(board().items)); if (undoStack.length > 50) undoStack.shift(); }
-  function bUndo() { if (!undoStack.length) return; board().items = JSON.parse(undoStack.pop()); BT.sel = null; bsave(); renderNow(); }
-  function bTop() { var B = board(), w = isMainTab() ? boardRoot().widgets || {} : {}; return Object.keys(w).reduce(function (a, k) { return Math.max(a, w[k].z || 0); }, B.items.reduce(function (a, x) { return Math.max(a, x.z || 1); }, 1)) + 1; }
-  function bItem(id) { return board().items.filter(function (x) { return x.id === id; })[0]; }
-  function bDel(id) { board().items = board().items.filter(function (x) { return x.id !== id; }); if (BT.sel === id) BT.sel = null; }
-  function arrowD(it) {
-    var x2 = it.dx, y2 = it.dy, a = Math.atan2(y2, x2), L = Math.max(10, 4 * (it.w || 3) + 6);
-    var p = function (ang) { return (x2 - L * Math.cos(a + ang)).toFixed(1) + " " + (y2 - L * Math.sin(a + ang)).toFixed(1); };
-    return "M0 0 L" + x2.toFixed(1) + " " + y2.toFixed(1) + " M" + p(0.45) + " L" + x2.toFixed(1) + " " + y2.toFixed(1) + " L" + p(-0.45);
-  }
-  function smoothD(pts) {
-    if (pts.length < 3) return pts.map(function (q, i) { return (i ? "L" : "M") + q[0] + " " + q[1]; }).join(" ") + (pts.length === 1 ? " l0.01 0" : "");
-    var d = "M" + pts[0][0] + " " + pts[0][1];
-    for (var i = 1; i < pts.length - 1; i++) d += " Q" + pts[i][0] + " " + pts[i][1] + " " + ((pts[i][0] + pts[i + 1][0]) / 2).toFixed(1) + " " + ((pts[i][1] + pts[i + 1][1]) / 2).toFixed(1);
-    var l = pts[pts.length - 1]; return d + " L" + l[0] + " " + l[1];
-  }
-  function inkOutline(pts, w, k) {
-    k = k || 1.3;
-    var n = pts.length, L = [], R = [], ps = [];
-    for (var i = 0; i < n; i++) {   // ease the pressure so the line does not wobble
-      var pr = pts[i][2] != null ? pts[i][2] : 0.5; ps.push(i ? ps[i - 1] * 0.6 + pr * 0.4 : pr);
-    }
-    for (var j = 0; j < n; j++) {
-      var a = pts[Math.max(0, j - 1)], b = pts[Math.min(n - 1, j + 1)], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-      var taper = Math.min(1, (j + 1) / 4, (n - j) / 3), r = Math.max(0.4, w * (0.35 + k * ps[j]) / 2 * (0.55 + 0.45 * taper));
-      L.push([pts[j][0] - dy / len * r, pts[j][1] + dx / len * r]); R.push([pts[j][0] + dy / len * r, pts[j][1] - dx / len * r]);
-    }
-    var f = function (q) { return q[0].toFixed(1) + " " + q[1].toFixed(1); }, rEnd = Math.max(0.4, w * (0.35 + k * ps[n - 1]) / 4);
-    var side = function (P) { var d = ""; for (var k = 1; k < P.length - 1; k++) d += " Q" + f(P[k]) + " " + f([(P[k][0] + P[k + 1][0]) / 2, (P[k][1] + P[k + 1][1]) / 2]); return d + " L" + f(P[P.length - 1]); };
-    var Rr = R.slice().reverse();
-    return "M" + f(L[0]) + side(L) + " A" + rEnd.toFixed(1) + " " + rEnd.toFixed(1) + " 0 0 1 " + f(Rr[0]) + side(Rr) + " A" + rEnd.toFixed(1) + " " + rEnd.toFixed(1) + " 0 0 1 " + f(L[0]) + "Z";
-  }
-  function inkSvg(it) {
-    var sel = (BT.sel === it.id ? " is-sel" : "") + (it.locked ? " is-locked" : ""), tr = ' transform="translate(' + it.x + " " + it.y + ')"', st = ' stroke="' + it.color + '" stroke-width="' + (it.w || 3) + '"';
-    if (it.type === "path") {
-      var pts = it.pts || [], pen = it.pen || (pts[0] && pts[0].length > 2 ? "fountain" : "ball");
-      if (pen === "hl") return '<path data-item="' + it.id + '" class="bi bi--hl' + sel + '"' + tr + ' stroke="' + it.color + '" stroke-width="' + ((it.w || 3) * 5 + 6) + '" d="' + smoothD(pts) + '"/>';
-      if ((pen === "fountain" || pen === "brush") && pts.length > 1) return '<path data-item="' + it.id + '" class="bi bi--fill' + sel + '"' + tr + ' style="fill:' + it.color + '" d="' + inkOutline(pts, (it.w || 3) * (pen === "brush" ? 2.6 : 1), pen === "brush" ? 1.9 : 1.3) + '"/>';
-      return '<path data-item="' + it.id + '" class="bi' + sel + '"' + tr + st + ' d="' + smoothD(pts) + '"/>';
-    }
-    if (it.type === "rect") return '<rect data-item="' + it.id + '" class="bi bi--shape' + sel + '"' + st + ' x="' + Math.min(it.x, it.x + it.dx) + '" y="' + Math.min(it.y, it.y + it.dy) + '" width="' + Math.abs(it.dx) + '" height="' + Math.abs(it.dy) + '" rx="10"/>';
-    if (it.type === "ellipse") return '<ellipse data-item="' + it.id + '" class="bi bi--shape' + sel + '"' + st + ' cx="' + (it.x + it.dx / 2) + '" cy="' + (it.y + it.dy / 2) + '" rx="' + Math.abs(it.dx / 2) + '" ry="' + Math.abs(it.dy / 2) + '"/>';
-    if (it.type === "arrow") return '<path data-item="' + it.id + '" class="bi' + sel + '"' + tr + st + ' d="' + arrowD(it) + '"/>';
-    return "";
-  }
-  function pmLeft(it) { return it.running ? Math.max(0, Math.round((it.endAt - Date.now()) / 1000)) : (it.left != null ? it.left : it.len[it.mode] * 60); }
-  function pmFace(it) {
-    var s = pmLeft(it), mm = ("0" + Math.floor(s / 60)).slice(-2), ss = ("0" + (s % 60)).slice(-2), tot = it.len[it.mode] * 60, pct = Math.round((1 - s / tot) * 100);
-    var dig = function (str) { return str.split("").map(function (c) { return '<b class="pm3__d">' + c + "</b>"; }).join(""); };
-    return '<div class="pm3__ring" style="--p:' + pct + '"><div class="pm3__digits" dir="ltr">' + dig(mm) + '<i class="pm3__colon">:</i>' + dig(ss) + "</div></div>";
-  }
-  function itemHtml(it) {
-    var sel = (BT.sel === it.id ? " is-sel" : "") + (it.locked ? " is-locked" : ""), pos = "left:" + it.x + "px;top:" + it.y + "px;z-index:" + (it.z || 1);
-    if (it.type === "note") return '<div class="nt bi-h' + sel + '" data-item="' + it.id + '" style="--nc:' + (it.color || NOTE_COLORS[0]) + ";" + pos + (it.w ? ";width:" + it.w + "px" : "") + (it.h ? ";height:" + it.h + "px" : "") + '"><i class="nt__rs" data-resize aria-label="' + esc(T("Resize", "غيّر المقاس")) + '"></i><div class="nt__bar" data-drag>' +
-      NOTE_COLORS.map(function (c) { return '<button type="button" class="nt__c' + (c === it.color ? " is-on" : "") + '" style="--c:' + c + '" data-note-color="' + c + '" aria-label="' + esc(T("Colour", "لون")) + '"></button>'; }).join("") +
-      '<button type="button" class="nt__x" data-item-del aria-label="' + esc(T("Delete", "امسح")) + '">✕</button></div><textarea class="nt__text" rows="5" placeholder="' + esc(T("Write…", "اكتب…")) + '">' + esc(it.text || "") + "</textarea></div>";
-    if (it.type === "text") return '<div class="btx bi-h' + sel + '" data-item="' + it.id + '" style="' + pos + ";color:" + it.color + ";font-size:" + (it.size || 22) + 'px" spellcheck="false">' + esc(it.text || "") + "</div>";
-    if (it.type === "timer") {
-      var mode = { focus: T("Focus", "تركيز"), short: T("Short break", "بريك قصير"), long: T("Long break", "بريك طويل") }[it.mode];
-      return '<div class="pm3 bi-h' + sel + (it.running ? " is-run" : "") + " is-" + it.mode + '" data-item="' + it.id + '" style="' + pos + '"><div class="pm3__bar" data-drag><span>🍅 ' + esc(mode) + (it.cycles ? " · ✓" + it.cycles : "") + '</span><button type="button" class="nt__x" data-item-del aria-label="' + esc(T("Delete", "امسح")) + '">✕</button></div>' +
-        '<div class="pm3__face" data-pm-face>' + pmFace(it) + "</div>" +
-        '<div class="pm3__modes">' + ["focus", "short", "long"].map(function (k) { return '<button type="button" data-pm-mode="' + k + '" class="' + (it.mode === k ? "is-on" : "") + '">' + it.len[k] + "</button>"; }).join("") + "</div>" +
-        '<div class="pm3__acts"><button type="button" class="pm3__go" data-pm-go>' + (it.running ? "⏸" : "▶") + '</button><button type="button" data-pm-reset aria-label="' + esc(T("Reset", "من الأول")) + '">↺</button><button type="button" data-pm-sound class="' + (it.sound ? "is-on" : "") + '" aria-label="' + esc(T("Sound", "صوت")) + '">' + (it.sound ? "🔔" : "🔕") + "</button></div></div>";
-    }
-    return "";
-  }
-  function tabsHtml() {
-    var R = boardRoot();
-    return '<div class="btabs" data-btabs>' + R.tabs.map(function (t) {
-      return '<span class="btab' + (t.id === R.cur ? " is-on" : "") + '" data-tab="' + t.id + '" title="' + esc(T("Tap to open · double tap to rename · drag to move", "دوس تفتح · دوس مرتين تغيّر الاسم · اسحب ترتّب")) + '"><b>' + esc(t.name) + "</b>" + (t.id !== "main" ? '<i data-tab-del aria-label="' + esc(T("Delete page", "امسح الصفحة")) + '">×</i>' : "") + "</span>";
-    }).join("") + '<button type="button" class="btab btab--add" data-tab-add aria-label="' + esc(T("New page", "صفحة جديدة")) + '">＋</button></div>';
-  }
-  var tabDrag = null, tabTap = null, cardsOpen = false;
-  function bLockToggle() {
-    var it = BT.sel && bItem(BT.sel);
-    if (!it) { note(T("Select something first, then press Lock.", "اختار حاجة الأول وبعدين دوس قفل.")); return; }
-    it.locked = !it.locked; bsave(); renderNow(); bSelect(it.id);
-    note(it.locked ? T("Locked in place 🔒", "اتقفل مكانه 🔒") : T("Unlocked 🔓", "اتفتح 🔓"));
-  }
-  function tabGo(id) {
-    var R = boardRoot(); if (R.cur === id) return;
-    nbSave(); R.cur = id; NB = NBS[id] || { x: 0, y: 0, z: 1 }; if (!(NB.z > 0)) NB = { x: 0, y: 0, z: 1 };
-    undoStack.length = 0; BT.sel = null; bsave(); renderNow();
-  }
-  function boardHtml(tall, widgets, head) {
-    var B = board(), ink = B.items.filter(function (x) { return /^(path|rect|ellipse|arrow)$/.test(x.type); }), boxes = B.items.filter(function (x) { return /^(note|text|timer)$/.test(x.type); });
-    var tools = BTOOLS.map(function (t) { return '<button type="button" class="bt__t' + (BT.tool === t[0] ? " is-on" : "") + '" data-tool="' + t[0] + '" title="' + esc(T(t[3], t[3])) + " (" + t[2] + ')">' + t[1] + "</button>"; }).join("");
-    var colors = BCOLORS.map(function (c) { return '<button type="button" class="bt__c' + (BT.color === c ? " is-on" : "") + '" style="--c:' + c + '" data-bcolor="' + c + '" aria-label="' + esc(T("Colour", "لون")) + '"></button>'; }).join("");
-    var widths = [2, 4, 8].map(function (w) { return '<button type="button" class="bt__w' + (BT.width === w ? " is-on" : "") + '" data-bwidth="' + w + '" aria-label="' + w + '"><i style="width:' + (w + 4) + "px;height:" + (w + 4) + 'px"></i></button>'; }).join("");
-    return '<section class="nw nw--notes' + (tall === "full" ? " nw--full" : "") + '"><div class="nw__k">' + (head || "🗒️ " + esc(T("Board", "البورد"))) +
-      '<span class="nb__tools"><button type="button" class="btn btn--ghost btn--sm" data-b-export="png" title="' + esc(T("Save this page as an image", "احفظ الصفحة دي صورة")) + '">🖼️ PNG</button><button type="button" class="btn btn--ghost btn--sm" data-b-export="pdf" title="' + esc(T("Save this page as a PDF", "احفظ الصفحة دي PDF")) + '">📄 PDF</button><button type="button" class="btn btn--ghost btn--sm" data-bclear title="' + esc(T("Delete everything on this page", "امسح كل اللي في الصفحة دي")) + '">🧹 ' + esc(T("Clear page", "امسح الصفحة")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-block title="' + esc(T("Lock / unlock the selected item (L)", "اقفل / افتح الحاجة المختارة (L)")) + '">🔒 ' + esc(T("Lock", "قفل")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-b-arrange title="' + esc(T("Tidy everything and fit it to the screen", "رتّب كل حاجة وخليها على قد الشاشة")) + '">✨ ' + esc(T("Auto arrange", "رتّب")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-pm-add>⏱️ ' + esc(T("Pomodoro", "بومودورو")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-bundo title="⌘/Ctrl+Z">↶</button><button type="button" class="btn btn--ghost btn--sm" data-bdel title="Delete">🗑</button><button type="button" class="btn btn--ghost btn--sm" data-nb-zoom="-1">−</button><button type="button" class="btn btn--ghost btn--sm" data-nb-fit>' + Math.round(NB.z * 100) + '%</button><button type="button" class="btn btn--ghost btn--sm" data-nb-zoom="1">+</button></span></div>' +
-      '<div class="nb' + (tall === "full" ? " nb--full" : tall ? " nb--tall" : "") + '" data-nb data-tool="' + BT.tool + '" tabindex="0">' +
-        '<div class="bt"><div class="bt__g">' + tools + '</div><div class="bt__g bt__pens">' + PENS.map(function (q) { return '<button type="button" class="bt__t' + (BT.pen === q[0] ? " is-on" : "") + '" data-pen="' + q[0] + '" title="' + esc(T(q[2], q[3])) + '">' + q[1] + "</button>"; }).join("") + '</div><div class="bt__g">' + colors + '</div><div class="bt__g">' + widths + "</div></div>" +
-        '<div class="nb__plane" style="transform:translate(' + NB.x + "px," + NB.y + "px) scale(" + NB.z + ')">' +
-          (widgets || "") + '<svg class="nb__ink" width="1" height="1" overflow="visible">' + ink.map(inkSvg).join("") + "</svg>" +
-          boxes.map(itemHtml).join("") +
-        '</div><i class="nb__eraser" hidden></i>' + (tall === "full" ? tabsHtml() : "") + '<p class="nb__hint">' + esc(T("V select · N note · T text · P pen · R box · O circle · A arrow · E eraser · ⌘Z undo · ⌘/Ctrl + wheel zoom", "V تحديد · N نوت · T كلام · P قلم · R مربع · O دايرة · A سهم · E أستيكة · ⌘Z تراجع · ⌘/Ctrl + العجلة زوم")) + "</p></div></section>";
-  }
-  // every second: the timers' faces; at zero, the sound and the next round
-  function boardTick() {
-    if (!W || !W.board || !W.board.tabs) return;
-    W.board.tabs.forEach(function (tb) { tb.items.forEach(function (it) {
-      if (it.type !== "timer") return;
-      if (it.running && Date.now() >= it.endAt) {
-        it.running = false; it.endAt = null;
-        if (it.mode === "focus") { it.cycles = (it.cycles || 0) + 1; it.mode = it.cycles % 4 === 0 ? "long" : "short"; } else it.mode = "focus";
-        it.left = it.len[it.mode] * 60;
-        if (it.sound) { tone([{ f: 784, d: 0.5, t: 0 }, { f: 988, d: 0.5, t: 0.35 }, { f: 1175, d: 0.9, t: 0.7 }]); }
-        try { if (window.Notification && Notification.permission === "granted") new Notification("🍅 " + (it.mode === "focus" ? T("Break is over: focus", "البريك خلص: ركّز") : T("Focus done: take a break", "خلصت التركيز: خد بريك"))); } catch (e) {}
-        bsave(); var el0 = nowHost && nowHost.querySelector('[data-item="' + it.id + '"]'); if (el0) el0.outerHTML = itemHtml(it);
-        return;
-      }
-      var el = nowHost && nowHost.querySelector('[data-item="' + it.id + '"] [data-pm-face]'); if (el) el.innerHTML = pmFace(it);
-    }); });
-  }
-  function bPoint(e) { var v = nowHost.querySelector("[data-nb]").getBoundingClientRect(); return [Math.round((e.clientX - v.left - NB.x) / NB.z), Math.round((e.clientY - v.top - NB.y) / NB.z)]; }
-  var inkRaf = {};
-  function bRedrawSoon(it) { if (inkRaf[it.id]) return; inkRaf[it.id] = requestAnimationFrame(function () { inkRaf[it.id] = 0; bRedrawInk(it); }); }
-  function bRedrawInk(it) {
-    var el = nowHost.querySelector('.nb__ink [data-item="' + it.id + '"]'), svg = nowHost.querySelector(".nb__ink");
-    if (!svg) return;
-    var tmp = document.createElementNS("http://www.w3.org/2000/svg", "svg"); tmp.innerHTML = inkSvg(it);
-    var fresh = tmp.firstChild; if (!fresh) return;
-    if (el) svg.replaceChild(fresh, el); else svg.appendChild(fresh);
-  }
-  function bSetTool(t) { BT.tool = t; var v = nowHost.querySelector("[data-nb]"); if (v) v.setAttribute("data-tool", t); [].forEach.call(nowHost.querySelectorAll("[data-tool]"), function (b) { if (b.classList.contains("bt__t")) b.classList.toggle("is-on", b.getAttribute("data-tool") === t); }); }
-  function bSelect(id) {
-    BT.sel = id; [].forEach.call(nowHost.querySelectorAll(".nb [data-item]"), function (el) { el.classList.toggle("is-sel", el.getAttribute("data-item") === id); });
-    selBar();
-  }
-  // a small bar over the selected item: edit, duplicate, lock, delete
-  function selBar() {
-    var old = nowHost.querySelector(".bsel"); if (old) old.remove();
-    var it = BT.sel && bItem(BT.sel), pl = nowHost.querySelector(".nb__plane"), el = it && pl && pl.querySelector('[data-item="' + it.id + '"]'); if (!el) return;
-    var v = nowHost.querySelector("[data-nb]").getBoundingClientRect(), r = el.getBoundingClientRect();
-    var x = (r.left - v.left - NB.x) / NB.z, y = (r.top - v.top - NB.y) / NB.z;
-    var bar = document.createElement("div"); bar.className = "bsel"; bar.style.left = Math.round(x) + "px"; bar.style.top = Math.round(y - 44 / NB.z) + "px"; bar.style.transform = "scale(" + (1 / NB.z) + ")";
-    var canEdit = it.type === "note" || it.type === "text";
-    bar.innerHTML = (canEdit ? '<button type="button" data-bs="edit" title="' + esc(T("Edit", "عدّل")) + '">✏️</button>' : "") +
-      '<button type="button" data-bs="dup" title="' + esc(T("Duplicate", "نسخة")) + '">📄</button>' +
-      '<button type="button" data-bs="lock" title="' + esc(it.locked ? T("Unlock", "افتح") : T("Lock", "اقفل")) + '">' + (it.locked ? "🔒" : "🔓") + "</button>" +
-      '<button type="button" data-bs="del" title="' + esc(T("Delete", "امسح")) + '">🗑</button>';
-    pl.appendChild(bar);
-  }
-  function selAct(k) {
-    var it = BT.sel && bItem(BT.sel); if (!it) return;
-    var el = nowHost.querySelector('.nb__plane [data-item="' + it.id + '"]');
-    if (k === "edit") { if (it.type === "note" && el) el.querySelector(".nt__text").focus(); else if (it.type === "text" && el) bEditText(el); return; }
-    if (k === "dup") { bSnap(); var c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.x += 28; c.y += 28; c.locked = false; c.z = bTop(); if (c.type === "timer") { c.running = false; c.endAt = null; } board().items.push(c); bsave(); sfx("pop"); renderNow(); return bSelect(c.id); }
-    if (k === "lock") return bLockToggle();
-    if (k === "del") {
-      if (it.locked) return note(T("It is locked: unlock it first.", "دي مقفولة: افتحها الأول."));
-      bSnap(); bDel(it.id); bsave(); renderNow(); note(T("Deleted · ⌘Z / ↶ brings it back", "اتمسحت · ⌘Z أو ↶ ترجّعها"));
-    }
-  }
-  function bEditText(el) { el.setAttribute("contenteditable", "true"); el.focus(); var r = document.createRange(); r.selectNodeContents(el); r.collapse(false); var s2 = window.getSelection(); s2.removeAllRanges(); s2.addRange(r); }
-  var nbDrag = null;
-  if (nowHost) {
-    nowHost.addEventListener("click", function (e) {
-      var t = e.target, b;
-      if ((b = t.closest("[data-ck-step]"))) { ckStep(+b.getAttribute("data-ck-step")); return; }
-      if (t.closest("[data-ck-now]")) { CKOFF = 0; clockTick(); return; }
-      if (t.closest("[data-ck-big]")) { ckBigOpen(); return; }
-      if ((b = t.closest("[data-ck-del]"))) { var dz = b.getAttribute("data-ck-del"); CK.zones = CK.zones.filter(function (z) { return z !== dz; }); ckSave(); return renderNow(); }
-      if (t.closest("[data-snd]")) { sndOpen = !sndOpen; return renderNow(); }
-      if ((b = t.closest("[data-rem-in]"))) { var rf = b.closest("form"); remAdd(rf.elements.text.value, +b.getAttribute("data-rem-in")); rf.reset(); if (document.activeElement) document.activeElement.blur(); return renderNow(); }
-      if ((b = t.closest("[data-rem-del]"))) { var rid = b.getAttribute("data-rem-del"); W.reminders = rems().filter(function (x) { return x.id !== rid; }); save(); return; }
-      if (t.closest("[data-arc-new]")) { var fn = window.prompt(T("New folder name", "اسم الفولدر الجديد"), ""); if (fn && fn.trim()) arcCall("POST", "folder", { name: fn.trim(), color: ARC_COLORS[(ARC.folders || []).length % ARC_COLORS.length] }).then(function () { sfx("pop"); arcLoad(); }).catch(function (x) { window.alert(x.message); }); return; }
-      if ((b = t.closest("[data-arc-open]"))) { ARC.open = +b.getAttribute("data-arc-open"); return arcModalDraw(); }
-      if (t.closest("[data-theme-tg]")) {
-        var th = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-        if (window.Theme) Theme.apply(th); else { document.documentElement.setAttribute("data-theme", th); try { localStorage.setItem("tools-theme", th); } catch (x) {} }
-        return renderNow();
-      }
-      if ((b = t.closest("[data-wlock]"))) { var wl = boardWidgets()[b.getAttribute("data-wlock")]; wl.locked = !wl.locked; bsave(); return renderNow(); }
-      if (t.closest("[data-block]")) return bLockToggle();
-      if ((b = t.closest("[data-bs]"))) return selAct(b.getAttribute("data-bs"));
-      if (t.closest("[data-bclear]")) {
-        var all = board().items, keep = all.filter(function (x) { return x.locked; }), gone = all.length - keep.length;
-        if (!gone) return note(T("Nothing to clear here.", "مفيش حاجة تتمسح هنا."));
-        if (!window.confirm(T("Delete all " + gone + " items on \"" + board().name + "\"?" + (keep.length ? " (" + keep.length + " locked stay.)" : "") + " You can undo with ⌘Z / ↶ until you leave the page.", "تمسح كل الـ" + gone + " حاجة في \"" + board().name + "\"؟" + (keep.length ? " (" + keep.length + " مقفولين هيفضلوا.)" : "") + " تقدر ترجّعهم بـ ⌘Z أو ↶ طول ما الصفحة مفتوحة."))) return;
-        bSnap(); board().items = keep; BT.sel = null; bsave(); sfx("spend"); return renderNow();
-      }
-      if ((b = t.closest("[data-whide]"))) { var wh = boardWidgets()[b.getAttribute("data-whide")]; if (wh.locked) return note(T("It is locked: unlock it first.", "دي مقفولة: افتحها الأول.")); wh.hidden = true; bsave(); return renderNow(); }
-      if (t.closest("[data-wcards]")) { cardsOpen = !cardsOpen; return renderNow(); }
-      if ((b = t.closest("[data-wshow]"))) { boardWidgets()[b.getAttribute("data-wshow")].hidden = false; bsave(); renderNow(); return stackCol3(); }
-      if (alClick(t)) return;
-      if ((b = t.closest("[data-b-export]"))) return bExport(b.getAttribute("data-b-export"));
-      if (t.closest("[data-tab-add]")) {
-        var nm = window.prompt(T("Name of the new page", "اسم الصفحة الجديدة"), T("Page ", "صفحة ") + boardRoot().tabs.length); if (nm == null) return;
-        var R0 = boardRoot(), nt = { id: uid(), name: (nm.trim() || T("Page", "صفحة")).slice(0, 40), items: [] }; R0.tabs.push(nt); sfx("page"); return tabGo(nt.id);
-      }
-      if ((b = t.closest("[data-tab-del]"))) {
-        var tid = b.closest("[data-tab]").getAttribute("data-tab"), R1 = boardRoot(), tb = R1.tabs.filter(function (x) { return x.id === tid; })[0]; if (!tb) return;
-        if (!window.confirm(T("Delete the page \"" + tb.name + "\" and everything on it (" + tb.items.length + " items)? This cannot be undone.", "تمسح صفحة \"" + tb.name + "\" وكل اللي عليها (" + tb.items.length + " حاجة)؟ مش هتقدر ترجّعها."))) return;
-        R1.tabs = R1.tabs.filter(function (x) { return x.id !== tid; }); delete NBS[tid];
-        if (R1.cur === tid) { R1.cur = "main"; NB = NBS.main || { x: 0, y: 0, z: 1 }; undoStack.length = 0; }
-        bsave(); return renderNow();
-      }
-      if ((b = t.closest("[data-tab]"))) {
-        var now0 = Date.now(), id0 = b.getAttribute("data-tab");
-        if (tabTap && tabTap.id === id0 && now0 - tabTap.t < 400) {   // double tap / double click: rename
-          tabTap = null; var tb2 = boardRoot().tabs.filter(function (x) { return x.id === id0; })[0];
-          var nn = window.prompt(T("Rename this page", "غيّر اسم الصفحة"), tb2.name); if (nn != null && nn.trim()) { tb2.name = nn.trim().slice(0, 40); bsave(); renderNow(); }
-          return;
-        }
-        tabTap = { id: id0, t: now0 }; if (id0 !== boardRoot().cur) sfx("page"); return tabGo(id0);
-      }
-      if ((b = t.closest("[data-mt]"))) { FIN.mt = b.getAttribute("data-mt"); if (document.activeElement) document.activeElement.blur(); return renderNow(); }
-      if (t.closest("[data-fin-undo]")) return finUndo();
-      if ((b = t.closest("[data-fl-step]"))) return flowStep(+b.getAttribute("data-fl-step"));
-      if ((b = t.closest("[data-cl-step]"))) { var clx = nowHost.querySelector(".cl"); calMoved = Date.now(); if (clx) clx.scrollBy({ top: +b.getAttribute("data-cl-step") * 30 * CAL_PX, behavior: "smooth" }); return; }
-      if (t.closest("[data-cl-now]")) { var cly = nowHost.querySelector(".cl"), nn = new Date(); calMoved = 0; if (cly) cly.scrollTo({ top: Math.max(0, (nn.getHours() * 60 + nn.getMinutes() - calStart) * CAL_PX - 50), behavior: "smooth" }); return; }
-      if (t.closest("[data-fl-now]")) { flowMoved = 0; return flowTo(nowHost.querySelector("[data-fl-current]") || nowHost.querySelector(".fl__card"), true); }
-      if ((b = t.closest("[data-nb-zoom]"))) { var v = nowHost.querySelector("[data-nb]").getBoundingClientRect(); return nbZoom(+b.getAttribute("data-nb-zoom") > 0 ? 1.15 : 1 / 1.15, v.width / 2, v.height / 2); }
-      if (t.closest("[data-nb-fit]")) return nbFit();
-      if (t.closest("[data-b-arrange]")) return bArrange();
-      if ((b = t.closest("[data-pen]"))) { BT.pen = b.getAttribute("data-pen"); try { localStorage.setItem("now.pen", BT.pen); } catch (x) {} [].forEach.call(nowHost.querySelectorAll("[data-pen]"), function (x) { x.classList.toggle("is-on", x === b); }); return bSetTool("pen"); }
-      if ((b = t.closest(".bt__t"))) return bSetTool(b.getAttribute("data-tool"));
-      if ((b = t.closest("[data-bcolor]"))) {
-        BT.color = b.getAttribute("data-bcolor"); [].forEach.call(nowHost.querySelectorAll(".bt__c"), function (x) { x.classList.toggle("is-on", x === b); });
-        var sc = BT.sel && bItem(BT.sel); if (sc && /^(path|rect|ellipse|arrow|text)$/.test(sc.type)) { bSnap(); sc.color = BT.color; bsave(); renderNow(); }
-        return;
-      }
-      if ((b = t.closest("[data-bwidth]"))) {
-        BT.width = +b.getAttribute("data-bwidth"); [].forEach.call(nowHost.querySelectorAll(".bt__w"), function (x) { x.classList.toggle("is-on", x === b); });
-        var sw = BT.sel && bItem(BT.sel); if (sw && /^(path|rect|ellipse|arrow)$/.test(sw.type)) { bSnap(); sw.w = BT.width; bsave(); bRedrawInk(sw); }
-        if (sw && sw.type === "text") { bSnap(); sw.size = { 2: 16, 4: 22, 8: 34 }[BT.width]; bsave(); renderNow(); }
-        return;
-      }
-      if (t.closest("[data-bundo]")) return bUndo();
-      if (t.closest("[data-bdel]")) { var sl = BT.sel && bItem(BT.sel); if (sl && sl.locked) { note(T("It is locked: unlock it first.", "دي مقفولة: افتحها الأول.")); return; } if (BT.sel) { bSnap(); bDel(BT.sel); bsave(); renderNow(); } return; }
-      if (t.closest("[data-pm-add]")) {
-        var vb = nowHost.querySelector("[data-nb]").getBoundingClientRect(); bSnap();
-        sfx("pop"); board().items.push({ id: uid(), type: "timer", x: Math.round((vb.width / 2 - 120 - NB.x) / NB.z), y: Math.round((vb.height / 2 - 130 - NB.y) / NB.z), z: bTop(), mode: "focus", len: { focus: 25, short: 5, long: 15 }, left: null, running: false, sound: true, cycles: 0 });
-        bsave(); renderNow();
-        try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (x) {}
-        return;
-      }
-      var el = t.closest("[data-item]"); if (!el) return;
-      var it = bItem(el.getAttribute("data-item")); if (!it) return;
-      if (t.closest("[data-item-del]")) { if (it.locked) { note(T("It is locked: unlock it first.", "دي مقفولة: افتحها الأول.")); return; } if (it.type === "note" && it.text && !window.confirm(T("Delete this note?", "تمسح النوت دي؟"))) return; bSnap(); bDel(it.id); bsave(); el.remove(); return; }
-      if ((b = t.closest("[data-note-color]"))) { bSnap(); it.color = b.getAttribute("data-note-color"); el.style.setProperty("--nc", it.color); [].forEach.call(el.querySelectorAll(".nt__c"), function (x) { x.classList.toggle("is-on", x === b); }); return bsave(); }
-      if (it.type === "timer") {
-        if (t.closest("[data-pm-go]")) {
-          if (it.running) { it.left = pmLeft(it); it.running = false; it.endAt = null; }
-          else { it.endAt = Date.now() + pmLeft(it) * 1000; it.running = true; tone([{ f: 660, d: 0.12, t: 0, v: 0.12 }]); }
-          bsave(); el.outerHTML = itemHtml(it); return;
-        }
-        if (t.closest("[data-pm-reset]")) { it.running = false; it.endAt = null; it.left = it.len[it.mode] * 60; bsave(); el.outerHTML = itemHtml(it); return; }
-        if ((b = t.closest("[data-pm-mode]"))) { it.mode = b.getAttribute("data-pm-mode"); it.running = false; it.endAt = null; it.left = it.len[it.mode] * 60; bsave(); el.outerHTML = itemHtml(it); return; }
-        if (t.closest("[data-pm-sound]")) { it.sound = !it.sound; bsave(); el.outerHTML = itemHtml(it); return; }
-      }
-    });
-    function boardDouble(e) {
-      var v = e.target.closest("[data-nb]"); if (!v) return;
-      var tx = e.target.closest(".btx"); if (tx) return bEditText(tx);
-      if (e.target.closest("[data-item], .bt, [data-w]")) return;
-      var p = bPoint(e); bSnap();
-      var n = { id: uid(), type: "note", text: "", color: NOTE_COLORS[board().items.length % NOTE_COLORS.length], x: p[0] - 20, y: p[1] - 20, z: bTop() };
-      board().items.push(n); bsave(); sfx("pop"); renderNow();
-      var ta = nowHost.querySelector('[data-item="' + n.id + '"] .nt__text'); if (ta) ta.focus();
-    }
-    nowHost.addEventListener("dblclick", boardDouble);
-    nowHost.addEventListener("change", function (e) {
-      if (e.target.matches("[data-ck-add]")) { if (ckAdd(e.target.value)) { e.target.value = ""; e.target.blur(); renderNow(); } else if (e.target.value) note(T("No time zone with that name: pick one from the list.", "مفيش منطقة زمنية بالاسم ده: اختار من القايمة.")); return; }
-      if (e.target.matches("[data-sfx-on]")) { SFX = e.target.checked; try { localStorage.setItem("now.sfx", SFX ? "on" : "off"); } catch (x) {} sfx("click"); return renderNow(); }
-      if (e.target.closest(".sndp")) { alChange(e); renderNow(); }
-    });
-    // a soft 3D click on every button
-    nowHost.addEventListener("pointerdown", function (e) { if (e.target.closest("button, a.btn, [data-tab], select, .pm3 button")) sfx("click"); }, true);
-    // drag a tab along the strip to reorder the pages
-    nowHost.addEventListener("pointerdown", function (e) {
-      var tb = e.target.closest("[data-tab]"); if (!tb || e.target.closest("[data-tab-del]")) return;
-      tabDrag = { id: tb.getAttribute("data-tab"), el: tb, sx: e.clientX, on: false };
-    });
-    window.addEventListener("pointermove", function (e) {
-      if (!tabDrag) return;
-      if (!tabDrag.on && Math.abs(e.clientX - tabDrag.sx) > 8) { tabDrag.on = true; tabDrag.el.classList.add("is-drag"); try { tabDrag.el.setPointerCapture(e.pointerId); } catch (x) {} }
-      if (!tabDrag.on) return;
-      tabDrag.el.style.transform = "translateX(" + (e.clientX - tabDrag.sx) + "px)";
-      var over = document.elementFromPoint(e.clientX, e.clientY), ot = over && over.closest && over.closest("[data-tab]");
-      [].forEach.call(nowHost.querySelectorAll("[data-tab]"), function (x) { x.classList.toggle("is-over", x === ot && x !== tabDrag.el); });
-    });
-    window.addEventListener("pointerup", function (e) {
-      if (!tabDrag) return; var d = tabDrag; tabDrag = null; if (!d.on) return;
-      tabTap = null;
-      var over = document.elementFromPoint(e.clientX, e.clientY), ot = over && over.closest && over.closest("[data-tab]"), R = boardRoot();
-      if (ot && ot.getAttribute("data-tab") !== d.id) {
-        var from = R.tabs.findIndex(function (x) { return x.id === d.id; }), to = R.tabs.findIndex(function (x) { return x.id === ot.getAttribute("data-tab"); });
-        var mv = R.tabs.splice(from, 1)[0]; R.tabs.splice(to, 0, mv); bsave(); sfx("page");
-      }
-      renderNow();
-      // the click that follows a drag must not open the tab
-      setTimeout(function () { tabTap = null; }, 0);
-    });
-    nowHost.addEventListener("input", function (e) {
-      var el = e.target.closest("[data-item]"); if (!el) return;
-      var it = bItem(el.getAttribute("data-item")); if (!it) return;
-      if (e.target.classList.contains("nt__text")) it.text = e.target.value.slice(0, 2000);
-      else if (el.classList.contains("btx")) it.text = el.innerText.slice(0, 2000);
-      clearTimeout(noteTimer); noteTimer = setTimeout(save, 600);
-    });
-    nowHost.addEventListener("focusout", function (e) {
-      var tx = e.target.closest && e.target.closest(".btx"); if (!tx) return;
-      tx.removeAttribute("contenteditable");
-      var it = bItem(tx.getAttribute("data-item")); if (it && !String(it.text || "").trim()) { bDel(it.id); tx.remove(); }
-      bsave();
-    });
-    var wheelZ = { f: 1, x: 0, y: 0, px: 0, py: 0, raf: 0, t: 0 };
-    nowHost.addEventListener("wheel", function (e) {
-      var v = e.target.closest("[data-nb]"); if (!v) return;
-      if (e.target.closest(".nt__text, .cl") && !e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      var r = v.getBoundingClientRect();
-      var dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY, dx = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
-      if (e.ctrlKey || e.metaKey) { wheelZ.f *= Math.exp(-Math.max(-60, Math.min(60, dy)) * 0.006); wheelZ.x = e.clientX - r.left; wheelZ.y = e.clientY - r.top; }
-      else { wheelZ.px -= dx; wheelZ.py -= dy; }
-      if (!wheelZ.raf) wheelZ.raf = requestAnimationFrame(function () {
-        wheelZ.raf = 0; NB.x += wheelZ.px; NB.y += wheelZ.py; wheelZ.px = wheelZ.py = 0;
-        if (wheelZ.f !== 1) { var f0 = wheelZ.f; wheelZ.f = 1; nbZoom(f0, wheelZ.x, wheelZ.y, true); } else nbApply();
-        clearTimeout(wheelZ.t); wheelZ.t = setTimeout(nbSave, 300);
-      });
-    }, { passive: false });
-    var ERASE_R = 12;
-    function eraseAt(e) {
-      var seen = {};
-      [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].forEach(function (o) {
-        var hit = document.elementFromPoint(e.clientX + o[0] * ERASE_R, e.clientY + o[1] * ERASE_R), el = hit && hit.closest && hit.closest("[data-item]"); if (!el) return;
-        var id = el.getAttribute("data-item"); if (seen[id]) return; seen[id] = 1;
-        var it = bItem(id); if (!it || it.locked || !/^(path|rect|ellipse|arrow|text)$/.test(it.type)) return;
-        bDel(it.id); el.remove(); if (nbDrag) nbDrag.hit = true;
-      });
-    }
-    // the eraser's ring follows the mouse / Pencil
-    nowHost.addEventListener("pointermove", function (e) {
-      var v = e.target.closest && e.target.closest("[data-nb]"), ring = nowHost.querySelector(".nb__eraser"); if (!ring) return;
-      if (!v || BT.tool !== "eraser" || e.pointerType === "touch") { ring.hidden = true; return; }
-      var r = v.getBoundingClientRect(); ring.hidden = false; ring.style.transform = "translate(" + (e.clientX - r.left - ERASE_R) + "px," + (e.clientY - r.top - ERASE_R) + "px)";
-    });
-    nowHost.addEventListener("pointerleave", function () { var ring = nowHost.querySelector(".nb__eraser"); if (ring) ring.hidden = true; });
-    /* Pointer input for mouse, finger and Apple Pencil.
-       Once a Pencil has touched the board, the Pencil draws (even with the hand tool) and fingers move
-       things: one finger pans or drags, two fingers pinch-zoom; a palm resting while the Pencil is down
-       is ignored. Without a Pencil, a finger uses the chosen tool like the mouse. Double tap = new note. */
-    // on an iPad (a touch screen), only the Pencil writes; a finger only pans, zooms and drags, from the start
-    var IPAD = (navigator.maxTouchPoints > 1 && /iPad|Macintosh/.test(navigator.userAgent)) || (window.matchMedia && matchMedia("(pointer: coarse)").matches);
-    var TOUCH = {}, penSeen = !!IPAD, penDown = false, pinch = null, lastTap = null;
-    function dropDrag() {   // a second finger landed: undo what the first one started
-      var d = nbDrag; if (!d) return; nbDrag = null;
-      if (d.kind === "pen" || d.kind === "shape") { bDel(d.it.id); var g = nowHost.querySelector('.nb__ink [data-item="' + d.it.id + '"]'); if (g) g.remove(); undoStack.pop(); }
-      else if (d.kind === "move") { d.it.x = d.x0; d.it.y = d.y0; d.el.style.left = d.x0 + "px"; d.el.style.top = d.y0 + "px"; if (!/^(note|text|timer)$/.test(d.it.type)) bRedrawInk(d.it); undoStack.pop(); }
-      else if (d.kind === "wmove") { d.g.x = d.x0; d.g.y = d.y0; d.el.style.left = d.x0 + "px"; d.el.style.top = d.y0 + "px"; }
-      else if (d.kind === "pan" && d.v) d.v.classList.remove("is-pan");
-      else if (d.kind === "erase") { if (d.hit) bsave(); else undoStack.pop(); }
-    }
-    function pinchState(v) {
-      var ids = Object.keys(TOUCH), a = TOUCH[ids[0]], b = TOUCH[ids[1]], r = v.getBoundingClientRect();
-      return { d: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
-    }
-    nowHost.addEventListener("pointerdown", function (e) {
-      var v = e.target.closest("[data-nb]"); if (!v) return;
-      var kind = e.pointerType || "mouse", b;
-      if (kind === "mouse" && e.button !== 0) return;
-      if (kind === "pen") { penSeen = true; penDown = true; }
-      if (kind === "touch") {
-        if (penDown) { e.preventDefault(); return; }   // palm while writing
-        TOUCH[e.pointerId] = { x: e.clientX, y: e.clientY };
-        var n = Object.keys(TOUCH).length;
-        if (n === 2) { dropDrag(); var ps = pinchState(v); pinch = { v: v, d0: ps.d, mx0: ps.mx, my0: ps.my, z0: NB.z, x0: NB.x, y0: NB.y }; try { v.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); return; }
-        if (n > 2) { e.preventDefault(); return; }
-      }
-      if (e.target.closest("button, input, select, a, label, .bt, .btabs, .sndp, .bsel, [contenteditable='true']")) return;
-      if (kind === "pen") e.preventDefault();   // no text selection or callout from the Pencil
-      var penWrites = kind === "pen" && /^(select|pen)$/.test(BT.tool);
-      var ta = e.target.tagName === "TEXTAREA" ? e.target : null;
-      if (penWrites) ta = null;
-      if (ta && document.activeElement === ta) return;   // already writing in it
-      var wEl = penWrites || /^(eraser|rect|ellipse|arrow)$/.test(BT.tool) && kind !== "touch" ? null : e.target.closest("[data-w]");
-      if (wEl) {
-        var wg0 = boardWidgets()[wEl.getAttribute("data-w")];
-        if (!wg0.locked && !(kind === "touch" && e.target.closest(".cl"))) {
-          var wg = wg0;
-          wg.z = bTop(); wEl.style.zIndex = wg.z;
-          nbDrag = { kind: "wmove", pid: e.pointerId, g: wg, el: wEl, sx: e.clientX, sy: e.clientY, x0: wg.x, y0: wg.y, moved: false };
-          try { v.setPointerCapture(e.pointerId); } catch (x) {}
-          e.preventDefault(); return;
-        }
-        // a locked card: the calendar still scrolls, a finger or mouse pans the board
-        if (kind === "touch" && e.target.closest(".cl")) return;
-        nbDrag = { kind: "pan", pid: e.pointerId, ptype: kind, v: v, sx: e.clientX, sy: e.clientY, x0: NB.x, y0: NB.y, moved: false };
-        try { v.setPointerCapture(e.pointerId); } catch (x) {}
-        e.preventDefault(); return;
-      }
-      var tool = BT.tool, p = bPoint(e), el = penWrites ? null : e.target.closest("[data-item]"), it;
-      if ((b = e.target.closest("[data-resize]")) && kind !== "pen") {   // resize a note from its corner
-        var rit = bItem(b.closest("[data-item]").getAttribute("data-item")), rel = b.closest("[data-item]");
-        if (rit && !rit.locked) { bSnap(); nbDrag = { kind: "resize", pid: e.pointerId, it: rit, el: rel, sx: e.clientX, sy: e.clientY, w0: rel.offsetWidth, h0: rel.offsetHeight, moved: true }; try { v.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); return; }
-      }
-      if (kind === "pen" && tool === "select") tool = "pen";                                        // the Pencil writes
-      if (kind === "touch" && penSeen && /^(pen|rect|ellipse|arrow|eraser)$/.test(tool)) tool = "select";   // fingers move
-      if (tool === "select") {
-        if (el) {
-          it = bItem(el.getAttribute("data-item")); if (!it) return;
-          bSelect(it.id);
-          if (it.locked) nbDrag = { kind: "pan", pid: e.pointerId, ptype: kind, v: v, ta: ta, sx: e.clientX, sy: e.clientY, x0: NB.x, y0: NB.y, moved: false };
-          else { bSnap(); it.z = bTop(); el.style.zIndex = it.z; nbDrag = { kind: "move", pid: e.pointerId, ptype: kind, it: it, el: el, ta: ta, sx: e.clientX, sy: e.clientY, x0: it.x, y0: it.y, moved: false }; }
-        } else { bSelect(null); nbDrag = { kind: "pan", pid: e.pointerId, ptype: kind, v: v, sx: e.clientX, sy: e.clientY, x0: NB.x, y0: NB.y, moved: false }; v.classList.add("is-pan"); }
-      } else if (tool === "note" || tool === "text") {
-        bSnap();
-        it = tool === "note" ? { id: uid(), type: "note", text: "", color: NOTE_COLORS[board().items.length % NOTE_COLORS.length], x: p[0] - 20, y: p[1] - 20, z: bTop() }
-          : { id: uid(), type: "text", text: "", color: BT.color, size: { 2: 16, 4: 22, 8: 34 }[BT.width] || 22, x: p[0], y: p[1] - 14, z: bTop() };
-        board().items.push(it); bsave(); sfx("pop"); bSetTool("select"); renderNow(); bSelect(it.id);
-        var nel = nowHost.querySelector('[data-item="' + it.id + '"]');
-        if (nel) { if (it.type === "note") nel.querySelector(".nt__text").focus(); else bEditText(nel); }
-        e.preventDefault(); return;
-      } else if (tool === "pen") {
-        var pressureOn = BT.pen === "fountain" || BT.pen === "brush";
-        bSnap(); it = { id: uid(), type: "path", pen: BT.pen, x: p[0], y: p[1], pts: [pressureOn ? [0, 0, kind === "pen" ? +(e.pressure || 0.5).toFixed(2) : 0.5] : [0, 0]], color: BT.color, w: BT.width, z: BT.pen === "hl" ? 0 : 1 };
-        board().items.push(it); bRedrawInk(it); nbDrag = { kind: "pen", pid: e.pointerId, ptype: kind, it: it, pr: pressureOn };
-      } else if (/^(rect|ellipse|arrow)$/.test(tool)) {
-        bSnap(); it = { id: uid(), type: tool, x: p[0], y: p[1], dx: 0, dy: 0, color: BT.color, w: BT.width, z: 1 };
-        board().items.push(it); bRedrawInk(it); nbDrag = { kind: "shape", pid: e.pointerId, it: it };
-      } else if (tool === "eraser") { bSnap(); nbDrag = { kind: "erase", pid: e.pointerId, hit: false }; eraseAt(e); }
-      try { v.setPointerCapture(e.pointerId); } catch (x) {}
-      e.preventDefault();
-    });
-    nowHost.addEventListener("pointermove", function (e) {
-      if (e.pointerType === "touch" && TOUCH[e.pointerId]) {
-        TOUCH[e.pointerId] = { x: e.clientX, y: e.clientY };
-        if (pinch && Object.keys(TOUCH).length >= 2) {
-          var ps = pinchState(pinch.v), z = Math.max(ZMIN, Math.min(ZMAX, pinch.z0 * ps.d / pinch.d0));
-          var px = (pinch.mx0 - pinch.x0) / pinch.z0, py = (pinch.my0 - pinch.y0) / pinch.z0;   // the board point under the fingers
-          NB.z = z; NB.x = ps.mx - px * z; NB.y = ps.my - py * z; nbApply(); return;
-        }
-      }
-      if (!nbDrag) return;
-      var d = nbDrag, it = d.it;
-      if (d.pid != null && e.pointerId !== d.pid) return;
-      if (d.kind === "resize") {
-        it.w = Math.max(140, Math.round(d.w0 + (e.clientX - d.sx) / NB.z)); it.h = Math.max(110, Math.round(d.h0 + (e.clientY - d.sy) / NB.z));
-        d.el.style.width = it.w + "px"; d.el.style.height = it.h + "px"; return;
-      }
-      if (d.kind === "wmove") {
-        var wx = (e.clientX - d.sx) / NB.z, wy = (e.clientY - d.sy) / NB.z; if (Math.abs(wx) + Math.abs(wy) > 2) d.moved = true;
-        d.g.x = Math.round(d.x0 + wx); d.g.y = Math.round(d.y0 + wy); d.el.style.left = d.g.x + "px"; d.el.style.top = d.g.y + "px"; return;
-      }
-      if (d.kind === "move") {
-        var dx = (e.clientX - d.sx) / NB.z, dy = (e.clientY - d.sy) / NB.z; if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
-        if (!d.moved) return;
-        it.x = Math.round(d.x0 + dx); it.y = Math.round(d.y0 + dy);
-        if (/^(note|text|timer)$/.test(it.type)) { d.el.style.left = it.x + "px"; d.el.style.top = it.y + "px"; } else bRedrawInk(it);
-      } else if (d.kind === "pan") { if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 4) d.moved = true; NB.x = d.x0 + e.clientX - d.sx; NB.y = d.y0 + e.clientY - d.sy; nbApply(); }
-      else if (d.kind === "pen") {
-        // every sample the Pencil gave since the last frame (up to 240 a second), with its pressure
-        var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null; if (!evs || !evs.length) evs = [e];
-        var added = false, minGap = d.ptype === "pen" ? 0.8 : 1.5;
-        evs.forEach(function (ce) {
-          var pp = bPoint(ce), last = it.pts[it.pts.length - 1], q = [pp[0] - it.x, pp[1] - it.y];
-          if (Math.hypot(q[0] - last[0], q[1] - last[1]) * NB.z >= minGap) {
-            if (d.pr) {   // a mouse has no pressure: speed thins the line a little, like ink
-              var sp = d.ptype === "pen" ? null : Math.min(1, Math.hypot(q[0] - last[0], q[1] - last[1]) * NB.z / 30);
-              q.push(+(d.ptype === "pen" ? (ce.pressure || 0.5) : 0.62 - sp * 0.3).toFixed(2));
-            }
-            it.pts.push(q); added = true;
-          }
-        });
-        if (added) bRedrawSoon(it);
-      } else if (d.kind === "shape") { var p2 = bPoint(e); it.dx = p2[0] - it.x; it.dy = p2[1] - it.y; bRedrawSoon(it); }
-      else if (d.kind === "erase") eraseAt(e);
-    });
-    var nbUp = function (e) {
-      if (e && e.pointerId != null) {
-        if (e.pointerType === "pen") penDown = false;
-        if (TOUCH[e.pointerId]) { delete TOUCH[e.pointerId]; if (pinch && Object.keys(TOUCH).length < 2) { pinch = null; nbSave(); return; } }
-        if (nbDrag && nbDrag.pid != null && e.pointerId !== nbDrag.pid) return;
-      } else { TOUCH = {}; pinch = null; penDown = false; }
-      if (!nbDrag) return;
-      var d = nbDrag; nbDrag = null;
-      // a tap that did not move: two quick taps in the same spot = a double click (new note, edit text)
-      if (e && e.type === "pointerup" && (d.kind === "pan" || d.kind === "move") && !d.moved && d.ptype && d.ptype !== "mouse") {
-        var now = Date.now();
-        if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
-          lastTap = null; if (d.kind === "pan") d.v.classList.remove("is-pan"); else undoStack.pop();
-          var hit = document.elementFromPoint(e.clientX, e.clientY);
-          if (hit) boardDouble({ target: hit, clientX: e.clientX, clientY: e.clientY });
-          return;
-        }
-        lastTap = { t: now, x: e.clientX, y: e.clientY };
-      }
-      if (d.ta && !d.moved) { try { d.ta.focus(); } catch (x) {} }
-      if (d.kind === "wmove" || d.kind === "resize") { bsave(); return; }
-      if (d.kind === "move") { if (!d.moved) undoStack.pop(); else bsave(); }
-      else if (d.kind === "pan") { d.v.classList.remove("is-pan"); nbSave(); }
-      else if (d.kind === "pen") { cancelAnimationFrame(inkRaf[d.it.id]); inkRaf[d.it.id] = 0; if (d.it.pts.length >= 2) bRedrawInk(d.it); if (d.it.pts.length < 2) { bDel(d.it.id); var g = nowHost.querySelector('.nb__ink [data-item="' + d.it.id + '"]'); if (g) g.remove(); undoStack.pop(); } else bsave(); }
-      else if (d.kind === "shape") { if (Math.abs(d.it.dx) + Math.abs(d.it.dy) < 8) { bDel(d.it.id); var g2 = nowHost.querySelector('.nb__ink [data-item="' + d.it.id + '"]'); if (g2) g2.remove(); undoStack.pop(); } else bsave(); }
-      else if (d.kind === "erase") { if (d.hit) bsave(); else undoStack.pop(); }
-    };
-    nowHost.addEventListener("pointerup", nbUp); nowHost.addEventListener("pointercancel", nbUp);
-    window.addEventListener("pointerup", nbUp); window.addEventListener("pointercancel", nbUp); window.addEventListener("blur", function () { nbUp(null); });
-    // iPad Safari: no page pinch / long-press menu on the board
-    nowHost.addEventListener("gesturestart", function (e) { if (e.target.closest && e.target.closest("[data-nb]")) e.preventDefault(); });
-    nowHost.addEventListener("contextmenu", function (e) { if (e.target.closest("[data-nb]") && !e.target.closest("textarea, input, [contenteditable='true']")) e.preventDefault(); });
-    // keyboard: tools, delete, undo (not while typing)
-    document.addEventListener("keydown", function (e) {
-      if (!nowHost.querySelector("[data-nb]")) return;
-      var a = document.activeElement, typing = a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
-      if (typing) { if (e.key === "Escape") a.blur(); return; }
-      if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); return bUndo(); }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (String(e.key).toLowerCase() === "l") return bLockToggle();
-      if ((e.key === "Delete" || e.key === "Backspace") && BT.sel) { e.preventDefault(); var lk = bItem(BT.sel); if (lk && lk.locked) return note(T("It is locked: unlock it first.", "دي مقفولة: افتحها الأول.")); bSnap(); bDel(BT.sel); bsave(); return renderNow(); }
-      if (e.key === "Escape") { bSelect(null); return bSetTool("select"); }
-      var map = { v: "select", n: "note", t: "text", p: "pen", r: "rect", o: "ellipse", a: "arrow", e: "eraser" }, k = map[String(e.key).toLowerCase()];
-      if (k) bSetTool(k);
-    });
-    nowHost.addEventListener("submit", function (e) {
-      var f = e.target; e.preventDefault();
-      if (f.matches("[data-rem]")) {
-        e.preventDefault();
-        var mins0 = (+f.elements.h.value || 0) * 60 + (+f.elements.m.value || 0);
-        if (!(mins0 > 0)) { note(T("Write hours or minutes.", "اكتب ساعات أو دقايق.")); return; }
-        remAdd(f.elements.text.value, mins0); f.reset(); if (document.activeElement) document.activeElement.blur(); return renderNow();
-      }
-      if (f.matches("[data-money]")) {
-        var amt = +String(f.elements.amount.value).replace(",", "."); if (!(amt > 0)) return;
-        sfx(FIN.mt === "income" ? "coin" : "spend");
-        finAdd(FIN.mt === "income" ? "income" : "expense", amt, f.elements.cur.value, f.elements.note.value.trim(), f.elements.bucket ? f.elements.bucket.value : "essentials");
-        return;
-      }
-      if (f.matches("[data-meetnow]")) {
-        var tz2 = ""; try { tz2 = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (x) {}
-        var body = { client_id: +f.elements.client.value, local: f.elements.date.value + "T" + f.elements.time.value, timezone: tz2, duration_min: +f.elements.dur.value, topic: f.elements.topic.value.trim() };
-        if (!body.client_id || !f.elements.time.value) return;
-        fetch("/api/sessions?resource=meetings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-          .then(function (x) {
-            if (!x.ok) { window.alert((x.d && x.d.error) || T("The meeting was not added.", "الميعاد ما اتضافش.")); return; }
-            note(T("Meeting added ✓", "الميعاد اتضاف ✓")); f.reset(); loadMeetings(); setTimeout(gcSync, 1500);
-          }).catch(function () { window.alert(T("No connection", "مفيش نت")); });
-      }
-    });
-  }
+     One screen while working (/now). Its code is in js/tools/now-extra.js, loaded by now.html only (before this
+     file): it gets this file's helpers and live values through the object below. On /time NOW stays null. */
+  var NOW = typeof window.WeekNow === "function" && document.getElementById("nowCard") ? window.WeekNow({
+    get W() { return W; }, get status() { return status; }, set status(v) { status = v; }, get SFX() { return SFX; }, set SFX(v) { SFX = v; },
+    get sndOpen() { return sndOpen; }, set sndOpen(v) { sndOpen = v; }, T: T, I18N_AR: I18N_AR, LOCAL: LOCAL, todayDow: todayDow, uid: uid, iso: iso,
+    mins: mins, ap: ap, howLong: howLong, CAT: CAT, catOf: catOf, prayers: prayers, before: before, gcSync: gcSync, loadMeetings: loadMeetings,
+    meetings: meetings, esc: esc, onDay: onDay, tpl: tpl, bsave: bsave, save: save, note: note, tone: tone, sfx: sfx, alClick: alClick, alertBar: alertBar,
+    alChange: alChange
+  }) : null;
+  var nowHost = NOW ? NOW.nowHost : null;
+  function renderNow() { if (NOW) NOW.renderNow(); }
+  function tickNow() { if (NOW) NOW.tickNow(); }
+  function finLoad() { if (NOW) NOW.finLoad(); }
+  function clientsLoad() { if (NOW) NOW.clientsLoad(); }
 
   function placeCard() {
     var tp = document.querySelector('.tabpanel[data-tabpanel="today"]'), wp = document.querySelector('.tabpanel[data-tabpanel="week"]');
@@ -3650,7 +2727,7 @@
     // in Today: under the prayer times, above everything else
     if (want === "today" && host.parentNode !== box) { var pr = box.querySelector(".today-prayers"); box.insertBefore(host, pr ? pr.nextSibling : box.firstChild); }
     if (want === "week" && host.parentNode !== box) box.appendChild(host);
-    if (want !== mode) { mode = want; viewOff = 0; editing = null; if (W) render(); }
+    if (want !== mode) { mode = want; viewOff = 0; editing = null; TPAN = ""; SUMON = {}; sheetClose(); if (W) render(); }
   }
   ["today", "week"].forEach(function (n) {
     var el = document.querySelector('.tabpanel[data-tabpanel="' + n + '"]');
@@ -3660,7 +2737,7 @@
 
   load(function () {
     if (moved) { moved = false; save(); }
-    render(); loadMeetings();
+    render(); loadMeetings(); loadQWeekend();
     window.MyWeek.ready = true;
     try { window.dispatchEvent(new CustomEvent("myweek:ready")); } catch (e) {}
     setInterval(function () { if (!editing && !drag && !GC.addOpen) render(); checkAlert(); }, 20000);
