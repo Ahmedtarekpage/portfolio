@@ -50,6 +50,24 @@ export default withErrors(async (req, res) => {
     return json(res, 200, { client, packages, sessions, timeline, totals, meetings, settings });
   }
 
+  // 📊 my own numbers as a teacher, month by month for the last 12 (owner, 2026-12-21)
+  if (req.method === "GET" && req.query.stats) {
+    const LOST = "^(Cancelled late|Missed by the client|Moved late)";   // hours used with no lesson given
+    const from = await sql`SELECT to_char(date_trunc('month', current_date) - interval '11 months', 'YYYY-MM-DD') AS d`;
+    const since = from[0].d;
+    const lessons = await sql`SELECT to_char(session_date, 'YYYY-MM') AS m,
+        coalesce(sum(hours) FILTER (WHERE coalesce(topic, '') !~ ${LOST}), 0)::float AS taught,
+        coalesce(sum(hours) FILTER (WHERE coalesce(topic, '') ~ ${LOST}), 0)::float AS lost,
+        count(DISTINCT client_id) FILTER (WHERE coalesce(topic, '') !~ ${LOST})::int AS active
+      FROM client_sessions WHERE session_date >= ${since}::date GROUP BY 1 ORDER BY 1`;
+    const money = await sql`SELECT to_char(purchased_at, 'YYYY-MM') AS m, upper(coalesce(nullif(trim(currency), ''), 'AED')) AS cur,
+        sum(amount_paid)::float AS amount, sum(hours)::float AS hours, count(*)::int AS n
+      FROM hour_packages WHERE purchased_at >= ${since}::date AND coalesce(amount_paid, 0) > 0 GROUP BY 1, 2 ORDER BY 1`;
+    const joined = await sql`SELECT to_char(created_at, 'YYYY-MM') AS m, count(*)::int AS n FROM clients WHERE created_at >= ${since}::date GROUP BY 1`;
+    const [ahead] = await sql`SELECT coalesce(sum(duration_min), 0)::int AS min, count(*)::int AS n FROM meetings WHERE starts_at > now()`;
+    return json(res, 200, { since, lessons, money, joined, ahead: { hours: ahead.min / 60, lessons: ahead.n } });
+  }
+
   if (req.method === "GET") {
     const clients = await sql`SELECT * FROM clients ORDER BY created_at DESC`;
     const packages = await sql`SELECT id, client_id, hours, purchased_at, expires_at FROM hour_packages`;

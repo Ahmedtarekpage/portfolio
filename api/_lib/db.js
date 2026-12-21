@@ -193,6 +193,19 @@ async function migrate(sql) {
     }
     await sql`INSERT INTO app_settings (key, value) VALUES ('packs_seed_v1', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
   }
+  // owner, 2026-12-21: tutoring words instead of consulting ones, and more time to use a bigger package.
+  // Only packages still carrying the first wording change; prices stay; hours already bought keep their dates.
+  const [worded] = await sql`SELECT 1 FROM app_settings WHERE key = 'packs_words_v2'`;
+  if (!worded) {
+    const words = [
+      ["Test the waters, initial scoping, basic feature setup.", "Starter", 1, "Try a few lessons and see how we work together."],
+      ["Defined milestones, light part-time support.", "Steady progress", 3, "About 2 lessons a week for a couple of months."],
+      ["Solid commitment, regular weekly progress.", "Serious learner", 4, "Regular weekly lessons — the best fit for most students."],
+      ["High-impact output, maximum value retainer.", "Full term", 6, "A whole term of lessons, for real progress or exam prep."],
+    ];
+    for (const [old, title, months, blurb] of words) await sql`UPDATE portal_packs SET title = ${title}, months = ${months}, blurb = ${blurb} WHERE blurb = ${old}`;
+    await sql`INSERT INTO app_settings (key, value) VALUES ('packs_words_v2', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
+  }
   // phone and browser notifications that arrive with the page closed (Web Push); client_id NULL = the admin
   await sql`CREATE TABLE IF NOT EXISTS push_subs (
     endpoint TEXT PRIMARY KEY,

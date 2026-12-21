@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=45" />
+  <link rel="stylesheet" href="css/tools/app.css?v=46" />
   <link rel="stylesheet" href="css/tools/go.css?v=19" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
   <link rel="stylesheet" href="css/tools/tide.css?v=50" />
@@ -185,6 +185,7 @@
       <!-- 👥 clients / 💰 selling (owner, 2026-12-21: what I use every day first, the price setup on its own tab) -->
       <div class="seg seg--big" id="listTabs" role="tablist">
         <button type="button" data-ltab="clients" aria-pressed="true" data-ar="👥 العملاء">👥 Clients</button>
+        <button type="button" data-ltab="stats" aria-pressed="false" data-ar="📊 أدائي">📊 My numbers</button>
         <button type="button" data-ltab="sell" aria-pressed="false" data-ar="💰 الباقات والأسعار">💰 Packages &amp; prices</button>
       </div>
 
@@ -263,6 +264,7 @@
       <p id="clientsNoMatch" class="muted center" hidden data-ar="مفيش عميل مطابق للبحث ده.">No client matches that search.</p>
 
       <div class="card packs-admin" id="packsCard"></div>
+      <section class="stats" id="statsCard" aria-live="polite"></section>
     </section>
 
     <!-- ================= CLIENT DETAIL ================= -->
@@ -600,7 +602,7 @@
   <script src="js/tools/invoice.js?v=3"></script>
   <script src="js/tools/quips.js?v=1"></script>
   <script src="js/tools/motion.js?v=1"></script>
-  <script src="js/tools/admin.js?v=57"></script>
+  <script src="js/tools/admin.js?v=58"></script>
   <script src="js/tools/phone-cc.js?v=1"></script>
   <script src="js/tools/estate.js?v=7"></script>
 </body>

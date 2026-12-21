@@ -1894,7 +1894,94 @@
     document.querySelectorAll("#listTabs [data-ltab]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-ltab") === k)); });
     if (window.Motion) { Motion.pill($("#listTabs")); Motion.enter(document.querySelectorAll(k === "sell" ? "#packsCard" : "#view-list > .agenda, #view-list > .card:not(#packsCard):not([hidden]), #clientGrid > .client-card")); }
   }
-  $("#listTabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-ltab]"); if (b) listTab(b.getAttribute("data-ltab")); });
+  $("#listTabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-ltab]"); if (!b) return; listTab(b.getAttribute("data-ltab")); if (b.getAttribute("data-ltab") === "stats") loadStats(); });
+
+  /* 📊 my numbers as a teacher (owner, 2026-12-21): hours taught, money in, who's active — the last 12 months */
+  function loadStats() {
+    var box = $("#statsCard");
+    if (!state.stats) box.innerHTML = '<div class="card"><p class="muted center">' + esc(T("Loading…", "بيحمّل…")) + "</p></div>";
+    return api("/api/clients?stats=1").then(function (d) { state.stats = d; renderStats(); }).catch(function (e) { box.innerHTML = '<div class="card"><p class="muted">' + esc(e.message) + "</p></div>"; });
+  }
+  function renderStats() {
+    var d = state.stats; if (!d) return;
+    var box = $("#statsCard"), loc = T("en-GB", "ar-EG");
+    var months = [], t = todayISO().slice(0, 7), y = +t.slice(0, 4), m = +t.slice(5, 7);
+    for (var i = 11; i >= 0; i--) { var mm = m - i, yy = y; while (mm < 1) { mm += 12; yy--; } months.push(yy + "-" + String(mm).padStart(2, "0")); }
+    var name = function (k, long) { return new Date(k + "-15T12:00:00Z").toLocaleDateString(loc, long ? { month: "long", year: "numeric" } : { month: "short" }); };
+    var at = function (rows, k, f) { var r = rows.filter(function (x) { return x.m === k; })[0]; return r ? Number(r[f]) || 0 : 0; };
+    var taught = months.map(function (k) { return at(d.lessons, k, "taught"); });
+    var lost = months.map(function (k) { return at(d.lessons, k, "lost"); });
+    var active = months.map(function (k) { return at(d.lessons, k, "active"); });
+    var joined = months.map(function (k) { return at(d.joined, k, "n"); });
+    // money: the currency with the most in it is the chart; the others are named beside it
+    var curTot = {}; d.money.forEach(function (x) { curTot[x.cur] = (curTot[x.cur] || 0) + Number(x.amount); });
+    var curs = Object.keys(curTot).sort(function (a, b) { return curTot[b] - curTot[a]; }), main = curs[0] || "AED";
+    var income = months.map(function (k) { return d.money.filter(function (x) { return x.m === k && x.cur === main; }).reduce(function (s2, x) { return s2 + Number(x.amount); }, 0); });
+    var soldH = d.money.filter(function (x) { return x.cur === main; }).reduce(function (s2, x) { return s2 + Number(x.hours); }, 0);
+    var unused = state.clients.filter(function (c) { return !c.archived_at; }).reduce(function (s2, c) { return s2 + Math.max(0, Number((c.totals || {}).available) || 0); }, 0);
+    var now = 11, prev = 10;
+    var delta = function (a, b) { if (!b) return a ? "↑" : ""; var p2 = Math.round(((a - b) / b) * 100); return p2 === 0 ? "=" : (p2 > 0 ? "↑ " : "↓ ") + Math.abs(p2) + "%"; };
+    var money = function (n) { return Math.round(n).toLocaleString("en-US") + " " + main; };
+    var tiles = [
+      { k: T("Taught this month", "درّست الشهر ده"), v: fmtH(taught[now]), sub: delta(taught[now], taught[prev]) + T(" vs last month", " عن الشهر اللي فات"), cls: "tile--accent" },
+      { k: T("Money in this month", "دخل الشهر ده"), v: money(income[now]), sub: delta(income[now], income[prev]) + T(" vs last month", " عن الشهر اللي فات"), cls: "tile--good" },
+      { k: T("Active clients", "عملاء نشطين"), v: String(active[now]), sub: T("had a lesson this month", "خدوا حصة الشهر ده") },
+      { k: T("Booked ahead", "محجوز قدام"), v: fmtH(d.ahead.hours), sub: I18N.N(d.ahead.lessons, "lesson", "lessons", ["حصة", "حصتين", "حصص", "حصة"]) },
+      { k: T("Sold, not taught yet", "اتباع ولسه ما اتدرّسش"), v: fmtH(unused), sub: T("hours your clients still have", "ساعات لسه مع عملائك") },
+      { k: T("Lost this month", "راح الشهر ده"), v: fmtH(lost[now]), sub: T("late cancels & no-shows", "إلغاء متأخر وغياب"), cls: lost[now] > 0 ? "tile--warn" : "" },
+    ];
+    var best = taught.indexOf(Math.max.apply(null, taught)), totT = taught.reduce(function (a, b) { return a + b; }, 0), totI = income.reduce(function (a, b) { return a + b; }, 0);
+    var facts = [];
+    if (totT) facts.push("🏆 " + T("Best month: ", "أحسن شهر: ") + name(months[best], true) + " · " + fmtH(taught[best]));
+    if (soldH) facts.push("💵 " + T("Average price: ", "متوسط سعر الساعة: ") + (Math.round((curTot[main] / soldH) * 10) / 10) + " " + main + T(" / hour", " / ساعة"));
+    if (totT) facts.push("⏱ " + T("12 months: ", "آخر 12 شهر: ") + fmtH(totT) + T(" taught · ", " درّستهم · ") + money(totI));
+    var lostAll = lost.reduce(function (a, b) { return a + b; }, 0);
+    if (lostAll) facts.push("💔 " + T("Lost to late cancels: ", "راح في إلغاء متأخر: ") + fmtH(lostAll) + " (" + Math.round((lostAll / (lostAll + totT)) * 100) + "%)");
+    if (curs.length > 1) facts.push("🌍 " + T("Also in ", "كمان بـ ") + curs.slice(1).map(function (c) { return Math.round(curTot[c]).toLocaleString("en-US") + " " + c; }).join(" · "));
+    var x = months.map(function (k) { return name(k); });
+    box.innerHTML =
+      '<div class="tiles stats__tiles">' + tiles.map(function (o) { return '<div class="tile ' + (o.cls || "") + '"><div class="tile__label">' + esc(o.k) + '</div><div class="tile__value">' + esc(o.v) + '</div><div class="tile__sub">' + esc(o.sub) + "</div></div>"; }).join("") + "</div>" +
+      (facts.length ? '<div class="stats__facts">' + facts.map(function (f) { return "<span>" + esc(f) + "</span>"; }).join("") + "</div>" : "") +
+      '<div class="stats__grid">' +
+      barChart(T("Hours taught", "الساعات اللي درّستها"), x, [{ label: T("Taught", "اتدرّست"), cls: "s1", v: taught }, { label: T("Lost (late cancel / no-show)", "راحت (إلغاء متأخر / غياب)"), cls: "s2", v: lost }], fmtH) +
+      barChart(T("Money in", "الفلوس اللي دخلت") + " · " + main, x, [{ label: main, cls: "s3", v: income }], function (n) { return Math.round(n).toLocaleString("en-US"); }) +
+      barChart(T("Active clients", "العملاء النشطين"), x, [{ label: T("Had a lesson", "خدوا حصة"), cls: "s4", v: active }], String) +
+      barChart(T("New clients", "عملاء جداد"), x, [{ label: T("Added", "اتضافوا"), cls: "s5", v: joined }], String) +
+      "</div>";
+    if (window.Motion) { box.querySelectorAll(".tile__value").forEach(function (v) { Motion.countUp(v, 900); }); Motion.enter(box.querySelectorAll(".tile, .sbar")); }
+  }
+  /* one bar chart in plain HTML: stacked when there are two series, a 2px gap between pieces,
+     the latest month labelled, every month explained on hover or tap */
+  function barChart(title, x, series, fmt) {
+    var tot = x.map(function (_, i) { return series.reduce(function (s2, se) { return s2 + se.v[i]; }, 0); });
+    var max = Math.max.apply(null, tot), top = niceTop(max);
+    var cols = x.map(function (lab, i) {
+      var tip = lab + " — " + series.map(function (se) { return se.label + ": " + fmt(se.v[i]); }).join(" · ");
+      var segs = series.map(function (se) { return se.v[i] > 0 ? '<i class="sbar__seg ' + se.cls + '" style="height:' + (se.v[i] / top) * 100 + '%"></i>' : ""; }).join("");
+      return '<div class="sbar__col' + (i === x.length - 1 ? " is-now" : "") + '" style="--i:' + i + '" tabindex="0" data-tip="' + esc(tip) + '"><div class="sbar__stack">' + segs + "</div>" +
+        (i === x.length - 1 && tot[i] > 0 ? '<b class="sbar__val" style="bottom:' + Math.min(92, (tot[i] / top) * 100) + '%">' + esc(fmt(tot[i])) + "</b>" : "") + '<span class="sbar__x">' + esc(lab) + "</span></div>";
+    }).join("");
+    var grid = [1, 0.5, 0].map(function (f) { return '<span class="sbar__g" style="bottom:' + f * 100 + '%"><em>' + esc(fmt(top * f)) + "</em></span>"; }).join("");
+    var legend = series.length > 1 ? '<div class="sbar__legend">' + series.map(function (se) { return '<span><i class="' + se.cls + '"></i>' + esc(se.label) + "</span>"; }).join("") + "</div>" : "";
+    return '<div class="card sbar"><div class="card__head"><h2>' + esc(title) + "</h2>" + legend + "</div>" +
+      (max > 0 ? '<div class="sbar__plot">' + grid + '<div class="sbar__cols">' + cols + "</div></div>" : '<p class="muted center">' + esc(T("Nothing yet.", "لسه مفيش.")) + "</p>") +
+      '<div class="sbar__tip" hidden></div></div>';
+  }
+  function niceTop(n) { if (n <= 0) return 1; var p = Math.pow(10, Math.floor(Math.log10(n))), f = n / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+  // the hover / tap explanation of a month
+  $("#statsCard").addEventListener("pointerover", function (ev) { statTip(ev.target.closest(".sbar__col")); });
+  $("#statsCard").addEventListener("focusin", function (ev) { statTip(ev.target.closest(".sbar__col")); });
+  $("#statsCard").addEventListener("pointerleave", function () { $$x(".sbar__tip").forEach(function (t2) { t2.hidden = true; }); }, true);
+  function $$x(q) { return Array.prototype.slice.call(document.querySelectorAll("#statsCard " + q)); }
+  function statTip(col) {
+    if (!col) return;
+    var card = col.closest(".sbar"), tip = card.querySelector(".sbar__tip");
+    $$x(".sbar__tip").forEach(function (t2) { if (t2 !== tip) t2.hidden = true; });
+    tip.textContent = col.getAttribute("data-tip"); tip.hidden = false;
+    var cr = card.getBoundingClientRect(), r = col.getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(cr.width - tip.offsetWidth - 8, r.left - cr.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+    tip.style.top = Math.max(8, r.top - cr.top - 4) + "px";
+  }
   listTab("clients");
   // the pills follow their tab when the page resizes or a view is shown
   window.addEventListener("resize", function () { if (window.Motion) { Motion.pill($("#listTabs")); Motion.pill($("#clientTabs")); } });
