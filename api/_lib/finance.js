@@ -267,6 +267,10 @@ const ONE_TIME = {
   "sits-back-2026-12-21": (d) => {
     if (Array.isArray(d.noSit)) d.noSit = d.noSit.filter(k => k !== "AED+EGP" && k !== "EGP+EGP");
   },
+  // 2026-12-21, owner: "add an icon for gym": the gym item gets the dumbbell instead of the plain receipt it was saved with
+  "gym-icon-2026-12-21": (d) => {
+    for (const e of Array.isArray(d.essentials) ? d.essentials : []) if (/gym|جيم/i.test(String(e.name || "")) && (!e.icon || e.icon === "🧾")) e.icon = "🏋️";
+  },
   "money-0-2026-12-20": (d) => {
     d.resetPlan = { date: "2026-12-20", aed: 0, dad: 0, items: false };
   },
