@@ -248,6 +248,21 @@ const ONE_TIME = {
         where: { "AED+EGP": alone, "AED+AED": wife, "EGP+EGP": 0, "EGP+AED": 0 }, paidTo: "2026-12", paidFrom: "2026-12" });
     }
   },
+  // 2026-12-21, owner: "things are duplicated, like الإيجار same as Rent: check both and remove the duplicate (one in English, one in Arabic)".
+  // The old UAE-only items now live as the UAE part inside the English Egypt item, so the Arabic AED copy goes; its records move to the part.
+  "uae-dupes-2026-12-21": (d) => {
+    const list = Array.isArray(d.essentials) ? d.essentials : [];
+    const norm = n => String(n || "").trim().toLowerCase().replace(/[إأآ]/g, "ا").replace(/^ال/, "").replace(/\s+/g, " ");
+    const AR = { rent: ["ايجار", "سكن"], bills: ["مرافق", "فواتير", "كهربا", "كهرباء", "كهربا ومياه"], internet: ["انترنت", "نت"], mobile: ["موبايل", "تليفون", "الموبايل"] };
+    for (const [key, names] of Object.entries(AR)) {
+      const main = list.find(x => norm(x.name) === key && (x.cur || "AED") === "EGP" && !x.part), kid = main && list.find(x => x.part === main.id);
+      if (!kid) continue;
+      for (const old of list.filter(x => x !== kid && !x.part && (x.cur || "AED") === "AED" && names.includes(norm(x.name)))) {
+        for (const t of d.tx || []) if (t.item === old.id) t.item = kid.id;
+        list.splice(list.indexOf(old), 1);
+      }
+    }
+  },
   "money-0-2026-12-20": (d) => {
     d.resetPlan = { date: "2026-12-20", aed: 0, dad: 0, items: false };
   },
