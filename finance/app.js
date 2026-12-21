@@ -967,21 +967,28 @@ function cardEssentials(c) {
   let DPx = null; try { DPx = dailyPlan(c); } catch {}
   const dRow = id => DPx?.rows?.find(r => r.id === id);
   // a part of an item paid in another country (e.part) comes right under its main item (owner, 2026-12-21)
-  const ordE = l => l.filter(e => !e.part || !l.some(p => p.id === e.part)).flatMap(p => [p, ...l.filter(k => k.part === p.id)]);
-  const rows = ordE(S.essentials.filter(e => !essF || cOf(e) === essF)).map(e => {
-    const cu = cOf(e), k = 1 / rate(cu); // الصرف والميزانية بعملة البند نفسه
+  // owner, 2026-12-21 ("why do I see rent here and here?"): one item = one row. The part paid in the other country sits inside its main row, never as a second row
+  const kidOf = e => S.essentials.find(k => k.part === e.id), isKid = e => e.part && S.essentials.some(p => p.id === e.part);
+  // owner, 2026-12-21: "I added the UAE condition with wife or without, so I have to see the total for each": one line per situation, the whole month, both parts added up
+  const partLine = (e, kid, w) => { const h = cOf(e), o = cOf(kid), soon = kid.paidFrom && kid.paidFrom === kid.paidTo && kid.paidTo >= ymE, no = S.noSit || [];
+    const sits = [[h, h, L(`في ${PLACE_N[h] || CUR[h].n}`, `In ${PLACE_N[h] || CUR[h].n}`)], [o, h, L(`في ${PLACE_N[o] || CUR[o].n} لوحدك`, `In ${PLACE_N[o] || CUR[o].n} alone`)], [o, o, L(`في ${PLACE_N[o] || CUR[o].n} مع مراتك`, `In ${PLACE_N[o] || CUR[o].n} with wife`)]].filter(([me, wf]) => !no.includes(`${me}+${wf}`));
+    return `<span class="epl ${w}"><small>${L('في الشهر حسب إنت فين', 'A month, by where you are')}${soon ? ` · ${CUR[o].f} ${L('من الدورة الجاية', 'from next cycle')}` : ''}</small>${sits.map(([me, wf, n]) => { const st = { me, wife: wf }, a = amtAt(e, st), b2 = amtAt(kid, st), tot = (a * rate(h) + b2 * rate(o)) / rate(me), on = sitE.me === me && sitE.wife === wf;
+      return `<span class="eps${on ? ' on' : ''}"><span>${CUR[me].f} ${n}${on ? ` · <b>${L('إنت هنا', 'you are here')}</b>` : ''}</span><span dir="ltr"><b>${fmt(tot)} ${CUR[me].s}</b>${b2 > 0.5 && a > 0.5 ? ` <small>= ${fmt(a)} ${CUR[h].s} + ${fmt(b2)} ${CUR[o].s}</small>` : ''}</span></span>`; }).join('')}</span>`; };
+  const rows = S.essentials.filter(e => !isKid(e) && (!essF || cOf(e) === essF || (kidOf(e) && cOf(kidOf(e)) === essF))).map(e => {
+    const cu = cOf(e), k = 1 / rate(cu), kid = kidOf(e); // الصرف والميزانية بعملة البند نفسه
     const sp = (V.items[e.id] || 0) * k, bud = V.share(e) * k, month = itemFor(S, e, ymE), nowAmt = amtAt(e, sitE);
-    return `<li class="row ess${e.part && S.essentials.some(p => p.id === e.part) ? ' epart' : ''}" data-row="essentials:${e.id}">${grip}
+    return `<li class="row ess" data-row="essentials:${e.id}">${grip}
       <button type="button" class="ess-open" data-eedit="${e.id}" aria-label="${L('عدّل', 'Edit')} ${esc(e.name)}">
         <span class="eico">${e.icon || '🧾'}</span>
         <span class="grow"><b class="en">${esc(e.name)}</b>
-          <span class="etags"><span class="etag">${CUR[cu].f} ${PLACE_N[cu] || CUR[cu].n}</span><span class="etag">${MODE_T(e)}</span>${e.paidUntil ? (e.paidUntil >= today() ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${new Date(e.paidUntil + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'short' })}</span>` : '') : e.paidTo && e.paidTo >= ymE ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${monthName(new Date(+e.paidTo.slice(0, 4), +e.paidTo.slice(5, 7) - 1, 1))}</span>` : ''}</span>
+          <span class="etags"><span class="etag">${CUR[cu].f} ${PLACE_N[cu] || CUR[cu].n}${kid ? ` + ${CUR[cOf(kid)].f} ${PLACE_N[cOf(kid)] || CUR[cOf(kid)].n}` : ''}</span><span class="etag">${MODE_T(e)}</span>${e.paidUntil ? (e.paidUntil >= today() ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${new Date(e.paidUntil + 'T12:00:00').toLocaleDateString(L('ar-EG', 'en-GB'), { day: 'numeric', month: 'short' })}</span>` : '') : e.paidTo && e.paidTo >= ymE ? `<span class="etag paid">✅ ${L('مدفوع لحد', 'paid up to')} ${monthName(new Date(+e.paidTo.slice(0, 4), +e.paidTo.slice(5, 7) - 1, 1))}</span>` : ''}</span>
           ${bar(sp / (bud || 1), sp > bud + 0.5 ? '#f87171' : B.essentials.c)}
           <small>${L(`اتصرف ${fmt(sp)} من ${fmt(bud, V.mode === 'day' ? 2 : 0)}`, `Spent ${fmt(sp)} of ${fmt(bud, V.mode === 'day' ? 2 : 0)}`)}${bud > 0.005 ? ` · <b class="epct" dir="ltr">${fmt(sp / bud * 100)}%</b>` : ''}${sp > bud + 0.5 ? ` · <b style="color:#f87171">${L(`زيادة ${fmt(sp - bud)}`, `${fmt(sp - bud)} over`)}</b>` : bud > 0.005 ? ` · <b class="eleft">${L('فاضل', 'Left')} <span dir="ltr">${fmt(bud - sp, V.mode === 'day' ? 2 : 0)}</span></b>` : ''}</small>
+          ${kid ? partLine(e, kid, 'd') : ''}
           ${(() => { const d = e.daily && dRow(e.id); return d && d.remain > 0.005 ? `<small class="eday">📆 ${L(`تقدر تصرف <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> في اليوم · لـ ${plural(DPx.daysLeft, 'يوم', 'يومين', 'أيام', 'يوم')} فاضلين`, `You can spend <b dir="ltr">${fmt(d.today * k, 2)} ${CUR[cu].s}</b> a day · for ${EN_N(DPx.daysLeft, 'day')} left`)}</small>` : ''; })()}</span>
         <span class="eamt"><b dir="ltr">${fmt(month)}</b><small><span dir="ltr">${CUR[cu].s}</span> · ${L('الشهر ده', 'this month')}</small>${e.where && !(e.paidTo && e.paidTo >= ymE) && Math.abs(nowAmt - month) > 0.5 ? `<small>${L('دلوقتي', 'now')} ${fmt(nowAmt)}/${L('شهر', 'mo')}</small>` : ''}</span>
         <span class="echev" aria-hidden="true">${L('‹', '›')}</span>
-      </button><button type="button" class="pill dly ${e.daily ? 'on' : ''}" data-daily="${e.id}" title="${L('ينفع يتقسم على الأيام (لو ما صرفتش يوم، الباقي يزيد على الأيام الجاية)', 'Can be spread over the days (skip a day and the rest grows for the coming days)')}">📆 ${L('يومي', 'Daily')}</button>${(() => {
+      </button>${kid ? partLine(e, kid, 'm') : ''}<button type="button" class="pill dly ${e.daily ? 'on' : ''}" data-daily="${e.id}" title="${L('ينفع يتقسم على الأيام (لو ما صرفتش يوم، الباقي يزيد على الأيام الجاية)', 'Can be spread over the days (skip a day and the rest grows for the coming days)')}">📆 ${L('يومي', 'Daily')}</button>${(() => {
         // owner, 2026-12-16: "some items are paid or not, I can't pay part of the GYM": paid this cycle (0) and, in a first cycle, one payment (in full, not by days)
         const pre = prepaid(e, ymE) || S.tx.some(t => t.epaid === ymE && t.item === e.id), part = cycleInfo(S, ymE).f < 1;
         return `<button type="button" class="pill dly ${pre ? 'on' : ''}" data-epaid="${e.id}" title="${L('اتدفع خلاص الدورة دي؟ يبقى بيتحسب 0', 'Already paid this cycle? Then it counts 0')}">${pre ? L('✅ مدفوع', '✅ Paid') : L('⬜ مش مدفوع', '⬜ Not paid')}</button>` +
