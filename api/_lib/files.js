@@ -46,26 +46,44 @@ export function kindOf(name, head) {
   return { type: kind.type };
 }
 
-/** POST /api/sessions?resource=upload { upload_id, index, data_base64 } — one piece. */
-export async function handleUpload(req, res, sql) {
+/* Pieces belong to whoever sent them (audit 2026-12-21, #49): the id the browser picks is stored behind its owner,
+   "a:" for the admin and "c<id>:" for one client, so nobody can finish, read or spoil another side's upload by
+   guessing its id. Each owner has at most MAX_OPEN_PIECES pieces / MAX_OPEN_BYTES waiting at a time. */
+const OWNER_RE = /^(a|c\d{1,10}):$/;
+const MAX_OPEN_PIECES = 50;
+const MAX_OPEN_BYTES = 200 * 1024 * 1024;
+/** the stored id of an upload: owner prefix + the browser's id, or null when either is not acceptable */
+export function ownerOf(owner, rawId) {
+  const id = String(rawId || "");
+  if (!OWNER_RE.test(String(owner || "")) || !/^[\w-]{16,64}$/.test(id)) return null;
+  return owner + id;
+}
+
+/** POST /api/sessions?resource=upload { upload_id, index, data_base64 } — one piece. owner: "a:" (admin) or "c<id>:" (a client). */
+export async function handleUpload(req, res, sql, owner = "a:") {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
   const b = req.body || {};
-  const id = String(b.upload_id || "");
+  const id = ownerOf(owner, b.upload_id);
   const index = Number(b.index);
-  if (!/^[\w-]{16,64}$/.test(id)) return json(res, 400, { error: "upload_id is missing" });
+  if (!id) return json(res, 400, { error: "upload_id is missing" });
   if (!Number.isInteger(index) || index < 0 || index * CHUNK_BYTES >= MAX_FILE_BYTES) return json(res, 400, { error: "That piece is out of range" });
   const buf = Buffer.from(String(b.data_base64 || ""), "base64");
   if (!buf.length || buf.length > CHUNK_BYTES) return json(res, 400, { error: "A piece must be at most 2.5 MB" });
   // pieces nobody came back for
   await sql`DELETE FROM upload_chunks WHERE created_at < now() - interval '1 day'`;
+  const [open] = await sql`SELECT count(*)::int AS n, coalesce(sum(length(data)), 0)::bigint AS size FROM upload_chunks
+    WHERE upload_id LIKE ${owner + "%"} AND NOT (upload_id = ${id} AND idx = ${index})`;
+  if (open.n >= MAX_OPEN_PIECES || Number(open.size) + buf.length > MAX_OPEN_BYTES)
+    return json(res, 429, { error: "Too many files are being sent at once. Wait for them to finish, or try again tomorrow." });
   await sql`INSERT INTO upload_chunks (upload_id, idx, data) VALUES (${id}, ${index}, ${"\\x" + buf.toString("hex")}::bytea)
     ON CONFLICT (upload_id, idx) DO UPDATE SET data = EXCLUDED.data, created_at = now()`;
   return json(res, 200, { ok: true });
 }
 
-/** Check a finished upload. Returns { name, type, size } or an error string. */
-export async function checkUpload(sql, id, name) {
-  if (!/^[\w-]{16,64}$/.test(String(id || ""))) return "The upload was not found";
+/** Check a finished upload (the admin's, unless owner says otherwise). Returns { name, type, size } or an error string. */
+export async function checkUpload(sql, rawId, name, owner = "a:") {
+  const id = ownerOf(owner, rawId);
+  if (!id) return "The upload was not found";
   const [stat] = await sql`SELECT count(*)::int AS n, max(idx) AS last, coalesce(sum(length(data)), 0)::bigint AS size
     FROM upload_chunks WHERE upload_id = ${id}`;
   if (!stat.n) return "The upload was not found — try again";
@@ -79,7 +97,9 @@ export async function checkUpload(sql, id, name) {
 }
 
 /** Put a checked upload onto a session, then drop the pieces. */
-export async function attachUpload(sql, sessionId, id, file) {
+export async function attachUpload(sql, sessionId, rawId, file, owner = "a:") {
+  const id = ownerOf(owner, rawId);
+  if (!id) return;
   await sql`UPDATE client_sessions SET
       pdf = (SELECT string_agg(data, ''::bytea ORDER BY idx) FROM upload_chunks WHERE upload_id = ${id}),
       pdf_name = ${file.name}, file_type = ${file.type}, file_size = ${file.size}
@@ -88,7 +108,9 @@ export async function attachUpload(sql, sessionId, id, file) {
 }
 
 /** Put a checked upload onto a meeting as its lecture, then drop the pieces. */
-export async function attachMeetingUpload(sql, meetingId, id, file) {
+export async function attachMeetingUpload(sql, meetingId, rawId, file, owner = "a:") {
+  const id = ownerOf(owner, rawId);
+  if (!id) return;
   await sql`INSERT INTO meeting_files (meeting_id, data)
     SELECT ${meetingId}, string_agg(data, ''::bytea ORDER BY idx) FROM upload_chunks WHERE upload_id = ${id}
     ON CONFLICT (meeting_id) DO UPDATE SET data = EXCLUDED.data`;
@@ -119,8 +141,9 @@ export async function serveMeetingFile(sql, res, query, meetingId, clientId) {
   return res.status(200).send(toBuf(row.data));
 }
 
-export async function dropUpload(sql, id) {
-  if (/^[\w-]{16,64}$/.test(String(id || ""))) await sql`DELETE FROM upload_chunks WHERE upload_id = ${id}`;
+export async function dropUpload(sql, rawId, owner = "a:") {
+  const id = ownerOf(owner, rawId);
+  if (id) await sql`DELETE FROM upload_chunks WHERE upload_id = ${id}`;
 }
 
 // neon may return bytea as a Buffer or as a '\x…' hex string

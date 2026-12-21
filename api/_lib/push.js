@@ -14,12 +14,26 @@ function setup() {
 }
 export const pushKey = () => process.env.VAPID_PUBLIC_KEY || "";
 
-/** keeps a subscription for a client (clientId) or the admin (null) */
+/* Only the browsers' own push services (audit 2026-12-21, #52): the server sends to whatever address it keeps, so an
+   address anywhere else would make this site call it. */
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
+export function pushHostOk(endpoint) {
+  try {
+    const u = new URL(String(endpoint));
+    return u.protocol === "https:" && !u.port && !u.username && PUSH_HOSTS.some((re) => re.test(u.hostname));
+  } catch { return false; }
+}
+
+/** keeps a subscription for a client (clientId) or the admin (null). Returns true, false (not a usable subscription),
+ *  or "taken" when that browser is already someone else's — it is never moved to another person. */
 export async function savePush(sql, sub, clientId) {
-  if (!sub || typeof sub.endpoint !== "string" || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return false;
-  await sql`INSERT INTO push_subs (endpoint, client_id, keys) VALUES (${sub.endpoint}, ${clientId}, ${JSON.stringify({ p256dh: sub.keys.p256dh, auth: sub.keys.auth })}::jsonb)
-    ON CONFLICT (endpoint) DO UPDATE SET client_id = EXCLUDED.client_id, keys = EXCLUDED.keys`;
-  return true;
+  if (!sub || typeof sub.endpoint !== "string" || sub.endpoint.length > 1000 || !pushHostOk(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return false;
+  const keys = JSON.stringify({ p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100) });
+  const [row] = await sql`INSERT INTO push_subs (endpoint, client_id, keys) VALUES (${sub.endpoint}, ${clientId}, ${keys}::jsonb)
+    ON CONFLICT (endpoint) DO UPDATE SET keys = EXCLUDED.keys
+      WHERE push_subs.client_id IS NOT DISTINCT FROM EXCLUDED.client_id
+    RETURNING endpoint`;
+  return row ? true : "taken";
 }
 
 /** sends { title, body, url, tag } to everyone subscribed on one side */

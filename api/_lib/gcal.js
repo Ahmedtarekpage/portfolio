@@ -150,6 +150,13 @@ async function feedRows(sql) {
 }
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return "?"; } };
 
+/* G4 (2026-12-21): the site's own client-meeting feed (/cal/<token>.ics, "Client meetings", UID meeting-<id>@…) and the
+   client's lesson feed (UID lesson-<id>@…) are not read back as "other" events, or /time shows every lesson twice. */
+const OWN_UID = /^(meeting|lesson)-\d+@/;
+const ownFeed = (c) => /^client meetings$/i.test(String(c.summary || "").trim()) || /^lessons with ahmed$/i.test(String(c.summary || "").trim());
+const ownEvent = (e) => OWN_UID.test(String(e.iCalUID || "")) || !!(e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.meeting);
+const ownUrl = (u) => { try { const x = new URL(u); return /(^|\.)ahmedtarek\.tech$/.test(x.hostname) && (/^\/cal\//.test(x.pathname) || x.searchParams.has("calendar") || x.searchParams.has("cal")); } catch { return false; } };
+
 function addDay(date, n) {
   const d = new Date(date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -189,7 +196,7 @@ export async function gcal(req, res, sql) {
     const got = await Promise.all(rows.map((r) => (r.url ? fetchFeed(r.url) : Promise.reject(new Error("cannot read the saved address")))
       .then((t) => ({ r, ev: expand(parseIcs(t), from, to, r.name) })).catch((e) => ({ r, ev: [], err: String((e && e.message) || e) }))));
     return json(res, 200, {
-      events: got.flatMap((g) => g.ev),
+      events: got.flatMap((g) => (ownUrl(g.r.url) ? [] : g.ev.filter((e) => !OWN_UID.test(String(e.id || ""))))),
       seen: got.map((g) => ({ name: g.r.name, n: g.ev.length, err: g.err || "" })),
     });
   }
@@ -295,10 +302,87 @@ export async function gcal(req, res, sql) {
   }
 
   if (act === "meetings" && req.method === "POST") {
-    const tz = zoneOk((req.body || {}).tz) ? String(req.body.tz) : "Asia/Dubai";
+    const r = await syncMeetingsToGoogle(sql, (req.body || {}).tz, tk);
+    if (r.error) return json(res, r.status || 502, { error: r.error });
+    return json(res, 200, r);
+  }
+
+  if (act === "events") {
+    const from = isDate(q.from) ? q.from : new Date().toISOString().slice(0, 10);
+    let to = isDate(q.to) ? q.to : addDay(from, 1);
+    if (to < from || (Date.parse(to) - Date.parse(from)) / 864e5 > 62) to = addDay(from, 62); // at most two months at a time
+    const list = await gfetch(tk.access, "/users/me/calendarList?minAccessRole=reader");
+    let cals = (list.ok && list.body && list.body.items ? list.body.items : [])
+      .filter((c) => c.id !== tk.calendar && c.selected !== false && !/#holiday@|#contacts@|#weeknum@/.test(c.id) && !ownFeed(c))
+      .slice(0, 25);
+    const reconnect = !list.ok || !/calendarlist/.test(tk.scope);
+    if (!cals.length) cals = [{ id: "primary", summary: "Google" }]; // without the list, at least the main calendar
+    const timeMin = new Date(from + "T00:00:00Z"); timeMin.setUTCDate(timeMin.getUTCDate() - 1);
+    const timeMax = new Date(addDay(to, 1) + "T23:59:59Z");
+    const out = [], seen = [];
+    for (const c of cals) {
+      const g = await gfetch(tk.access, "/calendars/" + encodeURIComponent(c.id) + "/events?" + new URLSearchParams({
+        timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "250",
+      }));
+      seen.push({ name: c.summary || c.id, n: g.ok && g.body ? (g.body.items || []).length : 0, err: g.ok ? "" : String(g.status) });
+      if (!g.ok || !g.body) continue;
+      for (const e of g.body.items || []) {
+        if (e.status === "cancelled" || !e.start) continue;
+        const me = (e.attendees || []).find((a) => a.self);
+        if (me && me.responseStatus === "declined") continue;
+        if (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.myday) continue;
+        // the site's own client meetings (its feed subscribed in Google, or events it wrote): the page has them already (G4)
+        if (ownEvent(e)) continue;
+        out.push({
+          id: e.id, title: e.summary || "(no title)", start: e.start.dateTime || e.start.date, end: (e.end && (e.end.dateTime || e.end.date)) || null,
+          allDay: !e.start.dateTime, link: e.hangoutLink || (/^https?:\/\//.test(e.location || "") ? e.location : null) || (e.conferenceData && e.conferenceData.entryPoints && e.conferenceData.entryPoints[0] && e.conferenceData.entryPoints[0].uri) || null,
+          accepted: !me || me.responseStatus === "accepted", calendar: c.summary || "",
+        });
+      }
+    }
+    return json(res, 200, { events: out, calendars: cals.map((c) => c.summary || c.id), seen, list: list.ok ? "ok" : String(list.status), scope: /calendarlist/.test(tk.scope), reconnect });
+  }
+
+  return json(res, 400, { error: "Unknown gcal action" });
+}
+
+let _tablesDone = false;
+async function tablesOnce(sql) { if (!_tablesDone) { await tables(sql); _tablesDone = true; } }
+
+/* Every client meeting from yesterday on, kept in step in "My day" (owner, 2026-12-02), now also called by the
+   server itself after every change to a meeting (audit 2026-12-21, G1): never awaited by the request that made the
+   change, and never able to fail it. One sync at a time per instance; a change made while one runs asks for one more. */
+let _gRun = null, _gAgain = false;
+export function kickGoogle(sql) {
+  if (!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)) return null;
+  if (_gRun) { _gAgain = true; return _gRun; }
+  const run = async () => {
+    do {
+      _gAgain = false;
+      try {
+        const r = await syncMeetingsToGoogle(sql);
+        if (r && r.error && r.status !== 409) console.error("google sync:", r.error);
+      } catch (e) { console.error("google sync", e && e.message); }
+    } while (_gAgain);
+  };
+  _gRun = run().finally(() => { _gRun = null; });
+  // on Vercel the function stays alive until this is done (what @vercel/functions' waitUntil does)
+  try {
+    const ctx = globalThis[Symbol.for("@vercel/request-context")]?.get?.();
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(_gRun);
+  } catch { /* not on Vercel */ }
+  return _gRun;
+}
+
+export async function syncMeetingsToGoogle(sql, tzIn, tkIn) {
+  if (!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)) return { status: 409, error: "Google Calendar is not set up yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)" };
+  await tablesOnce(sql);
+  const tk = tkIn || await token(sql);
+  if (!tk) return { status: 409, error: "Not connected to Google Calendar" };
+    const tz = zoneOk(tzIn) ? String(tzIn) : "Asia/Dubai";
     let cal;
     try { cal = await ensureCalendar(sql, tk.access, tk.calendar, tz); }
-    catch (e) { if (e instanceof GcalError) return json(res, 502, { error: e.message }); throw e; }
+    catch (e) { if (e instanceof GcalError) return { status: 502, error: e.message }; throw e; }
     const path = "/calendars/" + encodeURIComponent(cal) + "/events";
     const rows = await sql`SELECT m.id, m.starts_at, m.duration_min, m.timezone, m.link, m.topic, c.name AS client_name
       FROM meetings m JOIN clients c ON c.id = m.client_id
@@ -384,42 +468,6 @@ export async function gcal(req, res, sql) {
       }
       await sql`DELETE FROM gcal_meet WHERE meeting_id = ${h.meeting_id}`;
     }
-    return json(res, 200, { ok: true, total: rows.length, made, changed, removed, failed, meet, meetFailed, meetWhy });
-  }
-
-  if (act === "events") {
-    const from = isDate(q.from) ? q.from : new Date().toISOString().slice(0, 10);
-    let to = isDate(q.to) ? q.to : addDay(from, 1);
-    if (to < from || (Date.parse(to) - Date.parse(from)) / 864e5 > 62) to = addDay(from, 62); // at most two months at a time
-    const list = await gfetch(tk.access, "/users/me/calendarList?minAccessRole=reader");
-    let cals = (list.ok && list.body && list.body.items ? list.body.items : [])
-      .filter((c) => c.id !== tk.calendar && c.selected !== false && !/#holiday@|#contacts@|#weeknum@/.test(c.id))
-      .slice(0, 25);
-    const reconnect = !list.ok || !/calendarlist/.test(tk.scope);
-    if (!cals.length) cals = [{ id: "primary", summary: "Google" }]; // without the list, at least the main calendar
-    const timeMin = new Date(from + "T00:00:00Z"); timeMin.setUTCDate(timeMin.getUTCDate() - 1);
-    const timeMax = new Date(addDay(to, 1) + "T23:59:59Z");
-    const out = [], seen = [];
-    for (const c of cals) {
-      const g = await gfetch(tk.access, "/calendars/" + encodeURIComponent(c.id) + "/events?" + new URLSearchParams({
-        timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "250",
-      }));
-      seen.push({ name: c.summary || c.id, n: g.ok && g.body ? (g.body.items || []).length : 0, err: g.ok ? "" : String(g.status) });
-      if (!g.ok || !g.body) continue;
-      for (const e of g.body.items || []) {
-        if (e.status === "cancelled" || !e.start) continue;
-        const me = (e.attendees || []).find((a) => a.self);
-        if (me && me.responseStatus === "declined") continue;
-        if (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.myday) continue;
-        out.push({
-          id: e.id, title: e.summary || "(no title)", start: e.start.dateTime || e.start.date, end: (e.end && (e.end.dateTime || e.end.date)) || null,
-          allDay: !e.start.dateTime, link: e.hangoutLink || (/^https?:\/\//.test(e.location || "") ? e.location : null) || (e.conferenceData && e.conferenceData.entryPoints && e.conferenceData.entryPoints[0] && e.conferenceData.entryPoints[0].uri) || null,
-          accepted: !me || me.responseStatus === "accepted", calendar: c.summary || "",
-        });
-      }
-    }
-    return json(res, 200, { events: out, calendars: cals.map((c) => c.summary || c.id), seen, list: list.ok ? "ok" : String(list.status), scope: /calendarlist/.test(tk.scope), reconnect });
-  }
-
-  return json(res, 400, { error: "Unknown gcal action" });
+    return { ok: true, total: rows.length, made, changed, removed, failed, meet, meetFailed, meetWhy };
 }
+

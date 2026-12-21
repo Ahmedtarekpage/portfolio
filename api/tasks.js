@@ -20,7 +20,7 @@
 //   GET    /api/tasks?plan=state             -> { state } the plan's saved numbers and ticks
 //   PUT    /api/tasks?plan=state             -> save them
 import { db } from "./_lib/db.js";
-import { handleRoutines, syncDay, rememberSkips, rangeData, AUTO_CONFLICT } from "./_lib/routines.js";
+import { handleRoutines, rememberSkips, rangeData, AUTO_CONFLICT } from "./_lib/routines.js";
 import { withErrors, json, requireAuth, cleanText, cleanNumber } from "./_lib/util.js";
 import { handlePlan } from "./_lib/plan.js";
 
@@ -131,8 +131,6 @@ export default withErrors(async (req, res) => {
   if (req.method === "GET") {
     const date = String(req.query.date || "").slice(0, 10);
     if (!isDate(date)) return json(res, 400, { error: "date must be YYYY-MM-DD" });
-    // today or later: the repeating rules and the meetings put their tasks on the day first
-    if (req.query.sync) await syncDay(sql, date, String(req.query.tz || ""));
     const skips = (await sql`SELECT auto_key FROM task_skips WHERE task_date = ${date}::date`).map((r) => r.auto_key);
     const tasks = await sql`SELECT t.*, c.name AS category_name
       FROM tasks t LEFT JOIN quarter_categories c ON c.id = t.category_id

@@ -310,10 +310,14 @@
     });
   }
 
-  /* Client meetings: from the Clients page on the site (/api/clients, every meeting
-     still to come), plus any added here by hand. Each one takes its half hours and
-     gets a 15-minute prep right before it when that slot is free (2026-12-21; was 30 min). */
-  var MEET = [], PREP = 15;
+  /* Client meetings: from the Clients page on the site (GET /api/sessions?resource=meetings&from=…: the last
+     95 days and everything still to come, each with logged: a lesson record exists for it), plus any non-client
+     event added here by hand (W.meetings). Each one sits at its real start and end (2026-12-21, audit G12; it
+     used to snap to half hours) and gets a 15-minute prep right before its real start when that slot is free.
+     CLI: the clients for the meeting pickers (/time and /now), archived ones left out, with their free hours
+     (totals.free_h, the number on their own page). ADMZ: the admin's saved time zone (settings), for the
+     "times in …" label when this device is somewhere else. */
+  var MEET = [], PREP = 15, CLI = null, CLI_AT = 0, CLI_P = null, ADMZ = "", MEET_P = null;
   /* ---------- Google Calendar (api/_lib/gcal.js) ----------
      Connected once from Today. Then: today and tomorrow are written to the "My day" calendar a
      couple of seconds after any change (add, edit, delete, move, tick), and the meetings and
@@ -415,42 +419,221 @@
         '<button type="button" class="btn btn--primary btn--sm" data-feed-save>' + esc(T("Add", "ضيف")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-feed-add>' + esc(T("Close", "اقفل")) + "</button></div>" +
         (GC.addErr ? '<p class="gc-add__err">⚠️ ' + esc(GC.addErr) + "</p>" : "") + "</div>" : "") + "</div>";
   }
-  function loadMeetings() {
-    if (LOCAL) return;
-    fetch("/api/clients", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d && Array.isArray(d.meetings)) { MEET = d.meetings; render(); if (nowHost) renderNow(); } }).catch(function () {});
+  function devZone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } }
+  // the admin's own zone, the way the server picks it (api/_lib/meetings.js adminZone): the saved one, else the detected one
+  function zoneOf(st) { if (!st) return ""; if (st.timezone && st.timezone !== "auto") return String(st.timezone); return st.detected_timezone ? String(st.detected_timezone) : ""; }
+  // a zone's offset from UTC right now, in minutes ("" when the zone is not known here)
+  function zoneOff(z, at) {
+    try {
+      var d = at || new Date(), p = {}; new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+      return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(d.getTime() / 60000) * 60000) / 60000);
+    } catch (e) { return ""; }
   }
-  function meetings(dow) {
-    var date = iso(dateOf(dow)), out = [], rws = null;
-    /* (2026-12-21) a 15-min "📝 Prep" right before each meeting, unless a block of the day already sits in
-       that slot (then no prep, and that block is no clash for it) */
-    var prep = function (f0, o) {
-      rws = rws || rowsOf(dow).filter(function (y) { return y.from && y.to && !y._z; });
-      if (rws.some(function (y) { return mins(y.from) < f0 && mins(y.to) > f0 - PREP; })) return 0;
-      o.from = f0 - PREP; o.to = f0; out.push(o); return PREP;
+  /* "🌐 times in <zone>": only when this device's clock is not the saved admin zone's (same offset = same times) */
+  function tzAway() {
+    var dz = devZone(); if (!ADMZ || !dz || ADMZ === dz) return "";
+    var a = zoneOff(ADMZ), b = zoneOff(dz); return a === "" || b === "" || a === b ? "" : dz;
+  }
+  function tzTag() {
+    var dz = tzAway(); if (!dz) return "";
+    return '<span class="day-tag tz-away" data-tz-away title="' + esc(T("Your saved zone (Clients settings) is " + ADMZ + "; this device shows " + dz + ".", "التوقيت المحفوظ (إعدادات العملاء) " + ADMZ + "؛ الجهاز ده بيعرض " + dz + ".")) + '">🌐 ' + esc(T("Times in " + dz.replace(/_/g, " "), "المواعيد بتوقيت " + dz.replace(/_/g, " "))) + "</span>";
+  }
+  /* the clients for a meeting picker (archived ones out) and the admin's zone, from GET /api/clients; kept 5 min,
+     read again on force (the page comes back, a picker opens, after a booking) */
+  function loadClients(force) {
+    if (LOCAL) return Promise.resolve(CLI || []);
+    if (CLI_P) return CLI_P;
+    if (!force && CLI && Date.now() - CLI_AT < 5 * 60000) return Promise.resolve(CLI);
+    CLI_P = fetch("/api/clients", { cache: "no-store" }).then(function (r) {
+      if (r.status === 401 && NOW && NOW.signedOut) NOW.signedOut();
+      return r.ok ? r.json() : null;
+    }).then(function (d) {
+      CLI_P = null;
+      if (d && d.settings) ADMZ = zoneOf(d.settings) || ADMZ;
+      if (d && Array.isArray(d.clients)) {
+        CLI_AT = Date.now();
+        CLI = d.clients.filter(function (c) { return c && !c.archived_at; }).map(function (c) {
+          var t = c.totals || {}, fr = t.free_h != null ? +t.free_h : t.available != null ? +t.available : null;
+          return { id: +c.id, name: String(c.name || ""), free: isFinite(fr) ? fr : null, ahead: isFinite(+t.booked_ahead_h) ? +t.booked_ahead_h : null };
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+      }
+      return { clients: CLI || [], meetings: d && Array.isArray(d.meetings) ? d.meetings : null };
+    }).catch(function () { CLI_P = null; return { clients: CLI || [], meetings: null }; });
+    return CLI_P;
+  }
+  function loadMeetings(force) {
+    if (LOCAL) return Promise.resolve();
+    if (MEET_P) return MEET_P;
+    // the last 95 days too (audit G10): a lesson that ended stays on Today, past days and the whole quarter's hours
+    var from = iso(dayAt(-95));
+    var mp = fetch("/api/sessions?resource=meetings&from=" + from, { cache: "no-store" }).then(function (r) {
+      if (r.status === 401 && NOW && NOW.signedOut) NOW.signedOut();
+      return r.ok ? r.json() : null;
+    }).catch(function () { return null; });
+    MEET_P = Promise.all([mp, loadClients(force === true)]).then(function (x) {
+      MEET_P = null;
+      var got = x[0] && Array.isArray(x[0].meetings) ? x[0].meetings : null, up = x[1] && x[1].meetings;
+      // GET /api/clients carries the upcoming ones: they fill in what the first answer lacks (an older server)
+      if (got || up) {
+        var by = {}, out = [];
+        (got || []).concat(up || []).forEach(function (m) { if (m && m.id != null && !by[m.id]) { by[m.id] = 1; out.push(m); } });
+        // no answer from the first call: the past ones already here stay
+        if (!got) MEET.forEach(function (m) { if (!by[m.id] && new Date(m.starts_at) < new Date()) { by[m.id] = 1; out.push(m); } });
+        var was = JSON.stringify(MEET.map(function (m) { return [m.id, m.starts_at, m.duration_min, !!m.logged, !!m.counted]; }));
+        MEET = out;
+        // the quarter's Clients hours (time.js) follow a lesson recorded or approved meanwhile
+        if (W && was !== JSON.stringify(MEET.map(function (m) { return [m.id, m.starts_at, m.duration_min, !!m.logged, !!m.counted]; }))) try { window.dispatchEvent(new CustomEvent("myweek:change")); } catch (e) {}
+      }
+      if (W) render(); if (nowHost) renderNow();
+    });
+    return MEET_P;
+  }
+  /* Book a real client meeting (POST /api/sessions?resource=meetings), the one path for /time and /now:
+     o = { client_id, date: "YYYY-MM-DD", time: "HH:MM", dur, topic }, typed on this device's clock. The time is sent
+     as the admin's saved zone's wall time (the server keeps the client's own zone itself); client_key makes a
+     retried send land once. The server asks first when it overlaps the day (overlap → allow_overlap), when the
+     client's hours don't cover it (beyond → beyond_credit), and refuses an archived client (409 archived).
+     Resolves true when booked. */
+  function bookMeeting(o) {
+    var dz = devZone(), z = ADMZ || dz, local = o.date + "T" + o.time;
+    if (z && dz && z !== dz) {
+      var p = o.date.split("-"), q = o.time.split(":"), at = new Date(+p[0], +p[1] - 1, +p[2], +q[0], +q[1]);
+      try {
+        var r = {}; new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(at).forEach(function (x) { r[x.type] = x.value; });
+        local = r.year + "-" + r.month + "-" + r.day + "T" + ("0" + (+r.hour % 24)).slice(-2) + ":" + r.minute;
+      } catch (e) { z = dz; }
+    }
+    var body = { client_id: +o.client_id, local: local, timezone: z, duration_min: +o.dur || 60, topic: String(o.topic || "").trim().slice(0, 300), client_key: uid() + uid() + Date.now().toString(36) };
+    var tries = 0, send = function () {
+      return fetch("/api/sessions?resource=meetings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        .then(function (r) {
+          if (r.status === 401) { if (NOW && NOW.signedOut) NOW.signedOut(); throw new Error("signed out"); }
+          return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, s: r.status, d: d || {} }; });
+        })
+        .then(function (x) {
+          if (x.ok) return true;
+          // the same client_key is still being saved (a send that timed out here): ask again in a moment, it answers with that booking
+          if (x.s === 409 && x.d.pending && tries++ < 6) return new Promise(function (r) { setTimeout(r, 1500); }).then(send);
+          if (x.s === 409 && x.d.archived) { window.alert(T("This client is archived, so no new meetings can be booked for them. Bring them back from the Clients page first.", "العميل ده متأرشف، فمينفعش تحجزله مواعيد جديدة. رجّعه الأول من صفحة العملاء.")); loadClients(true).then(function () { if (W) render(); if (nowHost) renderNow(); }); return false; }
+          if (x.s === 409 && x.d.overlap && !body.allow_overlap) { if (!window.confirm((x.d.error || T("This overlaps your schedule.", "ده متداخل مع جدولك.")) + "\n\n" + T("Book anyway?", "تحجز برضه؟"))) return false; body.allow_overlap = true; return send(); }
+          if (x.s === 409 && x.d.beyond && !body.beyond_credit) { if (!window.confirm(T(x.d.error || "The client's hours don't cover this session. Book it anyway?", "ساعات العميل مش مغطية الجلسة دي. لو حجزت، هتظهر \"مش مدفوعة\" لحد ما يشتري. تحجز برضه؟"))) return false; body.beyond_credit = true; return send(); }
+          window.alert(x.d.error || T("The meeting was not added.", "الميعاد ما اتضافش.")); return false;
+        });
     };
-    var add = function (start, dur, who, topic, id, mine) {
-      var f0 = Math.floor(start / 30) * 30, t0 = Math.ceil((start + (dur || 60)) / 30) * 30;
-      var pl = prep(f0, { kind: "prep", en: "Prep: " + who, ar: "تحضير: " + who, sub: [topic || "", topic || ""], id: id, mine: mine });
-      out.push({ kind: "meet", prep: pl, from: f0, to: t0, en: "Client: " + who, ar: "عميل: " + who, sub: [ap(start) + " · " + (dur || 60) + " min" + (topic ? " · " + topic : ""), ap(start) + " · " + (dur || 60) + " دقيقة" + (topic ? " · " + topic : "")], id: id, mine: mine });
+    return send().then(function (ok) {
+      if (ok) { loadMeetings(true); setTimeout(gcSync, 1500); }
+      return ok;
+    });
+  }
+  /* ✅ Lessons waiting for a yes before they count in the goals (owner, 2026-12-21): GET /api/ideas?suggest=list&kind=hours.
+     /time only (never /now). A small card, not a blocking dialog: Yes / No for one, Yes to all / No to all for several,
+     ✕ hides it for this visit (it comes back next time while they still wait). A decision reloads the meetings, so
+     Today, the day % and the quarter's Clients hours move with it. */
+  var HA = { list: [], shut: false, busy: false, el: null };
+  function hoursAsk() {
+    if (LOCAL || document.getElementById("nowCard")) return;
+    fetch("/api/ideas?suggest=list&kind=hours", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      HA.list = d && Array.isArray(d.suggestions) ? d.suggestions.filter(function (x) { return x && x.kind === "goal_hours"; }) : [];
+      hoursAskDraw();
+    }).catch(function () {});
+  }
+  function haLine(x) {
+    var p = x.payload || {}, h = +p.hours || 0, dd = p.date ? new Date(String(p.date).slice(0, 10) + "T12:00:00") : null;
+    var day = dd && !isNaN(dd) ? T(DAY[dd.getDay()].en.slice(0, 3), DAY[dd.getDay()].ar) + " " + dd.getDate() : "";
+    return { who: String(p.client || p.client_name || T("a client", "عميل")), what: (day ? day + " " : "") + fmtH(h) + T(" h", " س") };
+  }
+  function hoursAskDraw() {
+    if (HA.el) { HA.el.remove(); HA.el = null; }
+    if (HA.shut || !HA.list.length) return;
+    var L = HA.list, one = L.length === 1, a = haLine(L[0]), el = document.createElement("div");
+    el.className = "rem-toast ha-ask"; el.setAttribute("role", "region"); el.setAttribute("aria-live", "polite");
+    el.setAttribute("aria-label", T("Lessons to count in your goals", "حصص تتحسب في أهدافك"));
+    el.setAttribute("dir", document.documentElement.getAttribute("dir") || (I18N_AR() ? "rtl" : "ltr"));
+    el.style.cssText = "flex-wrap:wrap;max-width:min(94vw,460px)";
+    var q = one ? T("Count " + a.who + "'s lesson (" + a.what + ") in your Clients hours?", "تحسب حصة " + a.who + " (" + a.what + ") في ساعات العملاء بتاعتك؟")
+      : T("Count these " + L.length + " lessons in your Clients hours?", "تحسب الـ" + L.length + " حصص دول في ساعات العملاء بتاعتك؟");
+    var b = function (attr, txt, cls) { return '<button type="button" class="btn btn--' + cls + ' btn--sm" ' + attr + (HA.busy ? " disabled" : "") + ">" + esc(txt) + "</button>"; };
+    el.innerHTML = '<b style="flex:1 1 220px">✅ ' + esc(q) + (one ? "" : '<small style="display:block;font-weight:600;opacity:.8;margin-top:4px">' + L.slice(0, 6).map(function (x) { var l = haLine(x); return esc(l.who + " · " + l.what); }).join("<br>") + (L.length > 6 ? "<br>+" + (L.length - 6) : "") + "</small>") + "</b>" +
+      "<span>" + (one ? b('data-ha="1"', T("Yes", "أيوه"), "primary") + b('data-ha="0"', T("No", "لأ"), "ghost")
+        : b('data-ha-all="1"', T("Yes to all", "أيوه للكل"), "primary") + b('data-ha-all="0"', T("No to all", "لأ للكل"), "ghost")) +
+      '<button type="button" class="btn btn--ghost btn--sm" data-ha-x aria-label="' + esc(T("Later", "بعدين")) + '" title="' + esc(T("Later (asks again next visit)", "بعدين (هسألك تاني الزيارة الجاية)")) + '">✕</button></span>';
+    el.addEventListener("click", function (e) {
+      if (e.target.closest("[data-ha-x]")) { HA.shut = true; return hoursAskDraw(); }
+      var o = e.target.closest("[data-ha]"), all = e.target.closest("[data-ha-all]"); if ((!o && !all) || HA.busy) return;
+      var yes = (o || all).getAttribute(o ? "data-ha" : "data-ha-all") === "1";
+      HA.busy = true; hoursAskDraw();
+      fetch(all ? "/api/ideas?suggest=decide_all" : "/api/ideas?suggest=decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(all ? { kind: "hours", ok: yes } : { id: L[0].id, ok: yes }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, d: d || {} }; }); })
+        .then(function (x) {
+          HA.busy = false;
+          if (!x.ok || x.d.ok === false) window.alert(x.d.error || T("Not saved. Try again.", "ما اتحفظش. جرّب تاني."));
+          else note(yes ? T("Counted in your goals ✓", "اتحسبت في أهدافك ✓") : T("Not counted", "مش هتتحسب"));
+          hoursAsk(); loadMeetings(true);
+        }).catch(function () { HA.busy = false; hoursAskDraw(); window.alert(T("No connection", "مفيش نت")); });
+    });
+    document.body.appendChild(el); HA.el = el;
+  }
+  function fmtH(n) { n = Math.round(n * 10) / 10; return (n % 1 ? n.toFixed(1) : String(n)); }
+  // "Sara · 3 h free" for a picker (archived ones are already out)
+  function cliLabel(c) {
+    if (c.free == null) return c.name;
+    return c.name + " · " + (c.free > 0 ? T(fmtH(c.free) + " h free", fmtH(c.free) + " س فاضية") : c.free < 0 ? T(fmtH(-c.free) + " h unpaid", fmtH(-c.free) + " س مش مدفوعة") : T("no hours left", "مفيش ساعات"));
+  }
+  // a Google / iCal event that is one of our own meetings (the feed of client meetings, or a client's lesson calendar)
+  function ownEvent(e, list) {
+    var mm = /^(?:meeting|lesson)-(\d+)@/.exec(String(e.id || "")), t0 = new Date(e.start).getTime(), ttl = String(e.title || "").toLowerCase();
+    return list.some(function (m) {
+      if (mm && String(m.id) === mm[1]) return true;
+      if (new Date(m.starts_at).getTime() !== t0) return false;
+      var nm = String(m.client_name || "").toLowerCase().trim(), first = nm.split(/\s+/)[0];
+      return !!nm && (ttl.indexOf(nm) > -1 || (first.length > 2 && ttl.indexOf(first) > -1));
+    });
+  }
+  /* The meetings of one date (YYYY-MM-DD): client meetings (api), the ones added here by hand, accepted Google
+     events (not ours again: audit G4). rowsFn gives that day's blocks, for the prep slot check. */
+  function meetsOn(date, rowsFn) {
+    var out = [], rws = null, nowMs = Date.now();
+    /* (2026-12-21) a 15-min "📝 Prep" right before each meeting's real start, unless a block of the day already sits
+       in that slot (then no prep, and that block is no clash for it) */
+    var prep = function (st, o) {
+      if (st - PREP < 0) return 0;
+      rws = rws || rowsFn().filter(function (y) { return y.from && y.to && !y._z; });
+      if (rws.some(function (y) { return mins(y.from) < st && mins(y.to) > st - PREP; })) return 0;
+      o.from = st - PREP; o.to = st; out.push(o); return PREP;
     };
+    var add = function (start, dur, who, topic, id, mine, more) {
+      dur = +dur || 60;
+      var f0 = start, t0 = Math.min(1440, start + dur), lbl = more && more.other ? ["Meeting: " + who, "ميعاد: " + who] : ["Client: " + who, "عميل: " + who];
+      var pp = { kind: "prep", en: "Prep: " + who, ar: "تحضير: " + who, sub: [topic || "", topic || ""], id: id, mine: mine };
+      if (more) for (var k0 in more) pp[k0] = more[k0];
+      var pl = prep(f0, pp);
+      var o = { kind: "meet", prep: pl, from: f0, to: t0, en: lbl[0], ar: lbl[1], sub: [ap(start) + " · " + dur + " min" + (topic ? " · " + topic : ""), ap(start) + " · " + dur + " دقيقة" + (topic ? " · " + topic : "")], id: id, mine: mine };
+      if (more) for (var k in more) o[k] = more[k];
+      out.push(o);
+    };
+    var mine = [];
     MEET.forEach(function (m) {
       var s = new Date(m.starts_at); if (isNaN(s) || iso(s) !== date) return;
-      add(s.getHours() * 60 + s.getMinutes(), m.duration_min, m.client_name || T("client", "عميل"), m.topic, "api" + m.id, false);
+      mine.push(m);
+      var dur = +m.duration_min || 60;
+      add(s.getHours() * 60 + s.getMinutes(), dur, m.client_name || T("client", "عميل"), m.topic, "api" + m.id, false,
+        { api: m.id, client_id: m.client_id, logged: !!m.logged, counted: !!m.counted, lh: m.logged_hours != null ? +m.logged_hours : null, ended: s.getTime() + dur * 60000 <= nowMs, link: /^https:\/\//.test(m.link || "") ? m.link : "" });
     });
-    (W.meetings || []).forEach(function (m) { if (m.date === date) add(mins(m.from), m.dur, m.client, m.topic, m.id, true); });
-    // from Google Calendar: meetings and interviews accepted from email (not all-day ones)
+    (W.meetings || []).forEach(function (m) { if (m.date === date) add(mins(m.from), m.dur, m.client, m.topic, m.id, true, m.other ? { other: true } : null); });
+    // from Google Calendar: meetings and interviews accepted from email (not all-day ones, not our own meetings again)
     GEV.forEach(function (e) {
       if (e.allDay || !e.start) return;
       var s0 = new Date(e.start), s1 = e.end ? new Date(e.end) : null; if (isNaN(s0) || iso(s0) !== date) return;
+      if (mine.length && ownEvent(e, mine)) return;
       var st = s0.getHours() * 60 + s0.getMinutes(), dur = s1 && !isNaN(s1) ? Math.max(15, Math.round((s1 - s0) / 60000)) : 60;
       var job = /interview|hiring|recruit|screen|مقابلة|انترفيو/i.test(e.title), cat = job ? "job" : "client";
-      var f0 = Math.floor(st / 30) * 30, t0 = Math.ceil((st + dur) / 30) * 30, lbl = (job ? "🎯 " : "📅 ") + e.title;
+      var f0 = st, t0 = Math.min(1440, st + dur), lbl = (job ? "🎯 " : "📅 ") + e.title;
       var pl = prep(f0, { kind: "prep", cat: cat, en: "Prep: " + e.title, ar: "تحضير: " + e.title, sub: ["", ""], id: "g" + e.id });
       out.push({ kind: "meet", prep: pl, cat: cat, from: f0, to: t0, en: lbl, ar: lbl, sub: [ap(st) + " · " + dur + " min · " + (e.calendar || "Google"), ap(st) + " · " + dur + " دقيقة · " + (e.calendar || "Google")], id: "g" + e.id, link: /^https:\/\//.test(e.link || "") ? e.link : "" });
     });
     return out;
   }
+  function meetings(dow) { return meetsOn(iso(dateOf(dow)), function () { return rowsOf(dow); }); }
 
   /* Pomodoro, 25 minutes on and 5 off, counted from the block's start, with prayer
      minutes taken out: the clock stops while you pray. */
@@ -904,7 +1087,10 @@
       '<span class="week-row__grip day-lock" title="' + esc(p.kind === "pray" ? T("Prayer is fixed: it follows the iqama", "الصلاة ثابتة: ماشية مع الإقامة") : T("Set by the client meeting", "متحدد بميعاد العميل")) + '">🔒</span>') +
       stub(p.from, p.to, cat, p.kind === "prep" ? " is-soft" : "") +
       "<span>" + ico + esc(title) + (p.sub && p.sub[0] ? ' <i class="day-tag' + (p.kind === "pray" ? " day-tag--pray" : "") + '">' + esc(T(p.sub[0], p.sub[1])) + "</i>" : "") +
-        (p.kind === "pray" ? ' <i class="day-tag">' + esc(T("no work", "مفيش شغل")) + "</i>" : "") + "</span>" +
+        (p.kind === "pray" ? ' <i class="day-tag">' + esc(T("no work", "مفيش شغل")) + "</i>" : "") +
+        // a client meeting (audit G5): recorded = counted as taught hours; ended with no record = waiting for one
+        (p.kind === "meet" && p.api != null && p.logged ? ' <i class="day-tag" data-meet-state="logged" data-counted="' + !!p.counted + '">✓ ' + esc(p.counted ? T("recorded · in your goals", "اتسجّلت · في أهدافك") : T("recorded · not in your goals", "اتسجّلت · مش في أهدافك")) + "</i>" : "") +
+        (p.kind === "meet" && p.api != null && !p.logged && p.ended ? ' <a class="day-tag" data-meet-state="wait" href="/admin#client/' + (+p.client_id || "") + '" title="' + esc(T("Record the lesson on the client's page so its hours count", "سجّل الحصة في صفحة العميل عشان ساعاتها تتحسب")) + '">⏳ ' + esc(T("waiting to be recorded", "مستنية تتسجّل")) + "</a>" : "") + "</span>" +
       (live ? '<i class="badge">' + esc(T("now", "دلوقتي")) + "</i>" : "") +
       (p.kind === "meet" && p.link ? '<a class="btn btn--ghost btn--sm" href="' + esc(p.link) + '" target="_blank" rel="noopener">🔗 ' + esc(T("Join", "ادخل")) + "</a>" : "") +
       (canTick() && p.kind === "pray" ? '<span class="week-row__acts">' + tickBtn("pray:" + p.k, p.to, T("Prayed", "صليت")) + "</span>" : "") +
@@ -1019,20 +1205,47 @@
     var d = new Date(key + "T12:00:00"), dow = d.getDay(), o = W.dates && W.dates[key];
     var rows = anchorRows(o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow, key);
     var items = [];
-    rows.forEach(function (x) { if (x.from && x.to && mins(x.to) > mins(x.from)) items.push({ id: x.id, cat: catOf(x), top: topOf(x), a: mins(x.from), b: mins(x.to) }); });
+    /* (2026-12-21, audit G5) the day's client meetings from the Clients page count too, as 🤝 Client meetings
+       (their 15-min prep with them): done only once a lesson record exists for it (logged: true, the same hours
+       the admin page calls taught) AND the owner said yes to counting it toward his goals (counted: true; owner,
+       2026-12-21: "nothing is added to another page by itself, ask me" — the popup below, hoursAsk); one that ended
+       with no record is "waiting to be recorded", planned not done.
+       A block of the day in the Client meetings category that sits on one of them is that meeting: it is not
+       counted a second time. */
+    var mt = meetsOn(key, function () { return rows; }).filter(function (p) { return p.api != null; });
+    var spans = mt.map(function (p) { return [p.from, p.to]; });
+    rows.forEach(function (x) {
+      if (!(x.from && x.to && mins(x.to) > mins(x.from)) || x._z) return;
+      var a = mins(x.from), b = mins(x.to), c = catOf(x);
+      if (c === "client" && spans.some(function (w) { return a < w[1] && b > w[0]; })) return;
+      items.push({ id: x.id, cat: c, top: topOf(x), a: a, b: b });
+    });
     prayers(dow).forEach(function (p) { items.push({ id: "pray:" + p.k, cat: "deen", top: "deen", a: p.from, b: p.to }); });
+    var ctop = topOf({ cat: "client" });
+    mt.forEach(function (p) {
+      var it = { id: (p.kind === "prep" ? "prep:" : "meet:") + p.api, cat: "client", top: ctop, a: p.from, b: p.to, meet: p };
+      // the prep is its own minutes (tally keeps them apart, so the quarter's Clients hours = the hours taught);
+      // a logged lesson counts the hours its record says when the server sends them
+      if (p.kind === "prep") it.prep = true; else if (p.lh != null && p.lh > 0) it.dl = Math.round(p.lh * 60);
+      items.push(it);
+    });
     /* (2026-12-21) done = ticked ✓, or (switch "auto", on) ended and not marked missed ✗; the same for prayers.
-       Every count reads this: progress, Top 3, plan vs real, the quarter, MyWeek.pct (time.js Days / Numbers). */
+       Every count reads this: progress, Top 3, plan vs real, the quarter, MyWeek.pct (time.js Days / Numbers).
+       A client meeting (and its prep) is done when it was logged, never by the clock. */
     var real = (o && o.done) || {}, miss = (o && o.miss) || {}, eff = {}, nowM = new Date().getHours() * 60 + new Date().getMinutes(), tk = iso(new Date());
     var au = opt("auto") && key <= tk && !before(key);
-    items.forEach(function (x) { if (real[x.id]) eff[x.id] = real[x.id]; else if (au && !miss[x.id] && (key < tk || x.b <= nowM)) eff[x.id] = "auto"; });
+    items.forEach(function (x) {
+      if (x.meet) { if (x.meet.logged && x.meet.counted) eff[x.id] = "logged"; return; }
+      if (real[x.id]) eff[x.id] = real[x.id]; else if (au && !miss[x.id] && (key < tk || x.b <= nowM)) eff[x.id] = "auto";
+    });
     return { items: items, done: eff, real: real, miss: miss, own: !!o };
   }
   function tally(pl, upto, into) {
     var t = into || {};
     pl.items.forEach(function (x) {
       var c = t[x.cat] || (t[x.cat] = { plan: 0, due: 0, done: 0 }), len = x.b - x.a;
-      c.plan += len; c.due += Math.max(0, Math.min(upto, x.b) - x.a); if (pl.done[x.id]) c.done += len;
+      c.plan += len; c.due += Math.max(0, Math.min(upto, x.b) - x.a);
+      if (pl.done[x.id]) { var dl = x.dl != null ? x.dl : len; c.done += dl; if (x.prep) c.prep = (c.prep || 0) + dl; }
     });
     return t;
   }
@@ -1852,7 +2065,7 @@
         esc(dayName) + ' <span class="tdy-date__d">· ' + esc((Math.abs(viewOff) > 1 ? "" : T(DAY[vd.getDay()].en.slice(0, 3), DAY[vd.getDay()].ar) + " ") + vd.getDate() + " " + mon(vd) + (vd.getFullYear() !== new Date().getFullYear() ? " " + vd.getFullYear() : "")) + '</span> <i aria-hidden="true">▾</i></button>' + (CALP.open ? calPop(vd) : "") + "</span>" +
       jump + '<span class="muted week__status" role="status">' + esc(status) + "</span>" +
       '<button type="button" class="tdy-more' + (TPAN === "menu" ? " is-on" : "") + '" data-tpanel="menu" aria-expanded="' + (TPAN === "menu") + '" aria-controls="tdyPanel" aria-label="' + esc(T("More: edit the week, calendars, settings", "أكتر: عدّل الأسبوع، الكالندر، الإعدادات")) + '" title="' + esc(T("More", "أكتر")) + '">⋯</button></div>' +
-      (asTag ? '<div class="tdy-as">' + asTag + "</div>" : "") +
+      (asTag || tzAway() ? '<div class="tdy-as">' + (asTag || "") + tzTag() + "</div>" : "") +
       '<div class="tdy-days" role="tablist" aria-label="' + esc(T("The days of this week", "أيام الأسبوع ده")) + '">' +
         '<button type="button" class="tdy-arrow" data-dayjump="-1" aria-label="' + esc(T("Previous day", "اليوم اللي قبله")) + '">' + (ar ? "→" : "←") + "</button>" + pills +
         '<button type="button" class="tdy-arrow" data-dayjump="1" aria-label="' + esc(T("Next day", "اليوم اللي بعده")) + '">' + (ar ? "←" : "→") + "</button></div></div>";
@@ -2347,6 +2560,69 @@
     });
     var f = sheetEl.querySelector(".tdy-sheet__box button"); if (f) try { f.focus({ preventScroll: true }); } catch (x2) {}
   }
+  /* 🤝 Client meeting on /time (audit G11): the same client picker and booking as /now's Quick meeting
+     (bookMeeting: hours, Google, the client's page, reminders). "Other (not a client)" keeps the old local-only
+     event in W.meetings (shown with its prep, never counted as taught hours). Nothing goes in prayer time. */
+  var MS = { busy: false };
+  function meetSheet(dateKey) {
+    sheetClose();
+    sheetEl = document.createElement("div");
+    sheetEl.className = "tdy-sheet";
+    sheetEl.setAttribute("dir", document.documentElement.getAttribute("dir") || (I18N_AR() ? "rtl" : "ltr"));
+    var opts = function () {
+      return '<option value="">' + esc(CLI ? T("Client…", "العميل…") : T("Loading clients…", "بحمّل العملاء…")) + "</option>" +
+        (CLI || []).map(function (c) { return '<option value="' + (+c.id) + '">' + esc(cliLabel(c)) + "</option>"; }).join("") +
+        '<option value="other">' + esc(T("Other (not a client)", "حاجة تانية (مش عميل)")) + "</option>";
+    };
+    sheetEl.innerHTML = '<div class="tdy-sheet__bg" data-ms="x"></div><div class="tdy-sheet__box" role="dialog" aria-modal="true" aria-labelledby="msTitle">' +
+      '<b id="msTitle">🤝 ' + esc(T("Client meeting", "ميعاد عميل")) + "<small>" + esc(T("Goes to the client's page, their hours, reminders and Google Calendar.", "بيروح لصفحة العميل وساعاته والتذكيرات وجوجل كالندر.")) + "</small></b>" +
+      '<form class="nw__form" data-ms-form><select name="client" required aria-label="' + esc(T("Client", "العميل")) + '">' + opts() + "</select>" +
+      '<input name="who" type="text" maxlength="60" hidden placeholder="' + esc(T("What / who?", "إيه / مين؟")) + '" aria-label="' + esc(T("What / who?", "إيه / مين؟")) + '">' +
+      '<input name="date" type="date" required value="' + esc(dateKey) + '" aria-label="' + esc(T("Date", "التاريخ")) + '"><input name="time" type="time" required aria-label="' + esc(T("Start time", "الساعة")) + '">' +
+      '<select name="dur" aria-label="' + esc(T("Length", "المدة")) + '"><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>1 h</option><option value="90">1 h 30</option><option value="120">2 h</option></select>' +
+      '<input name="topic" type="text" maxlength="120" placeholder="' + esc(T("Topic (optional)", "الموضوع (اختياري)")) + '" aria-label="' + esc(T("Topic (optional)", "الموضوع (اختياري)")) + '">' +
+      '<button type="submit" class="btn btn--primary btn--sm" data-ms-go>' + esc(T("Add meeting", "ضيف الميعاد")) + "</button></form>" +
+      (tzAway() ? '<small class="muted">' + tzTag() + "</small>" : "") +
+      '<button type="button" class="tdy-sheet__cancel" data-ms="x">' + esc(T("Cancel", "إلغاء")) + "</button></div>";
+    document.body.appendChild(sheetEl);
+    var box = sheetEl, f = box.querySelector("[data-ms-form]"), sl = f.elements.client;
+    var syncOther = function () { var o = sl.value === "other"; f.elements.who.hidden = !o; f.elements.who.required = o; f.elements.topic.hidden = o; };
+    // the list is read again when the picker opens: a client archived or new since the page loaded
+    loadClients(true).then(function () { if (sheetEl !== box) return; var v = sl.value; sl.innerHTML = opts(); sl.value = v; syncOther(); });
+    sl.addEventListener("change", syncOther);
+    box.addEventListener("click", function (e) { if (e.target.closest("[data-ms]") && !MS.busy) sheetClose(); });
+    f.addEventListener("submit", function (e) {
+      e.preventDefault(); if (MS.busy) return;
+      var date = f.elements.date.value, tm = parseTime(f.elements.time.value), du = +f.elements.dur.value || 60;
+      if (!date || tm == null) return;
+      var dow0 = new Date(date + "T12:00:00").getDay();
+      // never in prayer time (owner, 2026-12-15): offer the first start after the prayer instead
+      var PRm = prayers(dow0, date), hit = function (st) { return PRm.filter(function (p) { return st < p.to && st + du > p.from; })[0]; }, hp = hit(tm);
+      if (hp) {
+        var nx = tm, guard = 0; while (hit(nx) && guard++ < 20) nx = Math.ceil(hit(nx).to / 5) * 5;
+        if (!window.confirm(T(ap(tm) + " for " + du + " min is in " + hp.en + " prayer time (" + ap(hp.from) + "–" + ap(hp.to) + "). Nothing goes in prayer time.\n\nStart it at " + ap(nx) + " instead?",
+          ap(tm) + " لمدة " + du + " دقيقة في وقت صلاة " + hp.ar + " (" + ap(hp.from) + "–" + ap(hp.to) + "). مفيش حاجة في وقت الصلاة.\n\nتخليه يبدأ " + ap(nx) + "؟"))) return;
+        tm = nx;
+      }
+      if (sl.value === "other") {
+        var who = f.elements.who.value.trim(); if (!who) return;
+        if (!W.meetings) W.meetings = [];
+        W.meetings.push({ id: uid(), date: date, from: hhmm(tm), dur: Math.max(15, Math.min(480, du)), client: who.slice(0, 60), other: true });
+        sheetClose(); save(); return render();
+      }
+      if (!+sl.value) return;
+      MS.busy = true; var go = f.querySelector("[data-ms-go]"); go.disabled = true; go.setAttribute("aria-busy", "true"); go.textContent = T("Adding…", "بضيف…");
+      bookMeeting({ client_id: +sl.value, date: date, time: hhmm(tm), dur: du, topic: f.elements.topic.value }).then(function (ok) {
+        MS.busy = false;
+        if (ok) { sheetClose(); note(T("Meeting added ✓", "الميعاد اتضاف ✓")); return; }
+        go.disabled = false; go.removeAttribute("aria-busy"); go.textContent = T("Add meeting", "ضيف الميعاد");
+      }).catch(function () {
+        MS.busy = false; go.disabled = false; go.removeAttribute("aria-busy"); go.textContent = T("Add meeting", "ضيف الميعاد");
+        window.alert(T("No connection", "مفيش نت"));
+      });
+    });
+    try { sl.focus({ preventScroll: true }); } catch (x) {}
+  }
   /* ↪ to the next day: out of this day's own copy and into the next day's own copy (the same W.dates
      copies any change to a day makes), same times, a new id so it never twins a row already there. */
   // a block of the weekly plan (its id is in the week), not one added to this day by hand
@@ -2554,23 +2830,7 @@
       if (v !== null && nn >= 1 && nn <= 200) { W.jobs.daily = nn; save(); render(); }
       return;
     }
-    if (t.closest("[data-meet]")) {
-      var who = window.prompt(T("Client name?", "اسم العميل؟")); if (!who || !who.trim()) return;
-      var at = window.prompt(T("Start time? (like 2:30 PM or 14:30)", "الساعة كام؟ (زي 2:30 م أو 14:30)"), "14:00"), tm = parseTime(at); if (tm == null) return;
-      var du = Math.round(+window.prompt(T("How many minutes?", "كام دقيقة؟"), "60")) || 60;
-      du = Math.max(15, Math.min(480, du));
-      // never in prayer time (owner, 2026-12-15): offer the first start after the prayer instead
-      var PRm = prayers(sel), hit = function (st) { return PRm.filter(function (p) { return st < p.to && st + du > p.from; })[0]; }, hp = hit(tm);
-      if (hp) {
-        var nx = tm, guard = 0; while (hit(nx) && guard++ < 20) nx = Math.ceil(hit(nx).to / 5) * 5;
-        if (!window.confirm(T(ap(tm) + " for " + du + " min is in " + hp.en + " prayer time (" + ap(hp.from) + "–" + ap(hp.to) + "). Nothing goes in prayer time.\n\nStart it at " + ap(nx) + " instead?",
-          ap(tm) + " لمدة " + du + " دقيقة في وقت صلاة " + hp.ar + " (" + ap(hp.from) + "–" + ap(hp.to) + "). مفيش حاجة في وقت الصلاة.\n\nتخليه يبدأ " + ap(nx) + "؟"))) return;
-        tm = nx;
-      }
-      if (!W.meetings) W.meetings = [];
-      W.meetings.push({ id: uid(), date: iso(dateOf(sel)), from: hhmm(tm), dur: du, client: who.trim().slice(0, 60) });
-      save(); return render();
-    }
+    if (t.closest("[data-meet]")) { meetSheet(iso(dateOf(sel))); return; }
     if ((b = t.closest("[data-meet-del]"))) {
       if (!window.confirm(T("Delete this meeting and its prep?", "تمسح الميعاد ده والتحضير بتاعه؟"))) return;
       var mid = b.getAttribute("data-meet-del"); W.meetings = (W.meetings || []).filter(function (m) { return m.id !== mid; }); save(); return render();
@@ -2765,7 +3025,9 @@
     get sndOpen() { return sndOpen; }, set sndOpen(v) { sndOpen = v; }, T: T, I18N_AR: I18N_AR, LOCAL: LOCAL, todayDow: todayDow, uid: uid, iso: iso,
     mins: mins, ap: ap, howLong: howLong, CAT: CAT, catOf: catOf, prayers: prayers, before: before, gcSync: gcSync, loadMeetings: loadMeetings,
     meetings: meetings, esc: esc, onDay: onDay, tpl: tpl, bsave: bsave, save: save, note: note, tone: tone, sfx: sfx, alClick: alClick, alertBar: alertBar,
-    alChange: alChange, anchorRows: anchorRows, dayAt: dayAt, reload: reload, PREP: PREP
+    alChange: alChange, anchorRows: anchorRows, dayAt: dayAt, reload: reload, PREP: PREP,
+    // the shared client-meeting path (audit G3 / G11): the picker's clients, the booking, the zone label
+    get clients() { return CLI; }, loadClients: loadClients, bookMeeting: bookMeeting, cliLabel: cliLabel, tzAway: tzAway, tzTag: tzTag
   }) : null;
   var nowHost = NOW ? NOW.nowHost : null;
   function renderNow() { if (NOW) NOW.renderNow(); }
@@ -2790,7 +3052,7 @@
 
   load(function () {
     if (moved) { moved = false; save(); }
-    render(); loadMeetings(); loadQWeekend();
+    render(); loadMeetings(); loadQWeekend(); hoursAsk();
     window.MyWeek.ready = true;
     try { window.dispatchEvent(new CustomEvent("myweek:ready")); } catch (e) {}
     setInterval(function () { if (!editing && !drag && !GC.addOpen && !(nowHost && host.hidden)) render(); checkAlert(); }, 20000);
@@ -2807,7 +3069,8 @@
     } catch (e) {}
     checkAlert();
     setInterval(function () { if (!document.hidden) loadMeetings(); }, 60000);
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) loadMeetings(); });
-    window.addEventListener("focus", loadMeetings);
+    // back on the page: the clients too (one archived or added meanwhile), not only the meetings
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) { loadMeetings(true); hoursAsk(); } });
+    window.addEventListener("focus", function () { loadMeetings(); });
   });
 })();

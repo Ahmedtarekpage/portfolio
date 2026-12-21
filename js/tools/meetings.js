@@ -266,15 +266,16 @@
         (opts.who.avatarHtml || "") + "<strong>" + esc(opts.who.name) + "</strong></button>";
     }
 
-    html += '<div class="meet__time">' + esc(fmtTime(start, tz)) + " – " + esc(fmtTime(end, tz)) +
-      ' <span class="meet__zone">' + esc(zoneLabel(tz, start)) + "</span></div>";
+    // times and names keep their own direction inside Arabic text (audit #41)
+    html += '<div class="meet__time"><bdi dir="ltr">' + esc(fmtTime(start, tz)) + " – " + esc(fmtTime(end, tz)) + "</bdi>" +
+      ' <span class="meet__zone"><bdi dir="ltr">' + esc(zoneLabel(tz, start)) + "</bdi></span></div>";
 
     if (opts.otherTz && isZone(opts.otherTz) && offsetMs(start, opts.otherTz) !== offsetMs(start, tz)) {
       // across the date line the same meeting is on a different day for them
       var sameDay = localFields(start, opts.otherTz).date === localFields(start, tz).date;
-      html += '<div class="meet__sub">' + esc((opts.otherName ? T(opts.otherName + "'s time: ", "توقيت " + opts.otherName + ": ") : T("Their time: ", "توقيتهم: ")) +
-        (sameDay ? "" : fmt(start, opts.otherTz, { weekday: "short", day: "numeric", month: "short" }) + ", ") +
-        fmtTime(start, opts.otherTz) + " · " + zoneLabel(opts.otherTz, start)) + "</div>";
+      html += '<div class="meet__sub">' + (opts.otherName ? T("<bdi>" + esc(opts.otherName) + "</bdi>'s time: ", "وقت <bdi>" + esc(opts.otherName) + "</bdi>: ") : esc(T("Their time: ", "وقتهم: "))) +
+        esc(sameDay ? "" : fmt(start, opts.otherTz, { weekday: "short", day: "numeric", month: "short" }) + ", ") +
+        '<bdi dir="ltr">' + esc(fmtTime(start, opts.otherTz) + " · " + zoneLabel(opts.otherTz, start)) + "</bdi></div>";
     }
 
     if (m.topic) html += '<div class="meet__topic">' + esc(m.topic) + "</div>";

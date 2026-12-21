@@ -4,8 +4,14 @@
 //                                 expiry defaults to purchase date + 1 month
 //   PATCH  /api/packages?id=N  -> any of hours, amount_paid, currency, purchased_at, expires_at, note (owner, 2026-12-02: edit a purchase)
 //   DELETE /api/packages?id=N
+//   Floosy (owner, 2026-12-21): POST answers floosy: { id, status, applied } (body floosy: true/false = already answered);
+//   PATCH/DELETE answer floosy: { id, status } when a change to Floosy now waits for approval, else null
 import { db } from "./_lib/db.js";
 import { withErrors, json, requireAuth } from "./_lib/util.js";
+import { suggestFloosyAdd, suggestFloosyUpdate, suggestFloosyRemove } from "./_lib/suggestions.js";
+
+/* 💰 G7 (2026-12-21): what a client paid can go into Floosy as income ("pkg<id>") — only once the admin approves it
+   (owner: "ask me like a pop up and I approve or decline"). An edit or a delete becomes a suggestion the same way. */
 
 const MAX_PROOF_BYTES = 3 * 1024 * 1024;
 const MAGIC = [
@@ -62,7 +68,9 @@ export default withErrors(async (req, res) => {
               ${b.note ? String(b.note).slice(0, 500) : null},
               ${proof ? proof.hex : null}::bytea, ${proof ? proof.name : null}, ${proof ? proof.type : null})
       RETURNING id, client_id, hours, amount_paid, currency, purchased_at, expires_at, note, (proof IS NOT NULL) AS has_proof`;
-    return json(res, 201, { package: pkg });
+    // floosy: true (the admin said yes in the form's own popup) adds it now, false records the no, absent leaves it waiting
+    const floosy = await suggestFloosyAdd(sql, pkg, "admin", typeof b.floosy === "boolean" ? b.floosy : undefined);
+    return json(res, 201, { package: pkg, floosy });
   }
 
   if (req.method === "PATCH") {
@@ -94,15 +102,17 @@ export default withErrors(async (req, res) => {
       await sql`UPDATE hour_packages SET expires_at = ${old.expires_at}, purchased_at = ${old.purchased_at} WHERE id = ${id}`;
       return json(res, 400, { error: "It can't expire before the day it was bought." });
     }
-    return json(res, 200, { package: pkg });
+    if (Number(pkg.amount_paid) !== Number(old.amount_paid) || (pkg.currency || null) !== (old.currency || null) || iso(pkg.purchased_at) !== iso(old.purchased_at))
+      return json(res, 200, { package: pkg, floosy: await suggestFloosyUpdate(sql, pkg) });
+    return json(res, 200, { package: pkg, floosy: null });
   }
 
   if (req.method === "DELETE") {
     const id = Number(req.query.id);
     if (!id) return json(res, 400, { error: "id is required" });
     if (await paidOnline(sql, id)) return json(res, 409, { error: "This purchase was paid online and has an invoice, so it can't be deleted." });
-    await sql`DELETE FROM hour_packages WHERE id = ${id}`;
-    return json(res, 200, { ok: true });
+    const [gone] = await sql`DELETE FROM hour_packages WHERE id = ${id} RETURNING id, client_id, hours`;
+    return json(res, 200, { ok: true, floosy: gone ? await suggestFloosyRemove(sql, gone) : null });
   }
 
   return json(res, 405, { error: "Method not allowed" });

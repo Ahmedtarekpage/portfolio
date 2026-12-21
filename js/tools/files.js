@@ -78,7 +78,11 @@
           body: JSON.stringify({ upload_id: id, index: i, data_base64: b64 }),
         });
       }).then(function (r) {
-        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (d) { throw new Error(d.error || T("Upload failed", "الرفع فشل")); });
+        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (d) {
+          // too many uploads in a short time: say what to do, not a raw error
+          if (r.status === 429) throw new Error(T("Too many uploads just now — wait a minute and try again.", "رفعت كتير في وقت قصير — استنى دقيقة وجرّب تاني."));
+          throw new Error(d.error || T("Upload failed", "الرفع فشل"));
+        });
         i++;
         if (onProgress) onProgress(Math.round((i / pieces) * 100));
         return next();

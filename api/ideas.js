@@ -13,6 +13,7 @@ import { finance } from "./_lib/finance.js";
 import { desk, deskCron } from "./_lib/desk.js";
 import { gcal } from "./_lib/gcal.js";
 import { archive } from "./_lib/archive.js";
+import { suggestions } from "./_lib/suggestions.js";
 
 // the finance AI agent (Claude Opus 5.5) can think for a while
 export const maxDuration = 60;
@@ -33,6 +34,8 @@ export default withErrors(async (req, res) => {
   if (req.query.gcal) return gcal(req, res, sql);
   // The Archive (folders and files on /now) too. See _lib/archive.js.
   if (req.query.archive) return archive(req, res, sql);
+  // Suggestions waiting for a yes/no (a change one page would make in another's data). See _lib/suggestions.js.
+  if (req.query.suggest) return suggestions(req, res, sql);
 
   if (req.method === "GET") {
     const ideas = await sql`SELECT * FROM ideas ORDER BY position, created_at`;

@@ -16,7 +16,7 @@
 //
 // Routed through api/ideas.js (api/ is at Vercel's 12-function limit).
 import { json } from "./util.js";
-import { handleUpload, dropUpload, toBuf } from "./files.js";
+import { handleUpload, dropUpload, toBuf, ownerOf } from "./files.js";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const PART_BYTES = 3 * 1024 * 1024;
@@ -83,17 +83,18 @@ export async function archive(req, res, sql) {
 
   if (what === "file") {
     if (m === "POST") {
-      const up = String(b.upload_id || ""), folder = intId(b.folder_id);
-      if (!/^[\w-]{16,64}$/.test(up)) return json(res, 400, { error: "upload_id is missing" });
+      // the pieces are stored behind the admin's owner prefix (files.js, #49)
+      const raw = String(b.upload_id || ""), up = ownerOf("a:", raw), folder = intId(b.folder_id);
+      if (!up) return json(res, 400, { error: "upload_id is missing" });
       if (!folder) return json(res, 400, { error: "Choose a folder" });
       const [stat] = await sql`SELECT count(*)::int AS n, max(idx) AS last, coalesce(sum(length(data)), 0)::bigint AS size FROM upload_chunks WHERE upload_id = ${up}`;
-      if (!stat.n || stat.n !== Number(stat.last) + 1) { await dropUpload(sql, up); return json(res, 400, { error: "Part of the file is missing — try again" }); }
-      if (Number(stat.size) > MAX_BYTES) { await dropUpload(sql, up); return json(res, 413, { error: "The file is too large (max 25 MB)" }); }
+      if (!stat.n || stat.n !== Number(stat.last) + 1) { await dropUpload(sql, raw); return json(res, 400, { error: "Part of the file is missing — try again" }); }
+      if (Number(stat.size) > MAX_BYTES) { await dropUpload(sql, raw); return json(res, 413, { error: "The file is too large (max 25 MB)" }); }
       const [f] = await sql`INSERT INTO archive_files (folder_id, name, type, size, data)
         VALUES (${folder}, ${cleanName(b.name, "file")}, ${cleanType(b.type)}, ${Number(stat.size)},
           (SELECT string_agg(data, ''::bytea ORDER BY idx) FROM upload_chunks WHERE upload_id = ${up}))
         RETURNING id, folder_id, name, type, size, created_at`;
-      await dropUpload(sql, up);
+      await dropUpload(sql, raw);
       return json(res, 201, { file: f });
     }
     const id = intId(q.id); if (!id) return json(res, 400, { error: "id is missing" });

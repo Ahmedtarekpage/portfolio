@@ -10,6 +10,7 @@ import { json } from "./util.js";
 import { mailConfig, renderEmail, renderText, sendBatch } from "./mail.js";
 import { computeClient } from "./hours.js";
 import { checkUpload, attachMeetingUpload, dropUpload } from "./files.js";
+import { kickGoogle } from "./gcal.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -111,8 +112,38 @@ export function todayIn(tz) {
 
 /** the calendar day an instant falls on, on that zone's clock */
 export function dayIn(instant, tz) {
-  const p = parts(new Date(instant), tz);
+  const p = parts(new Date(instant), isZone(tz) ? tz : "UTC");
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+
+/** One day rule (audit 2026-12-21, #2): a lesson is dated on the calendar of the zone the meeting is kept in,
+ *  everywhere — the session record it turns into, a late cancel, a late move, the credit check. */
+export const lessonDay = (m, fallbackTz = "UTC") => dayIn(m.starts_at, isZone(m.timezone) ? m.timezone : fallbackTz);
+
+/** The zone a client's own "today" is counted in: theirs when known, else the admin's. */
+export async function clientToday(sql, tz) {
+  return todayIn(isZone(tz) ? tz : adminZone(await getSettings(sql)));
+}
+
+/**
+ * The lessons that hold a client's hours (#4/#10): nothing logged for them yet, and either still to come (or running),
+ * or ended in the last 60 days (the "who was absent?" window) without the admin answering "I was absent".
+ * A lesson with a session record never holds hours — the record has taken them. Records saved before sessions were
+ * linked to meetings (2026-12-22) still count by their date, like the missed-lesson queue does.
+ */
+export async function heldMeetings(sql, clientIds, skip = []) {
+  const ids = clientIds.map(Number).filter(Boolean);
+  if (!ids.length) return [];
+  return sql`SELECT m.id, m.client_id, m.starts_at, m.duration_min, m.timezone,
+      (m.starts_at + (m.duration_min * interval '1 minute') > now()) AS ahead
+    FROM meetings m
+    WHERE m.client_id = ANY(${ids}::int[]) AND NOT (m.id = ANY(${skip.map(Number)}::int[]))
+      AND NOT EXISTS (SELECT 1 FROM client_sessions s WHERE s.client_id = m.client_id AND (s.meeting_id = m.id
+        OR (s.meeting_id IS NULL AND s.created_at < '2026-12-22' AND m.starts_at + (m.duration_min * interval '1 minute') <= now()
+          AND s.session_date IN ((m.starts_at AT TIME ZONE coalesce(m.timezone, 'UTC'))::date, m.starts_at::date))))
+      AND (m.starts_at + (m.duration_min * interval '1 minute') > now()
+        OR (m.starts_at > now() - interval '60 days'
+          AND NOT EXISTS (SELECT 1 FROM missed_meetings mm WHERE mm.meeting_id = m.id AND mm.who = 'me')))`;
 }
 
 export async function getSettings(sql) {
@@ -223,8 +254,27 @@ export async function clientMeetings(sql, clientId, opts) {
   return rows.map((m) => shape(m, opts));
 }
 
-/** Everything still to come (and anything running now), soonest first, across all clients. */
-export async function upcomingMeetings(sql) {
+/** Everything still to come (and anything running now), soonest first, across all clients.
+ *  from (YYYY-MM-DD, at most 100 days back, G5, so a whole quarter counts): the lessons that ended since that day come too, each with
+ *  logged: true/false (a session record points at it), so the Time page can count the hours taught. */
+export async function upcomingMeetings(sql, from = null) {
+  const ahead = await upcomingOnly(sql);
+  if (!from) return ahead;
+  const tz = adminZone(await getSettings(sql));
+  const start = zonedToUtc(`${from}T00:00`, tz);
+  if (!start) return ahead;
+  const past = await sql`SELECT m.*, c.name AS client_name, c.photo AS client_photo, c.gender AS client_gender,
+      EXISTS (SELECT 1 FROM client_sessions s WHERE s.meeting_id = m.id) AS logged,
+      EXISTS (SELECT 1 FROM client_sessions s WHERE s.meeting_id = m.id AND s.goal_ok IS TRUE) AS counted
+    FROM meetings m JOIN clients c ON c.id = m.client_id
+    WHERE m.starts_at >= ${start.toISOString()}::timestamptz AND m.starts_at + (m.duration_min * interval '1 minute') <= now()
+    ORDER BY m.starts_at ASC LIMIT 500`;
+  return [
+    ...past.map((m) => ({ ...shape(m, { admin: true }), logged: !!m.logged, counted: !!m.counted, past: true })),
+    ...ahead.map((m) => ({ ...m, logged: false, counted: false })),
+  ];
+}
+async function upcomingOnly(sql) {
   // the first 200 overall (enough for a month's filter), plus every client's next one — a long series alone
   // would otherwise fill the 50 and leave other clients' cards with no meeting
   const rows = await sql`SELECT * FROM (
@@ -437,18 +487,15 @@ const hoursWord = (h) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/,
  * diary was counting on, even when the new date comes first.
  */
 export async function creditFor(sql, clientId, candidates, hours, skip = []) {
-  const today = todayIn(adminZone(await getSettings(sql)));
+  const [cl] = await sql`SELECT timezone FROM clients WHERE id = ${clientId}`;
+  const today = await clientToday(sql, cl && cl.timezone);
   const packages = await sql`SELECT id, hours, purchased_at, expires_at FROM hour_packages WHERE client_id = ${clientId}`;
   const sessions = await sql`SELECT id, session_date, hours FROM client_sessions WHERE client_id = ${clientId}`;
-  const booked = await sql`SELECT id, starts_at, duration_min, timezone FROM meetings
-    WHERE client_id = ${clientId} AND starts_at > now() AND NOT (id = ANY(${skip}::int[]))`;
-  const dateIn = (instant, tz) => {
-    const p = parts(new Date(instant), isZone(tz) ? tz : "UTC");
-    return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
-  };
+  // the same lessons the balance counts as booked (heldMeetings), so the two never disagree
+  const booked = await heldMeetings(sql, [clientId], skip);
   const taken = [
     ...sessions.map((s) => ({ id: `s${s.id}`, session_date: s.session_date, hours: s.hours })),
-    ...booked.map((m) => ({ id: `m${m.id}`, session_date: dateIn(m.starts_at, m.timezone), hours: m.duration_min / 60 })),
+    ...booked.map((m) => ({ id: `m${m.id}`, session_date: lessonDay(m), hours: m.duration_min / 60 })),
   ];
   const replay = (list) => {
     const { timeline } = computeClient(packages, list, today);
@@ -479,10 +526,22 @@ export async function planSeries(sql, clientId, b, m, rule) {
   // days in another zone (the admin's): the same first instant, read on that zone's clock
   let dates;
   if (rule.tz && rule.tz !== m.tz) {
+    // the other zone (the admin's) only picks the weekdays (#7): each lesson is then built from the meeting's own
+    // local date and time, so "6 PM" stays 6 PM in the meeting's zone when either side's clocks change
     const p = parts(new Date(m.startsAt), rule.tz);
     const two = (n) => String(n).padStart(2, "0");
     const local = `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour % 24)}:${two(p.minute)}`;
-    dates = seriesDates(local, rule.tz, rule);
+    const picked = seriesDates(local, rule.tz, rule);
+    const mp = parts(new Date(m.startsAt), m.tz);
+    const mDate = `${mp.year}-${two(mp.month)}-${two(mp.day)}`, mTime = `${two(mp.hour % 24)}:${two(mp.minute)}`;
+    const d0 = picked.length ? picked[0].date : null;
+    dates = [];
+    for (const d of picked) {
+      const off = Math.round((Date.parse(d.date + "T00:00:00Z") - Date.parse(d0 + "T00:00:00Z")) / DAY_MS);
+      const date = addDays(mDate, off);
+      const start = zonedToUtc(`${date}T${mTime}`, m.tz);
+      if (start) dates.push({ date, starts_at: start.toISOString() });
+    }
   } else dates = seriesDates(b.local, m.tz, rule);
   if (!dates.length) {
     return { error: rule.until === "date" ? "The end date is before the first session." : "That rule does not land on any date." };
@@ -632,21 +691,67 @@ async function planExam(sql, clientId, tz, x, skip = []) {
   return { occurrences, series: { count: occurrences.length, note, clashes: nClash, short, days: dates.length, used } };
 }
 
+/** the zone a new or edited meeting is kept in (G3): the client's own when known; the times are absolute either way */
+const keepZone = (client, m) => (client && isZone(client.timezone) ? client.timezone : m.tz);
+
 export async function handleMeetings(req, res, sql) {
+  await meetingsInner(req, res, sql);
+  // every change reaches Google Calendar too (G1), in the background: never waited for, never failing the request
+  if (req.method !== "GET" && !(req.body || {}).preview && res.statusCode >= 200 && res.statusCode < 300) {
+    try { kickGoogle(sql); } catch (e) { console.error("google kick", e.message); }
+  }
+}
+
+/** POST with client_key (36): the same key within 10 minutes answers with the first result instead of booking again */
+async function postOnce(req, res, sql) {
+  const b = req.body || {};
+  const key = typeof b.client_key === "string" && b.client_key.trim() && b.client_key.length <= 64 ? b.client_key.trim() : null;
+  if (!key || b.preview) return postMeeting(req, res, sql);
+  await sql`DELETE FROM meeting_keys WHERE created_at < now() - interval '10 minutes'`;
+  const [claim] = await sql`INSERT INTO meeting_keys (key) VALUES (${key}) ON CONFLICT (key) DO NOTHING RETURNING key`;
+  if (!claim) {
+    const [row] = await sql`SELECT status, body FROM meeting_keys WHERE key = ${key}`;
+    if (row && row.body) return json(res, Number(row.status) || 201, { ...row.body, replayed: true });
+    return json(res, 409, { pending: true, error: "This booking is still being saved — wait a moment." });
+  }
+  const cap = { status: 200, body: null };
+  const fake = { status(c) { cap.status = c; return fake; }, json(o) { cap.body = o; return fake; }, setHeader() { return fake; } };
+  try { await postMeeting(req, fake, sql); }
+  catch (e) { await sql`DELETE FROM meeting_keys WHERE key = ${key}`.catch(() => {}); throw e; }
+  if (cap.status === 201) await sql`UPDATE meeting_keys SET status = ${cap.status}, body = ${JSON.stringify(cap.body)}::jsonb WHERE key = ${key}`;
+  else await sql`DELETE FROM meeting_keys WHERE key = ${key}`;
+  return json(res, cap.status, cap.body);
+}
+
+async function meetingsInner(req, res, sql) {
   if (req.method === "GET") {
     const clientId = Number(req.query.client_id);
     if (clientId) return json(res, 200, { meetings: await clientMeetings(sql, clientId, { admin: true }) });
-    return json(res, 200, { meetings: await upcomingMeetings(sql) });
+    // from=YYYY-MM-DD (G5): the past lessons since then too, at most 100 days back (a whole quarter)
+    let from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || "")) ? String(req.query.from) : null;
+    if (from) {
+      const floor = addDays(todayIn(adminZone(await getSettings(sql))), -100);
+      if (from < floor) from = floor;
+    }
+    return json(res, 200, { meetings: await upcomingMeetings(sql, from), ...(from ? { from } : {}) });
   }
 
-  if (req.method === "POST") {
+  if (req.method === "POST") return postOnce(req, res, sql);
+  return meetingsChange(req, res, sql);
+}
+
+async function postMeeting(req, res, sql) {
+  {
     const b = req.body || {};
     const clientId = Number(b.client_id);
     if (!clientId) return json(res, 400, { error: "client_id is required" });
     const m = readMeeting(b);
     if (m.error) return json(res, 400, { error: m.error });
-    const [client] = await sql`SELECT id FROM clients WHERE id = ${clientId}`;
+    const [client] = await sql`SELECT id, archived_at, timezone FROM clients WHERE id = ${clientId}`;
     if (!client) return json(res, 404, { error: "Client not found" });
+    // an archived client's page is closed: nothing new is booked for them (G3)
+    if (client.archived_at) return json(res, 409, { archived: true, error: "This client is archived. Bring them back first to book a lesson." });
+    const zone = keepZone(client, m);
 
     if (b.exam) {
       const fail = (error) => (b.preview ? json(res, 200, { preview: true, error }) : json(res, 400, { error }));
@@ -672,7 +777,7 @@ export async function handleMeetings(req, res, sql) {
       const n = plan.occurrences.length;
       const topics = plan.occurrences.map((_, i) => `📝 ${m.topic || "Exam prep"} · ${i + 1}/${n}`);
       await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic, series_id)
-        SELECT ${clientId}, t.s::timestamptz, ${x.chunk}, ${m.tz}, ${m.link}, t.topic, ${seriesId}
+        SELECT ${clientId}, t.s::timestamptz, ${x.chunk}, ${zone}, ${m.link}, t.topic, ${seriesId}
         FROM unnest(${plan.occurrences.map((o) => o.starts_at)}::text[], ${topics}::text[]) AS t(s, topic)`;
       await sql`UPDATE clients SET timezone = ${m.tz}, exam = ${JSON.stringify({ ...saved, series_id: seriesId })}::jsonb WHERE id = ${clientId}`;
       const fresh = await sql`SELECT * FROM meetings WHERE series_id = ${seriesId} ORDER BY starts_at`;
@@ -699,7 +804,7 @@ export async function handleMeetings(req, res, sql) {
       const seriesId = crypto.randomBytes(9).toString("base64url");
       const topics = plan.occurrences.map((_, i) => L.lectures[i]?.title || m.topic);
       const rows = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic, series_id)
-        SELECT ${clientId}, t.s::timestamptz, ${m.duration}, ${m.tz}, ${m.link}, t.topic, ${seriesId}
+        SELECT ${clientId}, t.s::timestamptz, ${m.duration}, ${zone}, ${m.link}, t.topic, ${seriesId}
         FROM unnest(${plan.occurrences.map((o) => o.starts_at)}::text[], ${topics}::text[]) AS t(s, topic)
         RETURNING *`;
       rows.sort((x, y) => new Date(x.starts_at) - new Date(y.starts_at));
@@ -715,15 +820,14 @@ export async function handleMeetings(req, res, sql) {
 
     const [clash] = await clashesFor(sql, [{ starts_at: m.startsAt }], m.duration);
     // owner, 2026-12-21: a single meeting checks the client's hours too, like a series does
-    const sp = parts(new Date(m.startsAt), m.tz), two = (n) => String(n).padStart(2, "0");
-    const { covered: [covered] } = await creditFor(sql, clientId, [{ date: `${sp.year}-${two(sp.month)}-${two(sp.day)}` }], m.duration / 60);
+    const { covered: [covered] } = await creditFor(sql, clientId, [{ date: dayIn(m.startsAt, zone) }], m.duration / 60);
     if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0, uncovered: covered ? 0 : 1 } });
     if (clash.length && !b.allow_overlap) return json(res, 409, { error: `This overlaps ${clashWords(clash)}. Confirm to book anyway.`, overlap: true });
     if (!covered && !b.beyond_credit) return json(res, 409, { beyond: true, error: "The client's hours don't cover this session. Book it anyway (it will show as unpaid)?" });
     const L = await readLectures(sql, b.lecture ? [b.lecture] : []);
     if (L.error) return json(res, 400, { error: L.error });
     const [row] = await sql`INSERT INTO meetings (client_id, starts_at, duration_min, timezone, link, topic)
-      VALUES (${clientId}, ${m.startsAt}::timestamptz, ${m.duration}, ${m.tz}, ${m.link}, ${L.lectures[0]?.title || m.topic})
+      VALUES (${clientId}, ${m.startsAt}::timestamptz, ${m.duration}, ${zone}, ${m.link}, ${L.lectures[0]?.title || m.topic})
       RETURNING *`;
     await putLecture(sql, row.id, L.lectures[0]);
     await sql`UPDATE clients SET timezone = coalesce(timezone, ${m.tz}) WHERE id = ${clientId}`;
@@ -731,7 +835,9 @@ export async function handleMeetings(req, res, sql) {
     const [fresh] = await sql`SELECT * FROM meetings WHERE id = ${row.id}`;
     return json(res, 201, { meeting: shape(fresh, { admin: true }) });
   }
+}
 
+async function meetingsChange(req, res, sql) {
   // One new link for everything still to come (owner, 2026-10-18: "change url
   // of meeting for all meeting for one client"). Past meetings keep theirs;
   // the time does not move, so the reminders are not re-armed.
@@ -772,10 +878,18 @@ export async function handleMeetings(req, res, sql) {
     const b = req.body || {};
     const m = readMeeting(b);
     if (m.error) return json(res, 400, { error: m.error });
+    const [before] = await sql`SELECT m.starts_at, m.duration_min, m.client_id, c.timezone AS client_tz FROM meetings m JOIN clients c ON c.id = m.client_id WHERE m.id = ${id}`;
+    if (!before) return json(res, 404, { error: "Meeting not found" });
+    const zone = keepZone({ timezone: before.client_tz }, m);
     const [clash] = await clashesFor(sql, [{ starts_at: m.startsAt }], m.duration, [id]);
-    const [before] = await sql`SELECT starts_at FROM meetings WHERE id = ${id}`;
-    if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered: true, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0 } });
+    // a new day or a new length is checked against their hours again (#5), the lesson itself left out
+    const moved = new Date(before.starts_at).getTime() !== new Date(m.startsAt).getTime();
+    const resized = Number(before.duration_min) !== m.duration;
+    let covered = true;
+    if (moved || resized) ({ covered: [covered] } = await creditFor(sql, before.client_id, [{ date: dayIn(m.startsAt, zone) }], m.duration / 60, [id]));
+    if (b.preview) return json(res, 200, { preview: true, occurrences: [{ starts_at: m.startsAt, covered, clashes: clash }], series: { count: 1, clashes: clash.length ? 1 : 0, uncovered: covered ? 0 : 1 } });
     if (clash.length && !b.allow_overlap) return json(res, 409, { error: `This overlaps ${clashWords(clash)}. Confirm to book anyway.`, overlap: true });
+    if (!covered && b.beyond_credit !== true) return json(res, 409, { beyond: true, error: "The client's hours don't cover this lesson at the new time or length. Save it anyway (it will show as unpaid)?" });
     const L = await readLectures(sql, b.lecture ? [b.lecture] : []);
     if (L.error) return json(res, 400, { error: L.error });
     // A meeting moved to a new time is owed its reminders again; one that only
@@ -785,7 +899,7 @@ export async function handleMeetings(req, res, sql) {
         remind_2h_at = CASE WHEN starts_at = ${m.startsAt}::timestamptz THEN remind_2h_at ELSE NULL END,
         starts_at = ${m.startsAt}::timestamptz,
         duration_min = ${m.duration},
-        timezone = ${m.tz},
+        timezone = ${zone},
         link = ${m.link},
         topic = ${m.topic}
       WHERE id = ${id} RETURNING *`;
@@ -796,8 +910,11 @@ export async function handleMeetings(req, res, sql) {
       await sql`UPDATE meetings SET lecture_name = NULL, lecture_type = NULL, lecture_size = NULL WHERE id = ${id}`;
     }
     await sql`UPDATE clients SET timezone = coalesce(timezone, ${m.tz}) WHERE id = ${row.client_id}`;
-    if (before && new Date(before.starts_at).getTime() !== new Date(row.starts_at).getTime() && new Date(row.starts_at) > new Date())
-      await tell(sql, row.client_id, (z) => `🔁 I moved your lesson: ${whenFor(before.starts_at, z)} → ${whenFor(row.starts_at, z)} (your time).`, "Your lesson moved 🔁");
+    if (moved && new Date(row.starts_at) > new Date())
+      await tell(sql, row.client_id, (z) => `🔁 I moved your lesson: ${whenFor(before.starts_at, z)} → ${whenFor(row.starts_at, z)} (your time).${resized ? ` It is ${row.duration_min} min now.` : ""}`, "Your lesson moved 🔁");
+    // only the length changed: they hear of it the same way (#5)
+    else if (resized && new Date(row.starts_at) > new Date())
+      await tell(sql, row.client_id, (z) => `⏱ I changed the length of your lesson on ${whenFor(row.starts_at, z)} (your time): ${before.duration_min} → ${row.duration_min} min.`, "Your lesson changed ⏱");
     const [fresh] = await sql`SELECT * FROM meetings WHERE id = ${id}`;
     return json(res, 200, { meeting: shape(fresh, { admin: true }) });
   }
@@ -850,11 +967,11 @@ export async function tombstone(sql, ids) {
   const rows = await ids;
   const list = (rows || []).map((r) => Number(r.id)).filter(Boolean);
   if (!list.length) return;
-  await sql`INSERT INTO cancelled_meetings (meeting_id, client_name, topic, starts_at, duration_min)
-    SELECT m.id, c.name, m.topic, m.starts_at, m.duration_min
+  await sql`INSERT INTO cancelled_meetings (meeting_id, client_name, topic, starts_at, duration_min, client_id)
+    SELECT m.id, c.name, m.topic, m.starts_at, m.duration_min, m.client_id
       FROM meetings m JOIN clients c ON c.id = m.client_id
       WHERE m.id = ANY(${list})
-    ON CONFLICT (meeting_id) DO UPDATE SET cancelled_at = now()`;
+    ON CONFLICT (meeting_id) DO UPDATE SET cancelled_at = now(), client_id = EXCLUDED.client_id`;
 }
 
 /* ---------------- reminders ---------------- */

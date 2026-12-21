@@ -1548,7 +1548,7 @@
     [/udacity|يوداسيتي/i, ["udacity"]],
     [/learn|study|course|read|book|english|skill|تعلم|تعلّم|كورس/i, ["learn"]],
     [/agent/i, ["agents"]],
-    [/client|meeting|عميل|عملاء/i, ["client"]],
+    [/client|meeting|teach|tutor|lesson|عميل|عملاء|تدريس|حصص|درّس|درس/i, ["client"]],
     [/business|biz|startup|company|sales|cash|بيزنس/i, ["product", "system", "biz", "plan"]],
     [/part.?time|office|بارت/i, ["office"]], [/full.?time|فول/i, ["fulljob"]],
     [/fitness|gym|sport|health|رياضة|جيم/i, ["fitness"]], [/deen|islam|quran|دين|قرآن/i, ["deen"]],
@@ -1581,7 +1581,9 @@
         if (x.date < MW.start && add > 0) inc[x.date] = (inc[x.date] || 0) + add;
       });
       Object.keys(days).forEach(function (day) {
-        var h = 0; keys.forEach(function (k) { if (days[day][k]) h += (Number(days[day][k].done) || 0) / 60; });
+        /* Client meetings (audit G5): a lesson counts once its record exists on the client's page, the same hours the
+           admin's "taught" adds up; its 15-min prep stays in the day's plan but is not taught time (prep). */
+        var h = 0; keys.forEach(function (k) { var x = days[day][k]; if (x) h += Math.max(0, (Number(x.done) || 0) - (k === "client" ? Number(x.prep) || 0 : 0)) / 60; });
         if (h > 0) inc[day] = (inc[day] || 0) + h;
       });
       var run = 0;

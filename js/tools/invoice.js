@@ -5,7 +5,7 @@ window.Invoice = (function () {
   "use strict";
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function money(n, cur) { return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + esc(cur || "AED"); }
-  function day(iso, ar) { return iso ? new Date(iso).toLocaleDateString(ar ? "ar-EG" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) : "—"; }
+  function day(iso, ar) { return iso ? new Date(iso).toLocaleDateString(ar ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) : "—"; }
 
   function paper(inv, ar) {
     var T = function (en, a) { return ar ? a : en; };
@@ -42,15 +42,25 @@ window.Invoice = (function () {
   function print(inv, ar) {
     var w = window.open("", "_blank");
     if (!w) { alert(ar ? "اسمح بالنوافذ المنبثقة عشان تطبع" : "Allow pop-ups to print the invoice"); return; }
-    w.document.write('<!doctype html><html lang="' + (ar ? "ar" : "en") + '"><head><meta charset="utf-8"><title>' + esc("Invoice " + inv.no) + '</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet"><style>@page{size:A4;margin:16mm}body{margin:0}' + CSS + '.inv{padding:0}</style></head><body>' + paper(inv, ar) + "<script>setTimeout(function(){print()},500)<\/script></body></html>");
+    w.document.write('<!doctype html><html lang="' + (ar ? "ar" : "en") + '"><head><meta charset="utf-8"><title>' + esc("Invoice " + inv.no) + '</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet"><style>@page{size:A4;margin:16mm}body{margin:0}' + CSS + '.inv{padding:0}</style></head><body>' + paper(inv, ar) + "</body></html>");
     w.document.close();
+    // printed from here, not by a script inside the new window: the page's CSP (inherited by about:blank) blocks inline scripts
+    setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 500);
   }
 
   /* 🔊 the printer: a soft motor whirr with paper ticks while it feeds, then a "ding" (made here, no sound files) */
+  /* one sound context for the page, made on first use and kept: a closed one is never used again, and it is never
+     closed here (closing it a second time threw "InvalidStateError: AudioContext is closed") */
+  var sharedAC = null;
+  function audio() {
+    var A = window.AudioContext || window.webkitAudioContext; if (!A) return null;
+    if (!sharedAC || sharedAC.state === "closed") sharedAC = new A();
+    if (sharedAC.state === "suspended" && sharedAC.resume) sharedAC.resume().catch(function () {});
+    return sharedAC;
+  }
   function printerSound(ms) {
     try {
-      var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-      var ac = new A(); if (ac.state === "suspended") ac.resume();
+      var ac = audio(); if (!ac || ac.state === "closed") return;
       var now = ac.currentTime, dur = ms / 1000;
       var len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
       for (var i = 0; i < len; i++) { var tk = (i % Math.floor(ac.sampleRate / 26)) < 260 ? 1 : 0.25; d[i] = (Math.random() * 2 - 1) * 0.5 * tk; }
@@ -66,7 +76,6 @@ window.Invoice = (function () {
         var t0 = now + dur + 0.05 + n[1]; og.gain.setValueAtTime(0, t0); og.gain.linearRampToValueAtTime(0.18, t0 + 0.01); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
         o.connect(og); og.connect(ac.destination); o.start(t0); o.stop(t0 + 0.65);
       });
-      setTimeout(function () { ac.close && ac.close(); }, ms + 1200);
     } catch (e) {}
   }
 
@@ -97,8 +106,8 @@ window.Invoice = (function () {
     '.invp__x{position:absolute;top:-6px;right:-6px;z-index:3;width:36px;height:36px;border-radius:50%;border:0;background:#fff;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.25)}' +
     '.invp__printer{position:relative;z-index:2;width:100%;}' +
     '.invp__top{height:44px;border-radius:18px 18px 6px 6px;background:linear-gradient(180deg,#3b3a48,#22212b);display:flex;align-items:center;gap:8px;padding:0 18px;color:#c9c8d6;font:600 12px Inter,sans-serif;box-shadow:inset 0 2px 0 rgba(255,255,255,.12)}' +
-    '.invp__led{width:9px;height:9px;border-radius:50%;background:#ff2e7e;box-shadow:0 0 10px #ff2e7e;animation:invp-blink .5s infinite alternate}' +
-    '.invp.is-done .invp__led{background:#12d16a;box-shadow:0 0 10px #12d16a;animation:none}' +
+    '.invp__led{width:9px;height:9px;border-radius:50%;background:var(--ac,#ff2e7e);box-shadow:0 0 10px var(--ac,#ff2e7e);animation:invp-blink .5s infinite alternate}' +
+    '.invp.is-done .invp__led{background:var(--good,#12d16a);box-shadow:0 0 10px var(--good,#12d16a);animation:none}' +
     '.invp__body{height:58px;margin-top:-2px;border-radius:6px 6px 16px 16px;background:linear-gradient(180deg,#2a2934,#17161e);box-shadow:0 22px 40px -14px rgba(0,0,0,.7),inset 0 -6px 0 rgba(0,0,0,.35);display:grid;align-items:end;padding:0 26px 14px}' +
     '.invp__slot{height:9px;border-radius:9px;background:#05050a;box-shadow:inset 0 3px 4px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.08)}' +
     '.invp__feed{position:relative;z-index:1;width:calc(100% - 64px);margin-top:-22px;overflow:hidden;max-height:0;transition:max-height 2.1s cubic-bezier(.45,.05,.3,1);border-radius:0 0 10px 10px}' +
@@ -107,7 +116,7 @@ window.Invoice = (function () {
     'background-image:repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.012) 3px 4px)}' +
     '.invp.is-on .invp__paper{transform:none}' +
     '.invp__ask{flex-basis:100%;margin:0 0 4px;text-align:center;color:#fff;font:700 15px Inter,sans-serif}.invp__acts{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:14px;opacity:0;transform:translateY(8px);transition:.3s .1s}.invp.is-done .invp__acts{opacity:1;transform:none}' +
-    '.invp__btn{border:0;border-radius:12px;padding:11px 18px;font:700 14px Inter,sans-serif;cursor:pointer;background:#ff2e7e;color:#fff}.invp__btn--ghost{background:#fff;color:#121117}' +
+    '.invp__btn{border:0;border-radius:12px;padding:11px 18px;font:700 14px Inter,sans-serif;cursor:pointer;background:var(--ac,#ff2e7e);color:var(--on,#fff)}.invp__btn--ghost{background:#fff;color:#121117}' +
     '@keyframes invp-blink{to{opacity:.3}}@media (prefers-reduced-motion:reduce){.invp__feed,.invp__paper{transition:none}}' +
     '@media (max-width:520px){.invp__feed{width:calc(100% - 28px)}.inv{padding:18px 14px}.inv__meta{grid-template-columns:1fr}}';
 

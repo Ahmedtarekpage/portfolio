@@ -515,6 +515,14 @@
 
   // confetti: dots in the brand colours and a few sparkles, from a point
   var BITS = ["#FF6B5B", "#ffb020", "#1fa876", "#F4EDE0", "#ffcf6b"];
+  // the page's own theme colours when it has them (accent, good, warn, text), else the brand ones above
+  function bits() {
+    try {
+      var cs = getComputedStyle(document.documentElement);
+      var t = ["--ac", "--warn", "--good", "--tx", "--ac-tx"].map(function (k, i) { return cs.getPropertyValue(k).trim() || BITS[i]; });
+      return t;
+    } catch (e) { return BITS; }
+  }
   function burst(x, y, n, glyphs) {
     if (calm) return;
     n = n || 22;
@@ -522,12 +530,13 @@
     layer.className = "go-burst";
     layer.setAttribute("aria-hidden", "true");
     document.body.appendChild(layer);
+    var cols = bits();
     for (var i = 0; i < n; i++) {
       var b = document.createElement("i");
       var glyph = glyphs && i % 4 === 0 ? glyphs[i % glyphs.length] : null;
       if (glyph) { b.textContent = glyph; b.className = "go-burst__glyph"; }
       else {
-        b.style.background = BITS[i % BITS.length];
+        b.style.background = cols[i % cols.length];
         var s = 5 + Math.random() * 6;
         b.style.width = s + "px"; b.style.height = (Math.random() < 0.5 ? s : s * 0.45) + "px";
         if (Math.random() < 0.5) b.style.borderRadius = "50%";

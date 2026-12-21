@@ -5,7 +5,7 @@
   Home · Lessons · Messages · Buy hours · Progress, plus the first-visit setup, booking
   requests in the client's own time zone, cancelling, chat with files, and paying with Ziina.
 -->
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -28,23 +28,28 @@
   <link rel="icon" type="image/png" sizes="96x96" href="/logo/icon-96.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/logo/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/ahmed-app-192.png">
-  <meta name="theme-color" content="#ffffff" />
+  <meta name="theme-color" content="#131c31" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/tools/app.css?v=46" />
-  <link rel="stylesheet" href="/css/tools/portal.css?v=27" />
-  <!-- English or Arabic (owner, 2026-12-02): chosen before anything draws, so the shared lesson cards speak it too -->
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/tools/app.css?v=47" />
+  <link rel="stylesheet" href="/css/tools/portal.css?v=28" />
+  <!-- English or Arabic (owner, 2026-12-02), and dark or light (Floosy: dark by default), chosen before anything draws -->
   <script>
     (function () {
-      var saved = null; try { saved = localStorage.getItem("pt-lang"); } catch (e) {}
-      var ar = saved ? saved === "ar" : /^ar/i.test(navigator.language || "");
-      document.documentElement.lang = ar ? "ar" : "en";
-      document.documentElement.dir = ar ? "rtl" : "ltr";
+      var saved = null, th = null; try { saved = localStorage.getItem("pt-lang"); th = localStorage.getItem("pt-theme"); } catch (e) {}
+      var ar = saved ? saved === "ar" : /^ar/i.test(navigator.language || ""), de = document.documentElement;
+      de.lang = ar ? "ar" : "en"; de.dir = ar ? "rtl" : "ltr";
+      if (th === "light") { de.setAttribute("data-client-theme", "light"); de.setAttribute("data-theme", "light"); }
       window.T = function (en, a) { return ar && a != null ? a : en; };
+      // one digit style everywhere (Western, like Floosy); Arabic plurals: 1 ساعة · 2 ساعتين · 3–10 ساعات · 11+ ساعة
       window.I18N = { ar: ar, lang: ar ? "ar" : "en", dir: ar ? "rtl" : "ltr", T: window.T,
-        loc: function (l) { return ar ? "ar-EG" : (l || "en-GB"); },
-        N: function (n, one, many, arf) { return ar && arf ? (n === 1 ? arf[0] : n === 2 ? arf[1] : n <= 10 ? n + " " + arf[2] : n + " " + arf[3]) : n + " " + (n === 1 ? one : many); } };
+        loc: function (l) { return ar ? "ar-EG-u-nu-latn" : (l || "en-GB"); },
+        N: function (n, one, many, arf) {
+          n = Math.round((Number(n) || 0) * 10) / 10; var whole = n === Math.floor(n);
+          if (!ar || !arf) return n + " " + (n === 1 ? one : many);
+          return n === 1 ? arf[0] : n === 2 ? arf[1] : whole && n >= 3 && n <= 10 ? n + " " + arf[2] : n + " " + arf[3];
+        } };
     })();
   </script>
 </head>
@@ -54,7 +59,7 @@
   <div id="view-error" class="pt-error" hidden>
     <div class="pt-card pt-center">
       <div class="pt-big">🔗</div>
-      <h1 data-ar="اللينك مش شغال">Link not valid</h1>
+      <h1 id="errorHead" data-ar="اللينك مش شغال">Link not valid</h1>
       <p class="pt-muted" id="errorMsg">This link is not valid anymore. Please ask for a new one.</p>
     </div>
   </div>
@@ -63,17 +68,16 @@
     <header class="pt-top">
       <div class="pt-top__in">
         <a class="pt-brand" href="#home" data-tab="home"><img class="pt-brand__mark" src="/assets/ahmed-logo-192.png" alt="Ahmed" /><span data-ar-html="دروس <b>مع أحمد</b>">Lessons <b>with Ahmed</b></span></a>
-        <nav class="pt-nav" id="ptNav" aria-label="Sections">
+        <nav class="pt-nav" id="ptNav" aria-label="Sections" data-ar-label="الأقسام">
           <a href="#home" data-tab="home"><span data-ar="الرئيسية">Home</span></a>
           <a href="#lessons" data-tab="lessons"><span data-ar="دروسي">Lessons</span></a>
-          <i class="pt-badge" id="navBadge" hidden></i>
+          <a href="#messages" data-tab="messages"><span data-ar="الرسايل">Messages</span> <i class="pt-badge" id="navBadge" hidden></i></a>
           <a href="#buy" data-tab="buy"><span data-ar="اشتري ساعات">Buy hours</span></a>
-          <a href="#progress" data-tab="progress"><span data-ar="تقدّمي">Progress</span></a>
         </nav>
         <div class="pt-me">
-          <span class="pt-bal" id="topBal" title="Hours you can still book"></span>
-          <button type="button" class="pt-lang" id="langBtn" aria-label="Language">عربي</button>
-          <button type="button" class="pt-avatar" id="meBtn" aria-label="Your details"></button>
+          <span class="pt-bal" id="topBal"></span>
+          <button type="button" class="pt-lang" id="langBtn" aria-label="Language" data-ar-label="اللغة">عربي</button>
+          <button type="button" class="pt-avatar" id="meBtn" aria-label="Your details and settings" data-ar-label="بياناتك والإعدادات"></button>
         </div>
       </div>
     </header>
@@ -106,6 +110,7 @@
         <div class="pt-head"><h2 data-ar="دروسك">Your lessons</h2><button type="button" class="pt-btn pt-btn--main" data-book data-ar="📅 احجز درس">📅 Book a lesson</button></div>
         <div class="pt-seg" id="lessonSeg"><button type="button" class="is-on" data-seg="up" data-ar="الجاية">Upcoming</button><button type="button" data-seg="past" data-ar="اللي فاتت">Past</button></div>
         <div id="lessonList"></div>
+        <div class="pt-card" id="reqOld" hidden></div>
       </section>
 
       <!-- MESSAGES -->
@@ -113,16 +118,15 @@
         <div class="chat">
           <div class="chat__head">
             <div class="chat__who"><img class="pt-avatar pt-avatar--ahmed" src="/assets/ahmed-logo-192.png" alt="Ahmed" /><div><b data-ar="أحمد طارق">Ahmed Tarek</b><small id="chatStatus" data-ar="المدرّس بتاعك">Your teacher</small></div></div>
-            <button type="button" class="chat__close" id="chatClose" hidden aria-label="Close">✕</button>
             <button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" id="notifBtn" hidden data-ar="🔔 نبّهني">🔔 Notify me</button>
           </div>
           <div class="chat__body" id="chatBody"><div class="chat__empty" id="chatEmpty" data-ar="قول أهلاً 👋 — أسئلة، واجبات، ملفات: كله هنا.">Say hi 👋 — questions, homework, files: everything goes here.</div></div>
           <div class="chat__drop" id="chatDrop" hidden data-ar="سيب الملف هنا عشان يتبعت">Drop the file to send it</div>
           <form class="chat__bar" id="chatForm" autocomplete="off">
-            <label class="chat__ico" title="Send a file"><input type="file" id="chatFile" hidden />📎</label>
+            <label class="chat__ico" title="Send a file" data-ar-title="ابعت ملف"><input type="file" id="chatFile" hidden />📎</label>
             <textarea id="chatText" rows="1" placeholder="Write a message" data-ar-ph="اكتب رسالة"></textarea>
-            <button type="button" class="chat__ico" id="micBtn" title="Voice note">🎤</button>
-            <button type="submit" class="chat__send" id="sendBtn" aria-label="Send">➤</button>
+            <button type="button" class="chat__ico" id="micBtn" title="Voice note" aria-label="Voice note" data-ar-title="رسالة صوتية" data-ar-label="رسالة صوتية">🎤</button>
+            <button type="submit" class="chat__send" id="sendBtn" aria-label="Send" data-ar-label="ابعت">➤</button>
           </form>
           <p class="chat__note" data-ar="الملفات بتفضل 30 يوم وبعدين بتتمسح.">Files are kept for 30 days, then deleted.</p>
         </div>
@@ -135,8 +139,9 @@
         <div class="pt-card" id="payHist" hidden></div>
       </section>
 
-      <!-- PROGRESS -->
+      <!-- HISTORY (the old Progress tab): opened from "See history" on the hours card -->
       <section class="pt-tab" data-panel="progress" hidden>
+        <div class="pt-head"><a class="pt-back" href="#home" data-tab="home"><span data-ar="→ الرئيسية">← Home</span></a><h2 data-ar="تاريخ ساعاتك">Your hours history</h2></div>
         <div class="tiles" id="tiles"></div>
         <div class="card">
           <div class="card__head">
@@ -149,13 +154,13 @@
           </div>
           <div class="chart-filter" id="chartFilter">
             <button type="button" class="chip chip--on" data-range="all" data-ar="الكل">All</button>
-            <button type="button" class="chip" data-range="30">30d</button>
-            <button type="button" class="chip" data-range="90">90d</button>
-            <button type="button" class="chip" data-range="365">1y</button>
+            <button type="button" class="chip" data-range="30" data-ar="30 يوم">30d</button>
+            <button type="button" class="chip" data-range="90" data-ar="90 يوم">90d</button>
+            <button type="button" class="chip" data-range="365" data-ar="سنة">1y</button>
             <span class="chart-filter__dates">
-              <input type="date" name="from" aria-label="From date" />
+              <input type="date" name="from" aria-label="From date" data-ar-label="من تاريخ" />
               <span class="muted">→</span>
-              <input type="date" name="to" aria-label="To date" />
+              <input type="date" name="to" aria-label="To date" data-ar-label="لتاريخ" />
             </span>
           </div>
           <div id="chart" class="chart"></div>
@@ -171,25 +176,23 @@
       </section>
     </main>
 
-    <nav class="pt-tabbar" aria-label="Sections">
-      <a href="#home" data-tab="home"><span>🏠</span><em data-ar="الرئيسية">Home</em></a>
-      <a href="#lessons" data-tab="lessons"><span>📚</span><em data-ar="دروسي">Lessons</em></a>
-      <a href="#messages" data-tab="messages"><span>💬<i class="pt-badge" id="barBadge" hidden></i></span><em data-ar="الرسايل">Messages</em></a>
-      <a href="#buy" data-tab="buy"><span>💳</span><em data-ar="اشتري">Buy</em></a>
-      <a href="#progress" data-tab="progress"><span>📈</span><em data-ar="تقدّمي">Progress</em></a>
+    <nav class="pt-tabbar" aria-label="Sections" data-ar-label="الأقسام">
+      <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg><em data-ar="الرئيسية">Home</em></a>
+      <a href="#lessons" data-tab="lessons"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><em data-ar="دروسي">Lessons</em></a>
+      <a href="#messages" data-tab="messages"><span class="pt-tabbar__ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"/></svg><i class="pt-badge" id="barBadge" hidden></i></span><em data-ar="الرسايل">Messages</em></a>
+      <a href="#buy" data-tab="buy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg><em data-ar="اشتري">Buy</em></a>
     </nav>
   </div>
 
-  <a href="#messages" class="pt-fab" id="chatFab" hidden aria-label="Message Ahmed"><span>💬</span><i class="pt-fab__n" id="fabBadge" hidden></i><em data-ar="كلّم أحمد">Message Ahmed</em></a>
   <div class="pt-modal" id="modal" hidden><div class="pt-modal__box" id="modalBox" role="dialog" aria-modal="true"></div></div>
   <div class="pt-toast" id="toast" hidden></div>
 
   <script src="/js/tools/chart.js?v=21"></script>
-  <script src="/js/tools/meetings.js?v=6"></script>
-  <script src="/js/tools/files.js?v=2"></script>
-  <script src="/js/tools/invoice.js?v=5"></script>
-  <script src="/js/tools/quips.js?v=1"></script>
+  <script src="/js/tools/meetings.js?v=7"></script>
+  <script src="/js/tools/files.js?v=3"></script>
+  <script src="/js/tools/invoice.js?v=6"></script>
+  <script src="/js/tools/quips.js?v=2"></script>
   <script src="/js/tools/motion.js?v=1"></script>
-  <script src="/js/tools/portal.js?v=36"></script>
+  <script src="/js/tools/portal.js?v=37"></script>
 </body>
 </html>

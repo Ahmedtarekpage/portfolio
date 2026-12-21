@@ -19,7 +19,7 @@ window.WeekNow = function (X) {
      Today, with its own changes), money in one tap (adds straight to Floosy, no need to open it)
      with what is left to spend today, a quick client meeting, and sticky notes. */
   var nowHost = document.getElementById("nowCard");
-  var FIN = { S: null, rev: "", err: "", RL: null, last: null, busy: false }, CLIENTS = null, noteTimer = null, MEETING = false;
+  var FIN = { S: null, rev: "", err: "", RL: null, last: null, busy: false }, noteTimer = null, MEETING = false;
   var NOTE_COLORS = ["#FFE58F", "#FFB3C7", "#B8F2C9", "#B3D4FF", "#FFC78F", "#D9C2FF"];
   /* The board, the folders and the reminders come from the saved document: anything that is not text is checked
      before it goes into the page (a colour is a #hex colour, a number is a number, an id is letters and digits). */
@@ -90,10 +90,11 @@ window.WeekNow = function (X) {
       if (!r.ok) throw new Error("x"); S.tx = body.tx; FIN.rev = r.headers.get("X-Rev") || FIN.rev; FIN.last = null; FIN.busy = false; note(T("Undone", "اتلغى")); renderNow();
     }).catch(function () { FIN.busy = false; finLoad(); });
   }
-  function clientsLoad() {
-    if (LOCAL || CLIENTS) return;
-    fetch("/api/clients", { cache: "no-store" }).then(function (r) { if (r.status === 401) signedOut(); return r.ok ? r.json() : null; })
-      .then(function (d) { CLIENTS = d && Array.isArray(d.clients) ? d.clients.map(function (c) { return { id: c.id, name: c.name }; }) : []; renderNow(); }).catch(function () {});
+  /* The Quick meeting's clients: week.js's list (GET /api/clients), archived ones left out, each with the hours they
+     have free (audit G3). It is read again when the page comes back (week.js, visibilitychange) and after a booking. */
+  function clientsLoad(force) {
+    if (LOCAL || !X.loadClients) return;
+    X.loadClients(force === true).then(function () { renderNow(); });
   }
   /* What is on today, from Today (with today's own changes), prayers and meetings. The blocks tied to a prayer get
      today's times here (anchorRows), not from the week card's last drawing; a block the prayer leaves no room for,
@@ -568,7 +569,7 @@ window.WeekNow = function (X) {
     // 4) quick meeting
     var meetHtml = '<section class="nw nw--meet"><div class="nw__k">🤝 ' + esc(T("Quick meeting", "ميعاد سريع")) + "</div>" +
       (LOCAL ? '<p class="muted">' + esc(T("Meetings are added on the live site.", "المواعيد بتتضاف على الموقع نفسه.")) + "</p>" :
-        '<form class="nw__form" data-meetnow><select name="client" required><option value="">' + esc(CLIENTS ? T("Client…", "العميل…") : T("Loading clients…", "بحمّل العملاء…")) + "</option>" + (CLIENTS || []).map(function (c) { return '<option value="' + num(c.id) + '">' + esc(c.name) + "</option>"; }).join("") + "</select>" +
+        '<form class="nw__form" data-meetnow><select name="client" required aria-label="' + esc(T("Client", "العميل")) + '"><option value="">' + esc(X.clients ? T("Client…", "العميل…") : T("Loading clients…", "بحمّل العملاء…")) + "</option>" + (X.clients || []).map(function (c) { return '<option value="' + num(c.id) + '">' + esc(X.cliLabel ? X.cliLabel(c) : c.name) + "</option>"; }).join("") + "</select>" +
         '<input name="date" type="date" value="' + iso(new Date()) + '" required><input name="time" type="time" required><select name="dur"><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>1 h</option><option value="90">1 h 30</option></select>' +
         '<input name="topic" type="text" maxlength="120" placeholder="' + esc(T("Topic (optional)", "الموضوع (اختياري)")) + '"><button class="btn btn--primary btn--sm" type="submit"' + (MEETING ? " disabled aria-busy=\"true\"" : "") + ">" + esc(MEETING ? T("Adding…", "بضيف…") : T("Add meeting", "ضيف الميعاد")) + "</button></form>" +
         '<p class="muted nw__hint">' + esc(T("It goes to that client's page, into Today/Tomorrow with " + PREP + " min of prep, and to Google Calendar.", "بيروح لصفحة العميل، وللنهارده/بكرة ومعاه " + PREP + " دقيقة تحضير، ولجوجل كالندر.")) + "</p>") + "</section>";
@@ -602,7 +603,7 @@ window.WeekNow = function (X) {
       mi("data-block", "🔒", T("Lock / unlock selected", "اقفل / افتح المختار"), "<kbd>L</kbd>") +
       mi("data-b-arrange", "✨", T("Auto arrange", "رتّب")) +
       mi("data-keys", "⌨️", T("Keys", "الاختصارات")) + "</div>";
-    var head = '<h2>⏱️ ' + esc(T("Now", "دلوقتي")) + ' <small class="muted" data-now-clock>' + esc(ap(m)) + '</small></h2><span class="nwp__nav"><a class="btn btn--ghost btn--sm" href="/time">⏱ ' + esc(T("Time", "الوقت")) + "</a>" +
+    var head = '<h2>⏱️ ' + esc(T("Now", "دلوقتي")) + ' <small class="muted" data-now-clock>' + esc(ap(m)) + "</small>" + (X.tzTag ? " " + X.tzTag() : "") + '</h2><span class="nwp__nav"><a class="btn btn--ghost btn--sm" href="/time">⏱ ' + esc(T("Time", "الوقت")) + "</a>" +
       '<span class="nw-more"><button type="button" class="btn btn--ghost btn--sm nw-more__btn" data-more-btn aria-haspopup="menu" aria-expanded="' + moreOpen + '" aria-controls="nwMoreMenu" aria-label="' + esc(T("Menu", "القايمة")) + '" title="' + esc(T("Menu", "القايمة")) + '">⋯</button>' + menu + "</span></span>" +
       (X.sndOpen ? '<div class="sndp nw__form" role="group" aria-label="' + esc(T("Sound and adhan", "الصوت والأذان")) + '"><div class="sndp__top"><label class="al-on"><input type="checkbox" data-sfx-on' + (X.SFX ? " checked" : "") + "> 🔊 " + esc(T("Sound effects (clicks, coins, notes)", "مؤثرات صوتية (كليك، فلوس، نوتس)")) + '</label><button type="button" class="btn btn--ghost btn--sm sndp__x" data-snd aria-label="' + esc(T("Close", "اقفل")) + '">✕</button></div>' + alertBar() +
         '<button type="button" class="btn btn--ghost btn--sm" data-notion-set>📓 ' + esc(nu ? T("Change the Notion link", "غيّر لينك نوشن") : T("Add a Notion link", "ضيف لينك نوشن")) + "</button></div>" : "");
@@ -1643,26 +1644,16 @@ window.WeekNow = function (X) {
       }
       if (f.matches("[data-meetnow]")) {
         if (MEETING) return;
-        var tz2 = ""; try { tz2 = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (x) {}
-        var body = { client_id: +f.elements.client.value, local: f.elements.date.value + "T" + f.elements.time.value, timezone: tz2, duration_min: +f.elements.dur.value, topic: f.elements.topic.value.trim() };
-        if (!body.client_id || !f.elements.time.value) return;
+        var mt = { client_id: +f.elements.client.value, date: f.elements.date.value, time: f.elements.time.value, dur: +f.elements.dur.value, topic: f.elements.topic.value.trim() };
+        if (!mt.client_id || !mt.date || !mt.time || !X.bookMeeting) return;
         if (document.activeElement) document.activeElement.blur();
         MEETING = true; renderNow();
-        /* the server asks first when the time overlaps the day (overlap: true → allow_overlap) or the client's hours
-           do not cover it (beyond: true → beyond_credit), like the Clients page; each yes sends it again */
-        var send = function () {
-          return fetch("/api/sessions?resource=meetings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-            .then(function (r) { if (r.status === 401) { signedOut(); throw new Error("signed out"); } return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, s: r.status, d: d || {} }; }); })
-            .then(function (x) {
-              if (x.ok) return true;
-              if (x.s === 409 && x.d.overlap && !body.allow_overlap) { if (!window.confirm((x.d.error || T("This overlaps your schedule.", "ده متداخل مع جدولك.")) + "\n\n" + T("Book anyway?", "تحجز برضه؟"))) return false; body.allow_overlap = true; return send(); }
-              if (x.s === 409 && x.d.beyond && !body.beyond_credit) { if (!window.confirm(T(x.d.error || "The client's hours don't cover this session. Book it anyway?", "ساعات العميل مش مغطية الجلسة دي. لو حجزت، هتظهر \"مش مدفوعة\" لحد ما يشتري. تحجز برضه؟"))) return false; body.beyond_credit = true; return send(); }
-              window.alert(x.d.error || T("The meeting was not added.", "الميعاد ما اتضافش.")); return false;
-            });
-        };
-        send().then(function (ok) {
+        /* week.js bookMeeting (the same path as /time's 🤝 Client meeting): the server asks first when it overlaps the
+           day or the client's hours don't cover it, refuses an archived client (a clear message, the list is read
+           again), keeps the client's own zone, and a client_key per tap so a retried send is booked once */
+        X.bookMeeting(mt).then(function (ok) {
           MEETING = false;
-          if (ok) { note(T("Meeting added ✓", "الميعاد اتضاف ✓")); formForget("meet"); f.reset(); loadMeetings(); setTimeout(gcSync, 1500); }
+          if (ok) { note(T("Meeting added ✓", "الميعاد اتضاف ✓")); formForget("meet"); f.reset(); }
           renderNow();
         }).catch(function () { MEETING = false; if (!gone) window.alert(T("No connection", "مفيش نت")); renderNow(); });
       }

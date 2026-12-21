@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" sizes="96x96" href="/logo/icon-96.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/logo/icon-192.png">
   <link rel="apple-touch-icon" href="/logo/favicon-180.png">
-  <meta name="theme-color" content="#14213D" />
+  <meta name="theme-color" content="#131c31" />
   <script>
     // set the theme before CSS applies, so there's no flash of the wrong theme.
     // One key across /admin, /dashboard and /time; "time-theme" is the key this
@@ -33,12 +33,12 @@
   <script src="js/tools/i18n.js?v=1"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tools/app.css?v=46" />
-  <link rel="stylesheet" href="css/tools/go.css?v=19" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/tools/app.css?v=47" />
+  <link rel="stylesheet" href="css/tools/go.css?v=20" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js"></script>
-  <link rel="stylesheet" href="css/tools/tide.css?v=58" />
-  <script src="/js/tools/icons.js?v=3" defer></script>
+  <link rel="stylesheet" href="css/tools/tide.css?v=59" />
+  <script src="/js/tools/icons.js?v=4" defer></script>
 </head>
 <body>
 
@@ -85,6 +85,11 @@
 
     <!-- ================= HOME: where to go (owner, 2026-10-16) ================= -->
     <section id="view-home" class="view" hidden>
+      <header class="topbar apphead">
+        <h1 data-ar="الرئيسية">Home</h1>
+        <div class="more"><button type="button" class="btn btn--ghost btn--sm more__btn" data-more-btn aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" data-ar-aria-label="القايمة" title="Menu" data-ar-title="القايمة">⋯</button></div>
+      </header>
+      <section class="wait" id="waitHome" hidden aria-live="polite"></section>
       <div class="go-hero">
         <span class="go-hero__glyph" aria-hidden="true">👋</span>
         <span class="go-doodles" aria-hidden="true"><i>📅</i><i>⏱</i><i>💰</i><i>✨</i><i>🎯</i><i>☕</i></span>
@@ -140,47 +145,18 @@
           <span class="go-home__go" aria-hidden="true" data-ar="←">→</span>
         </a>
       </div>
-      <div class="go-home__more">
-<button type="button" class="btn btn--ghost btn--sm" data-estate-open title="Trusted people, missed lessons, the debts statement" data-ar-title="الأمناء، الحصص اللي فاتت، كشف الديون">🕊 <span data-ar="الأمانة">Estate</span> <b data-estate-count hidden></b></button>
-        <a class="btn btn--ghost btn--sm" href="/dashboard" data-ar="🖋 محتوى الموقع">🖋 Site content</a>
-        <button type="button" class="btn btn--ghost btn--sm go-sound"></button>
-        <button type="button" id="btnLogoutHome" class="btn btn--ghost btn--sm" data-ar="خروج">Log out</button>
-      </div>
-    </section>
+</section>
 
     <!-- ================= CLIENT LIST ================= -->
     <section id="view-list" class="view" hidden>
-      <header class="topbar">
-        <h1><button type="button" id="btnHome" class="btn btn--ghost btn--sm" data-sound="page" data-ar="→ الرئيسية">← Home</button> <span data-ar="العملاء">Clients</span></h1>
-        <div class="topbar__actions">
-          <button id="btnTheme" class="btn btn--ghost btn--sm theme-toggle" aria-label="Toggle light/dark theme" title="Toggle light/dark theme" data-ar-title="بدّل بين الفاتح والغامق">🌙</button>
-          <button id="btnZone" class="btn btn--ghost btn--sm" title="Your time zone and meeting settings" data-ar-title="منطقتك الزمنية وإعدادات الاجتماعات" aria-expanded="false" aria-controls="settingsCard">🌍 <span id="zoneNow">Time zone</span></button>
-          <button type="button" class="btn btn--ghost btn--sm" data-estate-open title="Trusted people, missed lessons, the debts statement" data-ar-title="الأمناء، الحصص اللي فاتت، كشف الديون">🕊 <span data-ar="الأمانة">Estate</span> <b data-estate-count hidden></b></button>
-          <a class="btn btn--ghost btn--sm" href="/time" data-ar="⏱ الوقت">⏱ Time</a>
-          <a class="btn btn--ghost btn--sm" href="/dashboard" data-ar="محتوى الموقع">Site content</a>
-          <button id="btnLogout" class="btn btn--ghost btn--sm" data-ar="خروج">Log out</button>
-        </div>
+      <header class="topbar apphead">
+        <button type="button" id="btnHome" class="btn btn--ghost btn--sm apphead__back" data-sound="page" aria-label="Home" data-ar-aria-label="الرئيسية" title="Home" data-ar-title="الرئيسية"><span aria-hidden="true" class="apphead__arrow">←</span></button>
+        <h1 data-ar="العملاء">Clients</h1>
+        <div class="more"><button type="button" class="btn btn--ghost btn--sm more__btn" data-more-btn aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" data-ar-aria-label="القايمة" title="Menu" data-ar-title="القايمة">⋯</button></div>
       </header>
 
-      <div class="card" id="settingsCard" hidden>
-        <div class="card__head">
-          <h2 data-ar="إعدادات الاجتماعات">Meeting settings</h2>
-          <button type="button" class="iconbtn iconbtn--edit" id="btnCloseSettings" aria-label="Close settings" data-ar-aria-label="اقفل الإعدادات">✕</button>
-        </div>
-        <form id="settingsForm" class="form form--grid">
-          <label><span data-ar="منطقتك الزمنية">Your time zone</span>
-            <select name="timezone"></select>
-          </label>
-          <label><span data-ar="لينك اجتماعاتك المعتاد">Your usual meeting link</span>
-            <input name="default_link" type="url" placeholder="https://meet.google.com/… or https://zoom.us/j/…" data-ar-placeholder="https://meet.google.com/… أو https://zoom.us/j/…" />
-          </label>
-          <label class="span2" id="notifyField" hidden><span data-ar="ابعت نسختي من كل تذكير على">Send my copy of each reminder to</span>
-            <input name="notify_email" type="email" />
-          </label>
-          <p class="span2 form__note" id="mailStatus" hidden></p>
-          <div class="span2"><button type="submit" class="btn btn--primary" data-ar="حفظ الإعدادات">Save settings</button></div>
-        </form>
-      </div>
+
+      <section class="wait" id="waitList" hidden aria-live="polite"></section>
 
       <!-- 👥 clients / 💰 selling (owner, 2026-12-21: what I use every day first, the price setup on its own tab) -->
       <div class="seg seg--big" id="listTabs" role="tablist">
@@ -191,7 +167,7 @@
 
       <section class="agenda" id="agenda" hidden>
         <div class="section-head">
-          <h2 data-ar="📅 الاجتماعات الجاية">📅 Upcoming meetings</h2>
+          <h2 data-ar="📅 الحصص">📅 Lessons</h2>
           <button type="button" class="btn btn--ghost btn--sm" id="btnCalendar" data-sound="open" data-ar="🔗 ضيف على Google Calendar">🔗 Add to Google Calendar</button>
         </div>
         <div class="agenda-bar">
@@ -210,12 +186,16 @@
         <div class="agenda-more"><button type="button" class="btn btn--ghost btn--sm" id="agendaMore" hidden></button></div>
       </section>
 
-      <div class="card inbox" id="inboxCard" hidden></div>
-
-      <div class="card">
-        <details id="addClientBox">
-          <summary class="btn btn--hero"><span class="when-closed" data-ar="+ ضيف عميل">+ Add a client</span><span class="when-open" data-ar="✕ اقفل">✕ Close</span></summary>
-          <form id="addClientForm" class="form" data-wizard data-review-title="Ready to add them?" data-review-title-ar="نضيفه؟">
+      <div class="section-head listhead">
+        <h2><span data-ar="كل العملاء">All clients</span> <span class="count" id="clientCount"></span></h2>
+        <div class="listhead__tools">
+          <input type="search" id="clientSearch" class="search" placeholder="Search name, phone, email or country" data-ar-placeholder="دوّر بالاسم أو التليفون أو الإيميل أو البلد" aria-label="Search clients" data-ar-aria-label="دوّر في العملاء" enterkeyhint="search" />
+          <button type="button" class="btn btn--ghost btn--sm" id="btnAddClient" aria-expanded="false" aria-controls="addClientCard"><span aria-hidden="true">＋</span> <span data-ar="عميل">Client</span></button>
+        </div>
+      </div>
+      <div class="card addclient" id="addClientCard" hidden>
+        <div class="card__head"><h2 data-ar="ضيف عميل">Add a client</h2><button type="button" class="iconbtn" id="btnCloseAddClient" aria-label="Close" data-ar-aria-label="اقفل">✕</button></div>
+        <form id="addClientForm" class="form" data-wizard data-review-title="Ready to add them?" data-review-title-ar="نضيفه؟">
             <fieldset class="go-wiz__step" data-title="What's their name?" data-title-ar="اسمه إيه؟" data-hint="As you'd write it on an invoice." data-hint-ar="زي ما هتكتبه في الفاتورة." data-glyph="👤">
               <label><span data-ar="الاسم">Name</span><input name="name" required maxlength="200" autocomplete="off" /></label>
             </fieldset>
@@ -249,14 +229,6 @@
             </fieldset>
             <div class="go-wiz__actions"><button type="submit" class="btn btn--primary" data-ar="ضيف العميل ✓">Add client ✓</button></div>
           </form>
-        </details>
-      </div>
-
-      <section class="card reqhome" id="reqHome" hidden></section>
-
-      <div class="section-head">
-        <h2><span data-ar="كل العملاء">All clients</span> <span class="count" id="clientCount"></span></h2>
-        <input type="search" id="clientSearch" class="search" placeholder="Search by name, phone, email or country" data-ar-placeholder="دوّر بالاسم أو التليفون أو الإيميل أو البلد" aria-label="Search clients" data-ar-aria-label="دوّر في العملاء" />
       </div>
       <div class="agenda-filter list-filter" id="listFilter" role="group" aria-label="Show clients" data-ar-aria-label="اعرض العملاء"></div>
       <div class="client-grid" id="clientGrid"></div>
@@ -269,23 +241,13 @@
 
     <!-- ================= CLIENT DETAIL ================= -->
     <section id="view-client" class="view" hidden>
-      <header class="topbar">
-        <button id="btnBack" class="btn btn--ghost btn--sm" data-ar="→ العملاء">← Clients</button>
-        <div class="topbar__actions">
-          <button id="btnPreviewClient" class="btn btn--ghost btn--sm" hidden title="See their page exactly as they see it (read-only)" data-ar-title="شوف صفحته زي ما هو شايفها بالظبط (من غير ما يتحفظ حاجة)" data-ar="👁 شوف صفحته">👁 See their page</button>
-          <details class="more" id="clientMore">
-            <summary class="btn btn--ghost btn--sm" aria-label="More" data-ar-aria-label="أكتر">⋯</summary>
-            <div class="more__menu">
-          <button id="btnShare" class="btn btn--ghost btn--sm" title="Copy the link to this client's page (they book, pay, cancel and chat there)" data-ar-title="انسخ لينك صفحة العميل (بيحجز ويدفع ويلغي ويكلّمك منها)" data-ar="🔗 لينك صفحة العميل">🔗 Client page link</button>
-          <button id="btnRevokeShare" class="btn btn--ghost btn--sm" hidden title="Close the client's page link" data-ar-title="اقفل لينك صفحة العميل" data-ar="اقفل اللينك">Close link</button>
-          <button id="btnEditClient" class="btn btn--ghost btn--sm" data-ar="✏️ تعديل بياناته">✏️ Edit details</button>
-          <button id="btnArchiveClient" class="btn btn--ghost btn--sm" data-ar="📦 أرشفة">📦 Archive</button>
-          <button id="btnDeleteClient" class="btn btn--danger btn--sm" data-ar="🗑 مسح">🗑 Delete</button>
-            </div>
-          </details>
-        </div>
+      <header class="topbar apphead">
+        <button type="button" id="btnBack" class="btn btn--ghost btn--sm apphead__back" data-sound="page" aria-label="Back to clients" data-ar-aria-label="ارجع للعملاء" title="Clients" data-ar-title="العملاء"><span aria-hidden="true" class="apphead__arrow">←</span></button>
+        <h1 id="cName"></h1>
+        <div class="more"><button type="button" class="btn btn--ghost btn--sm more__btn" data-more-btn aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" data-ar-aria-label="القايمة" title="Menu" data-ar-title="القايمة">⋯</button></div>
       </header>
 
+      <!-- the first screen of a client: who, where their hours stand, and the four things I do most -->
       <div class="card client-hero">
         <div class="client-head">
           <button type="button" class="avatar-upload" id="btnPhoto" title="Upload a photo" aria-label="Upload a photo">
@@ -293,10 +255,13 @@
             <span class="avatar-upload__badge" aria-hidden="true">📷</span>
           </button>
           <input id="photoInput" type="file" accept="image/*" hidden />
-          <div>
-            <h1 id="cName"></h1>
-            <div id="cMeta" class="client-chips"></div>
-            <button type="button" class="linklike avatar-remove" id="btnRemovePhoto" hidden data-ar="شيل الصورة">Remove photo</button>
+          <div class="client-head__txt">
+            <p class="balance-line" id="cBalance"></p>
+            <details class="client-info" id="clientInfo">
+              <summary data-ar="التفاصيل">Details</summary>
+              <div id="cMeta" class="client-chips"></div>
+              <button type="button" class="linklike avatar-remove" id="btnRemovePhoto" hidden data-ar="شيل الصورة">Remove photo</button>
+            </details>
           </div>
         </div>
         <form id="editClientForm" class="form" data-wizard data-review-title="Edit client" data-review-title-ar="تعديل العميل" data-review-hint="Tap Change on anything you want to fix, then save." data-review-hint-ar="دوس «تغيير» على أي حاجة عايز تصلحها، وبعدين احفظ." hidden>
@@ -338,8 +303,6 @@
         </form>
       </div>
 
-      <div class="tiles" id="tiles"></div>
-
       <!-- ⚡ the four things I do most, one tap each (owner, 2026-12-21) -->
       <div class="quick" id="quickBar">
         <button type="button" class="quick__b" data-quick-act="book"><b>📅</b><span data-ar="احجز حصة">Book a lesson</span></button>
@@ -347,22 +310,24 @@
         <button type="button" class="quick__b" data-quick-act="hours"><b>➕</b><span data-ar="ضيف ساعات">Add hours</span></button>
         <button type="button" class="quick__b" data-quick-act="chat"><b>💬</b><span data-ar="ابعتله رسالة">Message</span><i class="quick__n" id="quickChatN" hidden></i></button>
       </div>
+      <section class="wait wait--client" id="waitClient" hidden aria-live="polite"></section>
       <div class="seg seg--big ctabs" id="clientTabs" role="tablist">
         <button type="button" data-ctab="lessons" aria-pressed="true" data-ar="📅 الحصص">📅 Lessons</button>
-        <button type="button" data-ctab="hours" aria-pressed="false" data-ar="⏱ الساعات والفلوس">⏱ Hours</button>
+        <button type="button" data-ctab="hours" aria-pressed="false" data-ar="⏱ الساعات">⏱ Hours</button>
         <button type="button" data-ctab="portal" aria-pressed="false"><span data-ar="💬 الرسايل">💬 Messages</span> <i class="quick__n" id="tabPortalN" hidden></i></button>
       </div>
+
+      <div class="tiles" id="tiles" data-in-tab="hours"></div>
 
       <div class="card aportal" id="portalCard" data-in-tab="portal"></div>
 
 
       <div class="card" id="meetingsCard" data-in-tab="lessons">
         <div class="card__head">
-          <h2 data-ar="الاجتماعات">Meetings</h2>
+          <h2 data-ar="الحصص">Lessons</h2>
           <div class="card__tools">
             <button type="button" class="btn btn--ghost btn--sm gsync" id="btnGsync" hidden>📅 Google</button>
             <button type="button" class="btn btn--ghost btn--sm" id="btnLinkAll" hidden data-ar="🔗 غيّر اللينك للكل">🔗 Change link for all</button>
-            <button type="button" class="btn btn--ghost btn--sm" id="btnNewMeeting" data-ar="+ احجز اجتماع">+ Schedule a meeting</button>
           </div>
         </div>
         <form id="linkAllForm" class="form link-all" hidden>
@@ -470,9 +435,9 @@
           </div>
         </form>
         <div class="meet-list" id="meetingsUpcoming"></div>
-        <p class="muted" id="meetingsEmpty" hidden data-ar="مفيش حاجة محجوزة لسه.">Nothing scheduled yet.</p>
+        <p class="muted" id="meetingsEmpty" hidden data-ar="مفيش حاجة محجوزة لسه — «احجز حصة» من فوق.">Nothing booked yet — use “Book a lesson” above.</p>
         <details id="meetingsPastBox" class="meet-past" hidden>
-          <summary class="btnish" id="meetingsPastSummary">Earlier meetings</summary>
+          <summary class="btnish" id="meetingsPastSummary">Earlier lessons</summary>
           <div class="meet-list" id="meetingsPast"></div>
         </details>
       </div>
@@ -504,24 +469,28 @@
 
       <div class="cols cols--one">
         <div class="card" data-in-tab="hours" id="packagesCard">
-          <div class="card__head"><h2 data-ar="الساعات المشتراة">Hours purchased</h2><button type="button" class="btn btn--ghost btn--sm" data-unfold="addPackageForm" data-ar="+ ضيف ساعات">+ Add hours</button></div>
-          <form id="addPackageForm" hidden class="form" data-wizard data-review-title="Add these hours?" data-review-title-ar="نضيف الساعات دي؟">
-            <fieldset class="go-wiz__step" data-title="How many hours?" data-title-ar="كام ساعة؟" data-glyph="⏱">
-              <label><span data-ar="الساعات">Hours</span><input name="hours" type="number" min="0.5" step="0.5" required data-quick="1,5,10,20" data-quick-suffix="h" data-quick-suffix-ar="س" /></label>
-            </fieldset>
-            <fieldset class="go-wiz__step" data-title="What did they pay?" data-title-ar="دفع كام؟" data-glyph="💰" data-optional data-two>
-              <label><span data-ar="المبلغ المدفوع">Amount paid</span><input name="amount_paid" type="number" min="0" step="0.01" /></label>
-              <label><span data-ar="العملة">Currency</span><input name="currency" value="USD" maxlength="8" data-quick="USD,EUR,EGP,AED,SAR" /></label>
-            </fieldset>
-            <fieldset class="go-wiz__step" data-title="When, and for how long?" data-title-ar="إمتى، ولمدة قد إيه؟" data-hint="The hours expire after this many months." data-hint-ar="الساعات بتنتهي بعد عدد الشهور ده." data-glyph="📅" data-two>
-              <label><span data-ar="تاريخ الشراء">Purchase date</span><input name="purchased_at" type="date" required /></label>
-              <label><span data-ar="صالحة لمدة (شهور)">Valid for (months)</span><input name="months" type="number" min="1" max="24" value="1" data-quick="1,2,3,6,12" data-quick-suffix=" mo" data-quick-suffix-ar=" شهر" /></label>
-            </fieldset>
-            <fieldset class="go-wiz__step" data-title="Proof and a note" data-title-ar="الإثبات وملاحظة" data-hint="A payment screenshot or PDF, max 3 MB." data-hint-ar="سكرين شوت الدفع أو PDF، بحد أقصى 3 ميجا." data-glyph="📎" data-optional>
-              <label><span data-ar="سكرين شوت الدفع">Payment screenshot</span><input name="proof" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" data-drop="Drop the payment screenshot here" data-drop-ar="ارمي سكرين شوت الدفع هنا" data-drop-hint="An image or a PDF · up to 3 MB" data-drop-hint-ar="صورة أو PDF · لحد 3 ميجا" /></label>
-              <label><span data-ar="ملاحظة">Note</span><input name="note" /></label>
-            </fieldset>
-            <div class="go-wiz__actions"><button type="submit" class="btn btn--primary" data-ar="ضيف الساعات ✓">Add hours ✓</button></div>
+          <div class="card__head"><h2 data-ar="الساعات المشتراة">Hours bought</h2></div>
+          <!-- ➕ add hours on one screen (owner, 2026-12-21): hours, what was paid, the currency; the rest under "More" -->
+          <form id="addPackageForm" hidden class="form addh">
+            <h3 class="addh__title" data-ar="➕ ضيف ساعات">➕ Add hours</h3>
+            <label class="addh__hours"><span data-ar="كام ساعة؟">How many hours?</span><input name="hours" type="number" min="0.5" step="0.5" required inputmode="decimal" data-quick="1,5,10,20" data-quick-suffix="h" data-quick-suffix-ar="س" /></label>
+            <div class="addh__pay">
+              <label><span data-ar="دفع كام">Amount paid</span><input name="amount_paid" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" /></label>
+              <label><span data-ar="العملة">Currency</span><select name="currency"><option>AED</option><option>USD</option><option>EUR</option><option>GBP</option><option>SAR</option><option>EGP</option><option>KWD</option><option>QAR</option><option>OMR</option><option>BHD</option><option>JOD</option></select></label>
+            </div>
+            <details class="addh__more">
+              <summary data-ar="أكتر: التاريخ، الصلاحية، الإثبات، ملاحظة">More: date, valid for, proof, note</summary>
+              <div class="addh__grid">
+                <label><span data-ar="تاريخ الشراء">Bought on</span><input name="purchased_at" type="date" required /></label>
+                <label><span data-ar="صالحة لمدة (شهور)">Valid for (months)</span><input name="months" type="number" min="1" max="24" value="1" data-quick="1,2,3,6,12" data-quick-suffix=" mo" data-quick-suffix-ar=" شهر" /></label>
+                <label class="span2"><span data-ar="ملاحظة">Note</span><input name="note" maxlength="500" /></label>
+                <label class="span2"><span data-ar="سكرين شوت الدفع">Payment screenshot</span><input name="proof" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" data-drop="Drop the payment screenshot here" data-drop-ar="ارمي سكرين شوت الدفع هنا" data-drop-hint="An image or a PDF · up to 3 MB" data-drop-hint-ar="صورة أو PDF · لحد 3 ميجا" /></label>
+              </div>
+            </details>
+            <div class="form__actions">
+              <button type="submit" class="btn btn--primary" id="btnAddHours" data-ar="ضيف الساعات ✓">Add hours ✓</button>
+              <button type="button" class="btn btn--ghost" data-fold="addPackageForm" data-ar="إلغاء">Cancel</button>
+            </div>
           </form>
           <div class="table-scroll">
             <table class="table" id="packagesTable">
@@ -532,7 +501,7 @@
         </div>
 
         <div class="card" data-in-tab="lessons" id="sessionsCard">
-          <div class="card__head"><h2 data-ar="الحصص اللي اتعملت">Lessons done</h2><button type="button" class="btn btn--ghost btn--sm" data-unfold="addSessionForm" data-ar="+ سجّل حصة">+ Record a lesson</button></div>
+          <div class="card__head"><h2 data-ar="الحصص اللي اتسجّلت">Lessons recorded</h2></div>
           <form id="addSessionForm" hidden class="form" data-wizard data-review-title="Record it?" data-review-title-ar="نسجّلها؟">
             <fieldset class="go-wiz__step" data-title="When, and how long?" data-title-ar="إمتى، وقد إيه؟" data-glyph="🗓" data-two>
               <label><span data-ar="التاريخ">Date</span><input name="session_date" type="date" required /></label>
@@ -544,7 +513,7 @@
             </fieldset>
             <div class="go-wiz__actions">
               <button type="submit" class="btn btn--primary" id="btnSessionSubmit" data-ar="سجّل الجلسة">Record session</button>
-              <button type="button" class="btn btn--ghost" id="btnCancelEdit" hidden data-ar="إلغاء التعديل">Cancel edit</button>
+              <button type="button" class="btn btn--ghost" id="btnCancelEdit" data-ar="إلغاء">Cancel</button>
             </div>
           </form>
           <div class="table-scroll">
@@ -579,6 +548,54 @@
       <div class="dialog__actions"><button type="button" class="btn btn--ghost" id="calClose" data-ar="تمام">Done</button></div>
     </dialog>
 
+      <dialog class="dialog setdlg" id="settingsCard" aria-labelledby="settingsTitle">
+      <div class="card__head">
+        <h2 id="settingsTitle" data-ar="منطقتك الزمنية والاجتماعات">Time zone &amp; meetings</h2>
+        <button type="button" class="iconbtn iconbtn--edit" id="btnCloseSettings" aria-label="Close settings" data-ar-aria-label="اقفل الإعدادات">✕</button>
+      </div>
+      <form id="settingsForm" class="form form--grid">
+        <label><span data-ar="منطقتك الزمنية">Your time zone</span>
+          <select name="timezone"></select>
+        </label>
+        <label><span data-ar="لينك اجتماعاتك المعتاد">Your usual meeting link</span>
+          <input name="default_link" type="url" placeholder="https://meet.google.com/… or https://zoom.us/j/…" data-ar-placeholder="https://meet.google.com/… أو https://zoom.us/j/…" />
+        </label>
+        <label class="span2" id="notifyField" hidden><span data-ar="ابعت نسختي من كل تذكير على">Send my copy of each reminder to</span>
+          <input name="notify_email" type="email" />
+        </label>
+        <p class="span2 form__note" id="mailStatus" hidden></p>
+        <div class="span2"><button type="submit" class="btn btn--primary" data-ar="حفظ الإعدادات">Save settings</button></div>
+      </form>
+    </dialog>
+
+    <!-- ⋯ one menu for every view (the same pattern as /time): JS puts it under whichever ⋯ was pressed -->
+    <div class="more__menu" id="moreMenu" role="menu" hidden>
+      <div class="more__grp" data-only="client">
+        <button type="button" role="menuitem" class="more__item" id="btnPreviewClient" hidden><span aria-hidden="true">👁</span><span data-ar="شوف صفحته">See their page</span></button>
+        <button type="button" role="menuitem" class="more__item" id="btnShare"><span aria-hidden="true">🔗</span><span data-ar="ابعت لينك صفحته">Send their page link</span></button>
+        <button type="button" role="menuitem" class="more__item" id="btnEditClient"><span aria-hidden="true">✏️</span><span data-ar="عدّل بياناته">Edit details</span></button>
+        <button type="button" role="menuitem" class="more__item" id="btnArchiveClient"><span aria-hidden="true">📦</span><span class="more__txt" data-ar="أرشفة">Archive</span></button>
+        <button type="button" role="menuitem" class="more__item" id="btnRevokeShare" hidden data-tone="bad"><span aria-hidden="true">⛔</span><span data-ar="اقفل لينك صفحته">Close their page link</span></button>
+        <button type="button" role="menuitem" class="more__item" id="btnDeleteClient" data-tone="bad"><span aria-hidden="true">🗑</span><span data-ar="امسح العميل">Delete client</span></button>
+        <hr class="more__sep" />
+      </div>
+      <button type="button" role="menuitem" class="more__item" data-more="settings"><span aria-hidden="true">🌍</span><span><span data-ar="المنطقة الزمنية والاجتماعات">Time zone &amp; meetings</span> <small class="muted" id="zoneNow"></small></span></button>
+      <button type="button" role="menuitem" class="more__item" data-more="calendar"><span aria-hidden="true">📅</span><span data-ar="حصصك في تقويمك">Lessons in your calendar</span></button>
+      <button type="button" role="menuitem" class="more__item" data-estate-open><span aria-hidden="true">🕊</span><span data-ar="الأمانة">Estate</span> <b class="more__n" data-estate-count hidden></b></button>
+      <a role="menuitem" class="more__item" href="/dashboard"><span aria-hidden="true">🖋</span><span data-ar="محتوى الموقع">Site content</span></a>
+      <hr class="more__sep" />
+      <button type="button" role="menuitem" class="more__item" data-more="lang"><span aria-hidden="true">🌐</span><span class="more__lang">عربي</span></button>
+      <button type="button" role="menuitem" class="more__item" data-more="sound"><span aria-hidden="true" class="more__ico">🔊</span><span class="more__txt"></span></button>
+      <button type="button" role="menuitem" class="more__item" data-more="theme"><span aria-hidden="true" class="more__ico">🌙</span><span class="more__txt"></span></button>
+      <button type="button" role="menuitem" class="more__item more__item--keys" data-more="keys"><span aria-hidden="true">⌨️</span><span data-ar="الاختصارات">Keys</span></button>
+      <hr class="more__sep" />
+      <button type="button" role="menuitem" class="more__item" data-more="logout" data-tone="bad"><span aria-hidden="true">🚪</span><span data-ar="خروج">Log out</span></button>
+    </div>
+    <div class="topbar__actions" id="topActions" hidden>
+      <button id="btnTheme" class="btn btn--ghost btn--sm theme-toggle" aria-label="Toggle light/dark theme" title="Toggle light/dark theme" data-ar-title="بدّل بين الفاتح والغامق">🌙</button>
+      <button id="btnLogout" class="btn btn--ghost btn--sm" data-ar="خروج">Log out</button>
+    </div>
+
     <dialog id="clockDialog" class="dialog clockdlg" aria-label="Pick a time"></dialog>
     <dialog id="bookDialog" class="dialog bookdlg" aria-labelledby="bookTitle"></dialog>
     <dialog id="askDialog" class="dialog" aria-labelledby="askTitle">
@@ -587,23 +604,23 @@
       <div class="dialog__actions" id="askActions"></div>
     </dialog>
 
-    <p id="toast" class="toast" hidden></p>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
   <script>I18N.apply(document);</script>
 
 
   <script src="js/tools/chart.js?v=22"></script>
-  <script src="js/tools/theme.js?v=5"></script>
-  <script src="js/tools/meetings.js?v=6"></script>
-  <script src="js/tools/go.js?v=6"></script>
+  <script src="js/tools/theme.js?v=6"></script>
+  <script src="js/tools/meetings.js?v=7"></script>
+  <script src="js/tools/go.js?v=7"></script>
   <script src="js/tools/country.js?v=2"></script>
-  <script src="js/tools/files.js?v=3"></script>
-  <script src="js/tools/invoice.js?v=3"></script>
-  <script src="js/tools/quips.js?v=1"></script>
+  <script src="js/tools/files.js?v=4"></script>
+  <script src="js/tools/invoice.js?v=4"></script>
+  <script src="js/tools/quips.js?v=2"></script>
   <script src="js/tools/motion.js?v=1"></script>
-  <script src="js/tools/admin.js?v=59"></script>
+  <script src="js/tools/admin.js?v=60"></script>
   <script src="js/tools/phone-cc.js?v=1"></script>
-  <script src="js/tools/estate.js?v=7"></script>
+  <script src="js/tools/estate.js?v=8"></script>
 </body>
 </html>

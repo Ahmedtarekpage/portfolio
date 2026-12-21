@@ -128,15 +128,15 @@
      its drawing stretches to the width of whatever card it sits in. The class is
      "tdi" (not "ti") because Floosy already uses "ti" for its own timeline dots. */
   css.textContent =
-    ".tdi.tdi.tdi{display:inline-block!important;position:relative!important;width:1.15em!important;height:1.15em!important;min-width:0!important;max-width:none!important;flex:none!important;padding:0!important;margin:0;vertical-align:-0.2em;line-height:1!important;background:none!important;--tdi-accent:var(--coral,#FF6B5B)}" +
+    ".tdi.tdi.tdi{display:inline-block!important;position:relative!important;width:1.15em!important;height:1.15em!important;min-width:0!important;max-width:none!important;flex:none!important;padding:0!important;margin:0;vertical-align:-0.2em;line-height:1!important;background:none!important;--tdi-accent:var(--ac,var(--coral,#FF6B5B))}" +
     ".tdi.tdi.tdi>svg{display:block!important;position:static!important;width:1.15em!important;height:1.15em!important;max-width:none!important;fill:none!important;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;overflow:visible;animation:none!important;transform:none!important;filter:none!important}" +
     ".tdi>svg .a{stroke:var(--tdi-accent)}" +
-    ".tdi--ok{--tdi-accent:#3aa682}.tdi--warn{--tdi-accent:#d9a441}.tdi--bad{--tdi-accent:#e2586a}" +
+    ".tdi--ok{--tdi-accent:var(--good,#3aa682)}.tdi--warn{--tdi-accent:var(--warn,#d9a441)}.tdi--bad{--tdi-accent:var(--bad,#e2586a)}" +
     ".tdi__src.tdi__src.tdi__src{position:absolute!important;display:block!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;font-size:1px!important;padding:0!important;margin:0!important;border:0!important}" +
     /* on a coral fill the second tone would vanish: draw the whole icon in the writing colour */
     ".btn--primary .tdi,.btn--hero .tdi,.tab--active .tdi,.chip--on .tdi,[aria-pressed='true'] .tdi,.tile--accent .tdi,.msg.me .tdi,.btn.primary .tdi,.main-cta .tdi,.week-day.is-on .tdi{--tdi-accent:currentColor}" +
     /* the desk's icon chips are light in both themes */
-    ".desk-ico .tdi{color:#14213D}" +
+    ".desk-ico .tdi{color:var(--desk-ico-ink,#14213D)}" +
     ".tdi-emo{filter:grayscale(1) sepia(1) saturate(2.400) hue-rotate(-24deg) brightness(1.040)}";
   (document.head || document.documentElement).appendChild(css);
 

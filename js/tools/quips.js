@@ -145,18 +145,18 @@
     st.textContent =
       ".qp{position:fixed;left:20px;bottom:var(--qp-b,24px);z-index:65;display:flex;align-items:flex-end;gap:10px;max-width:min(380px,calc(100vw - 110px));pointer-events:none;font-family:var(--font-ui,system-ui,sans-serif)}" +
       ".qp>*{pointer-events:auto}" +
-      ".qp__me{position:relative;flex:none;width:54px;height:54px;border-radius:50%;background:radial-gradient(circle at 30% 25%,#ffe3ee,#ff8fb3 70%);box-shadow:0 10px 24px -8px rgba(224,69,123,.6);display:grid;place-items:center;transform:translateY(90px) scale(.4) rotate(-25deg);opacity:0;transition:transform .55s cubic-bezier(.2,1.6,.4,1),opacity .2s}" +
+      ".qp__me{position:relative;flex:none;width:54px;height:54px;border-radius:50%;background:radial-gradient(circle at 30% 25%,var(--qp-hi,#ffe3ee),var(--qp-mid,#ff8fb3) 70%);box-shadow:0 10px 24px -8px var(--qp-glow,rgba(224,69,123,.6));display:grid;place-items:center;transform:translateY(90px) scale(.4) rotate(-25deg);opacity:0;transition:transform .55s cubic-bezier(.2,1.6,.4,1),opacity .2s}" +
       ".qp__me img{width:48px;height:48px;object-fit:contain}" +
       ".qp__emo{position:absolute;right:-8px;top:-10px;font-size:1.35rem;transform:scale(0) rotate(-40deg);transition:transform .45s cubic-bezier(.2,1.8,.4,1) .35s;filter:drop-shadow(0 3px 4px rgba(0,0,0,.25))}" +
-      ".qp__b{position:relative;background:#fff;color:#1f1a24;border-radius:20px 20px 20px 6px;padding:12px 34px 12px 14px;font-size:.9rem;line-height:1.45;font-weight:600;box-shadow:0 18px 40px -14px rgba(31,26,36,.45),0 0 0 1.5px rgba(255,92,138,.35);transform-origin:0 100%;transform:scale(.3) translateY(20px);opacity:0;transition:transform .45s cubic-bezier(.2,1.5,.4,1) .12s,opacity .2s .12s;overflow:hidden}" +
-      ".qp__b small{display:block;font-size:.66rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#e0457b;margin-bottom:3px}" +
-      ".qp__t:after{content:'';display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-2px;background:#e0457b;animation:qp-blink .8s steps(1) infinite}" +
+      ".qp__b{position:relative;background:var(--qp-bg,#fff);color:var(--qp-tx,#1f1a24);border-radius:20px 20px 20px 6px;padding:12px 34px 12px 14px;font-size:.9rem;line-height:1.45;font-weight:600;box-shadow:0 18px 40px -14px rgba(31,26,36,.45),0 0 0 1.5px var(--qp-ring,rgba(255,92,138,.35));transform-origin:0 100%;transform:scale(.3) translateY(20px);opacity:0;transition:transform .45s cubic-bezier(.2,1.5,.4,1) .12s,opacity .2s .12s;overflow:hidden}" +
+      ".qp__b small{display:block;font-size:.66rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--qp-ac,#e0457b);margin-bottom:3px}" +
+      ".qp__t:after{content:'';display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-2px;background:var(--qp-ac,#e0457b);animation:qp-blink .8s steps(1) infinite}" +
       ".qp.is-done .qp__t:after{display:none}" +
-      ".qp__x{position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#a39aa8;cursor:pointer;font-size:.8rem}" +
-      ".qp__x:hover{background:#fbe4ec;color:#e0457b}" +
-      ".qp__q{display:block;margin-top:6px;border:0;background:none;padding:0;color:#a39aa8;font:700 .7rem var(--font-ui,system-ui);cursor:pointer}" +
-      ".qp__q:hover{color:#e0457b;text-decoration:underline}" +
-      ".qp__bar{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,#ff8fb3,#e0457b);width:100%;transform-origin:0 50%}" +
+      ".qp__x{position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--qp-mt,#a39aa8);cursor:pointer;font-size:.8rem}" +
+      ".qp__x:hover{background:var(--qp-soft,#fbe4ec);color:var(--qp-ac,#e0457b)}" +
+      ".qp__q{display:block;margin-top:6px;border:0;background:none;padding:0;color:var(--qp-mt,#a39aa8);font:700 .7rem var(--font-ui,system-ui);cursor:pointer}" +
+      ".qp__q:hover{color:var(--qp-ac,#e0457b);text-decoration:underline}" +
+      ".qp__bar{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--qp-mid,#ff8fb3),var(--qp-ac,#e0457b));width:100%;transform-origin:0 50%}" +
       ".qp.is-on .qp__me{transform:none;opacity:1;animation:qp-bob 2.6s ease-in-out .6s infinite}" +
       ".qp.is-on .qp__emo{transform:none;animation:qp-wig 1.4s ease-in-out .9s 2}" +
       ".qp.is-on .qp__b{transform:none;opacity:1}" +
@@ -173,6 +173,7 @@
     document.head.appendChild(st);
   }
 
+  function tr(en, ar) { return window.T ? window.T(en, ar) : en; }
   function hide() {
     if (!box) return;
     var b = box; box = null; clearTimeout(hideT); clearInterval(typeT);
@@ -187,7 +188,7 @@
     for (var i = 0; i < 8; i++) { var a = i / 8 * Math.PI * 2; sparks += '<i class="qp__spark" style="background:' + cols[i % cols.length] + ";--dx:" + Math.round(Math.cos(a) * 46) + "px;--dy:" + Math.round(Math.sin(a) * 46) + 'px"></i>'; }
     el.innerHTML = '<div class="qp__me">' + sparks + '<img src="/assets/ahmed-logo-192.png" alt="" /><span class="qp__emo">' + line[0] + "</span></div>" +
       '<div class="qp__b"><small>' + (who === "admin" ? "Ya basha" : "Ahmed says") + '</small><span class="qp__t"></span>' +
-      '<button type="button" class="qp__q">🤫 Quiet please</button><button type="button" class="qp__x" aria-label="Close">✕</button><i class="qp__bar"></i></div>';
+      '<button type="button" class="qp__q">🤫 ' + tr("Quiet please", "كفاية كده") + '</button><button type="button" class="qp__x" aria-label="' + tr("Close", "اقفل") + '">✕</button><i class="qp__bar"></i></div>';
     document.body.appendChild(el); box = el;
     el.querySelector(".qp__x").onclick = hide;
     el.querySelector(".qp__q").onclick = function () { try { localStorage.setItem("quips", "off"); } catch (e) {} hide(); };
@@ -212,6 +213,8 @@
       o = o || {}; who = o.who || who; bottom = o.bottom || bottom;
       // after a quiet spell, a line from the idle list
       var arm = function () { clearTimeout(idleT); idleT = setTimeout(function () { if (!document.hidden) Quips.say("idle"); arm(); }, o.idleMs || 150000); };
+      // idle: false — a page that wants only the lines it asks for (the admin: one on Home per visit)
+      if (o.idle === false) return;
       ["pointerdown", "keydown", "scroll"].forEach(function (e) { window.addEventListener(e, arm, { passive: true }); });
       arm();
     },

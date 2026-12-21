@@ -26,8 +26,10 @@
 import crypto from "node:crypto";
 import { json, safeEqual, sign, verifyToken } from "./util.js";
 import { computeClient } from "./hours.js";
-import { getSettings, adminZone, todayIn, dayIn, isZone, shape, clashesFor, busyBetween, zonedToUtc, tombstone, planSeries, creditFor } from "./meetings.js";
-import { toBuf } from "./files.js";
+import { getSettings, adminZone, todayIn, dayIn, isZone, shape, clashesFor, busyBetween, zonedToUtc, tombstone, planSeries, creditFor, lessonDay, heldMeetings } from "./meetings.js";
+import { toBuf, ownerOf } from "./files.js";
+import { kickGoogle } from "./gcal.js";
+import { suggestFloosyAdd } from "./suggestions.js";
 import { mailConfig, renderEmail, renderText, sendBatch, parseFrom } from "./mail.js";
 import { push, savePush, pushKey } from "./push.js";
 
@@ -78,8 +80,18 @@ async function mail(to, subject, heading, body, cta) {
     await sendBatch([{ from, to: [to], reply_to: cfg.replyTo, subject, html: renderEmail({ ...fields, siteUrl: SITE(), kicker: "Your lessons" }), text: renderText(fields) }]);
   } catch (e) { console.error("portal mail", e); }
 }
-async function mailAdmin(sql, subject, body, clientId) {
+/** Ahmed hears of what a client did: a push every time, an email at most once per 30 minutes per client (53) —
+ *  except money (force), which always emails. The 30 minutes are claimed before the email goes, so two at once send one. */
+async function mailAdmin(sql, subject, body, clientId, force = false) {
   try { await push(sql, null, { title: subject, body: String(body || "").slice(0, 160), url: `/admin#client/${clientId}`, tag: "admin-" + clientId }); } catch (e) { console.error("push", e); }
+  if (!emailsOn()) return;
+  if (!force && clientId) {
+    const key = "mail_admin:" + clientId, now = new Date().toISOString();
+    const [won] = await sql`INSERT INTO app_settings (key, value) VALUES (${key}, ${now})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value WHERE app_settings.value::timestamptz < now() - interval '30 minutes'
+      RETURNING key`;
+    if (!won) return;
+  }
   const s = await getSettings(sql);
   await mail(s.notify_email_effective, subject, subject, body, { label: "Open in admin", url: `${SITE()}/admin#client/${clientId}` });
 }
@@ -150,8 +162,9 @@ function chatKind(name, head) {
 }
 const INLINE = /^(image\/(jpeg|png|webp|gif)|application\/pdf|audio\/|video\/)/;
 const MAX_DB_FILE = 20 * 1024 * 1024;
-async function checkChatUpload(sql, id, name) {
-  if (!/^[\w-]{16,64}$/.test(String(id || ""))) return "The upload was not found";
+async function checkChatUpload(sql, rawId, name, owner) {
+  const id = ownerOf(owner, rawId);   // only the pieces this side sent (49)
+  if (!id) return "The upload was not found";
   const [st] = await sql`SELECT count(*)::int AS n, max(idx) AS last, coalesce(sum(length(data)), 0)::bigint AS size FROM upload_chunks WHERE upload_id = ${id}`;
   if (!st.n) return "The upload was not found — try again";
   if (st.n !== Number(st.last) + 1) return "Part of the file is missing — try again";
@@ -159,13 +172,13 @@ async function checkChatUpload(sql, id, name) {
   const [first] = await sql`SELECT substring(data from 1 for 8) AS head FROM upload_chunks WHERE upload_id = ${id} AND idx = 0`;
   const k = chatKind(name, toBuf(first.head));
   if (typeof k === "string") return k;
-  return { name, type: k.type, size: Number(st.size) };
+  return { name, type: k.type, size: Number(st.size), id };
 }
 
 const safeName = (n) => clean(n, 160).replace(/[^\w.\- ()؀-ۿ]+/g, "_") || "file";
 
 /** a file for a chat message: { upload_id } (pieces in the database) or { r2_key } (already in R2) */
-async function readAttachment(sql, b, clientId) {
+async function readAttachment(sql, b, clientId, owner) {
   const name = safeName(b.file_name);
   if (b.r2_key) {
     if (!r2cfg()) return { error: "File storage is not set up." };
@@ -176,11 +189,11 @@ async function readAttachment(sql, b, clientId) {
     return { store: "r2", ref: key, name, type: k.type, size: Math.max(0, Math.round(Number(b.file_size) || 0)) };
   }
   if (b.upload_id) {
-    const f = await checkChatUpload(sql, b.upload_id, name);
+    const f = await checkChatUpload(sql, b.upload_id, name, owner);
     if (typeof f === "string") return { error: f };
     const [row] = await sql`INSERT INTO portal_files (data)
-      SELECT string_agg(data, ''::bytea ORDER BY idx) FROM upload_chunks WHERE upload_id = ${b.upload_id} RETURNING id`;
-    await sql`DELETE FROM upload_chunks WHERE upload_id = ${b.upload_id}`;
+      SELECT string_agg(data, ''::bytea ORDER BY idx) FROM upload_chunks WHERE upload_id = ${f.id} RETURNING id`;
+    await sql`DELETE FROM upload_chunks WHERE upload_id = ${f.id}`;
     return { store: "db", ref: String(row.id), name: f.name, type: f.type, size: f.size };
   }
   return null;
@@ -250,26 +263,61 @@ async function rates(sql) {
 
 /* ---------------- hours ---------------- */
 
-async function balanceOf(sql, clientId) {
-  const packages = await sql`SELECT id, hours, purchased_at, expires_at FROM hour_packages WHERE client_id = ${clientId}`;
-  const sessions = await sql`SELECT id, session_date, hours FROM client_sessions WHERE client_id = ${clientId}`;
-  const { totals } = computeClient(packages, sessions, todayIn(adminZone(await getSettings(sql))));
-  const [b] = await sql`SELECT coalesce(sum(duration_min), 0)::int AS min FROM meetings WHERE client_id = ${clientId} AND starts_at > now()`;
-  // requests still waiting for an answer hold their hours too (owner, 2026-12-21), so three requests can't spend one free hour three times;
-  // only while one of their times is still ahead, and a repeating one holds all the lessons it asks for
-  const open = await sql`SELECT duration_min, counter, slots, repeat FROM portal_requests WHERE client_id = ${clientId} AND kind = 'book' AND status IN ('pending', 'countered')`;
-  const bookedH = Number(b.min) / 60;
-  let waiting = 0, all = false;
-  for (const r of open) {
-    const n = heldLessons(r);
-    if (!n) continue;
-    if (n === Infinity) { all = true; continue; }
-    waiting += n * (Number(r.counter && r.counter.duration_min) || r.duration_min) / 60;
+/**
+ * Each client's hours as the portal counts them — the one function for the client page, the booking checks and the
+ * admin's list (G6): bought − used − expired (computeClient, "today" on the client's own calendar, #2), minus the lessons
+ * that hold hours (heldMeetings: still to come, or ended and not logged yet, #4/#10), minus requests still waiting.
+ * ids: the clients. Returns Map(id → totals + { booked, booked_ahead, waiting, room, free }).
+ */
+export async function balancesFor(sql, ids) {
+  const list = [...new Set(ids.map(Number).filter(Boolean))];
+  const out = new Map();
+  if (!list.length) return out;
+  const [clients, packages, sessions, held, open, settings] = await Promise.all([
+    sql`SELECT id, timezone FROM clients WHERE id = ANY(${list}::int[])`,
+    sql`SELECT id, client_id, hours, purchased_at, expires_at FROM hour_packages WHERE client_id = ANY(${list}::int[])`,
+    sql`SELECT id, client_id, session_date, hours FROM client_sessions WHERE client_id = ANY(${list}::int[])`,
+    heldMeetings(sql, list),
+    // requests still waiting for an answer hold their hours too (owner, 2026-12-21), so three requests can't spend one free hour three times;
+    // only while one of their times is still ahead, and a repeating one holds all the lessons it asks for
+    sql`SELECT client_id, duration_min, counter, slots, repeat FROM portal_requests WHERE client_id = ANY(${list}::int[]) AND kind = 'book' AND status IN ('pending', 'countered', 'answering', 'approving')`,
+    getSettings(sql),
+  ]);
+  const by = (rows) => { const m = new Map(); for (const r of rows) { const k = Number(r.client_id); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+  const P = by(packages), S = by(sessions), H = by(held), O = by(open);
+  const tzOf = new Map(clients.map((c) => [Number(c.id), c.timezone]));
+  const admin = adminZone(settings);
+  for (const id of list) {
+    const tz = tzOf.get(id);
+    const { totals } = computeClient(P.get(id) || [], S.get(id) || [], todayIn(isZone(tz) ? tz : admin));
+    const hs = H.get(id) || [];
+    const bookedH = hs.reduce((a, m) => a + Number(m.duration_min) / 60, 0);
+    const aheadH = hs.filter((m) => m.ahead).reduce((a, m) => a + Number(m.duration_min) / 60, 0);
+    let waiting = 0, all = false;
+    for (const r of O.get(id) || []) {
+      const n = heldLessons(r);
+      if (!n) continue;
+      if (n === Infinity) { all = true; continue; }
+      waiting += n * (Number(r.counter && r.counter.duration_min) || r.duration_min) / 60;
+    }
+    // "until my hours run out" promises everything that is left
+    if (all) waiting = Math.max(waiting, totals.available - bookedH);
+    const room = totals.available - bookedH - waiting;
+    out.set(id, { ...totals, booked: bookedH, booked_ahead: aheadH, waiting, room, free: Math.max(0, room) });
   }
-  // "until my hours run out" promises everything that is left
-  if (all) waiting = Math.max(waiting, totals.available - bookedH);
-  const room = totals.available - bookedH - waiting;
-  return { ...totals, booked: bookedH, waiting, room, free: Math.max(0, room) };
+  return out;
+}
+/* One booking step at a time per client (8/16): the balance check and the saving of the request (or the answer to an
+   offer) happen under a short lock, so two sent at the same moment cannot both spend the same free hour. */
+async function lockClient(sql, id) {
+  const [won] = await sql`UPDATE clients SET busy_until = now() + interval '20 seconds' WHERE id = ${id} AND (busy_until IS NULL OR busy_until < now()) RETURNING id`;
+  return !!won;
+}
+const unlockClient = (sql, id) => sql`UPDATE clients SET busy_until = NULL WHERE id = ${id}`.catch(() => {});
+const BUSY = { busy: true, error: "Your last request is still being sent — try again in a moment." };
+
+async function balanceOf(sql, clientId) {
+  return (await balancesFor(sql, [clientId])).get(Number(clientId));
 }
 /** how many lessons a waiting request holds: 0 once every time it offers has passed */
 function heldLessons(r) {
@@ -422,8 +470,29 @@ async function freezeInvoice(sql, paymentId) {
   const seller = { name: ps.biz, address: ps.biz_address, trn: ps.trn, web: "ahmedtarek.tech" };
   await sql`UPDATE portal_payments p SET seller = ${JSON.stringify(seller)}::jsonb,
     promo_code = (SELECT code FROM portal_promos WHERE id = p.promo_id) WHERE id = ${paymentId} AND seller IS NULL`;
+  await assignInvoiceNo(sql, paymentId).catch((e) => console.error("invoice no", e.message));
 }
-const invoiceNo = (p) => `AT-${new Date(p.paid_at || p.created_at).getUTCFullYear()}-${String(p.id).padStart(5, "0")}`;
+/* Invoice numbers (34): AT-YYYY-NNNNN, the year on Dubai's calendar, one after another with no gaps, given once to a
+   real (not test) completed payment. The counter is a row in app_settings per year; it starts after the highest number
+   already shown that year (old invoices keep theirs: db.js stores them). The payment row is locked and checked before
+   the counter moves, so two freezes at once cannot use up a number for nothing. */
+async function assignInvoiceNo(sql, paymentId) {
+  const [p] = await sql`SELECT paid_at, created_at, invoice_no, status, is_test FROM portal_payments WHERE id = ${paymentId}`;
+  if (!p || p.invoice_no || p.status !== "completed" || p.is_test) return p ? p.invoice_no : null;
+  const year = new Date(p.paid_at || p.created_at).toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" }).slice(0, 4);
+  const key = "invoice_seq:" + year, like = `AT-${year}-%`;
+  const [row] = await sql`WITH claim AS (
+      SELECT id FROM portal_payments WHERE id = ${paymentId} AND invoice_no IS NULL AND status = 'completed' AND NOT coalesce(is_test, false) FOR UPDATE
+    ), n AS (
+      INSERT INTO app_settings (key, value)
+        SELECT ${key}, (SELECT coalesce(max(nullif(split_part(invoice_no, '-', 3), '')::int), 0) + 1 FROM portal_payments WHERE invoice_no LIKE ${like})::text FROM claim
+      ON CONFLICT (key) DO UPDATE SET value = greatest(app_settings.value::int + 1, EXCLUDED.value::int)::text
+      RETURNING value
+    )
+    UPDATE portal_payments SET invoice_no = ${"AT-" + year + "-"} || lpad(n.value, 5, '0') FROM n WHERE portal_payments.id = ${paymentId} RETURNING invoice_no`;
+  return row ? row.invoice_no : null;
+}
+const invoiceNo = (p) => p.invoice_no || `AT-${new Date(p.paid_at || p.created_at).getUTCFullYear()}-${String(p.id).padStart(5, "0")}`;
 async function invoiceOf(sql, p) {
   const ps = await portalSettings(sql);
   const [c] = await sql`SELECT name, email, phone FROM clients WHERE id = ${p.client_id}`;
@@ -471,11 +540,19 @@ async function confirmPayment(sql, intentId) {
       ${(p.is_test ? "🧪 TEST (no money) · " : "Paid with Ziina · ") + intentId}) RETURNING id`;
   await sql`UPDATE portal_payments SET package_id = ${pkg.id}, expires_on = (SELECT expires_at FROM hour_packages WHERE id = ${pkg.id}) WHERE id = ${p.id}`;
   await freezeInvoice(sql, p.id);
-  if (p.promo_id) await sql`UPDATE portal_promos SET used = used + 1 WHERE id = ${p.promo_id}`;
+  // the code's use is claimed with its limit in the same step (8/16). The money has already moved, so the hours stay
+  // either way; a code that went over its limit is only told to the admin.
+  let over = false;
+  if (p.promo_id) {
+    const [ok] = await sql`UPDATE portal_promos SET used = used + 1 WHERE id = ${p.promo_id} AND (max_uses IS NULL OR used < max_uses) RETURNING id`;
+    if (!ok) { over = true; await sql`UPDATE portal_promos SET used = used + 1 WHERE id = ${p.promo_id}`; }
+  }
   await log(sql, p.client_id, "paid", { hours: Number(p.hours), amount: Number(p.amount), currency: p.currency });
   const [c] = await sql`SELECT * FROM clients WHERE id = ${p.client_id}`;
+  // 💰 the money can go into Floosy too (G7) — as a suggestion the admin approves or declines, never by itself
+  if (!p.is_test && Number(p.amount) > 0) await suggestFloosyAdd(sql, { id: pkg.id, client_id: p.client_id, hours: p.hours, amount: p.amount, currency: p.currency, date: today }, "ziina").catch((e) => console.error("floosy suggestion", e.message));
   await addMessage(sql, p.client_id, "admin", `✅ Payment received: ${Number(p.hours)}h added to your balance. Thank you!`, null, "system");
-  await mailAdmin(sql, `💳 ${c.name} paid ${Number(p.amount)} ${p.currency} (${Number(p.hours)}h)`, `${Number(p.hours)} hours were added to ${c.name}'s balance.`, c.id);
+  await mailAdmin(sql, `💳 ${c.name} paid ${Number(p.amount)} ${p.currency} (${Number(p.hours)}h)`, `${Number(p.hours)} hours were added to ${c.name}'s balance.${over ? "\n\n⚠️ The promo code on it was already used up when the payment finished." : ""}`, c.id, true);
   await mailClient(c, "Payment received ✓", `${Number(p.hours)} hours added`, `Thank you, ${firstName(c.name)}! ${Number(p.hours)} hours are on your balance now.`);
   return { payment: won, credited: true };
 }
@@ -499,18 +576,31 @@ export async function ziinaWebhook(req, res, sql) {
 
 /* ---------------- calendar for the client (subscribe from Google Calendar) ---------------- */
 
-function icsOf(client, meetings) {
+/* The client's own feed (50): its own key (clients.cal_token), not the page link. meetings: the lessons to show;
+   off: lessons to tell the calendar app are cancelled (G2) — only their time, nothing else. */
+function icsOf(client, meetings, off = []) {
   const t = (d) => new Date(d).toISOString().replace(/[-:]|\.\d{3}/g, "");
   const esc = (s) => String(s || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ahmedtarek.tech//lessons//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     "X-WR-CALNAME:" + esc("Lessons with Ahmed"), "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"];
+  const shown = new Set();
   for (const m of meetings) {
+    shown.add(Number(m.id));
     const s = new Date(m.starts_at), e = new Date(s.getTime() + m.duration_min * 60000);
     lines.push("BEGIN:VEVENT", `UID:lesson-${m.id}@ahmedtarek.tech`, `DTSTAMP:${t(new Date())}`, `DTSTART:${t(s)}`, `DTEND:${t(e)}`,
       "SUMMARY:" + esc("Lesson with Ahmed" + (m.topic ? " — " + m.topic : "")),
-      "DESCRIPTION:" + esc((m.link ? "Join: " + m.link + "\n" : "") + `${SITE()}/c/${client.share_token}`),
+      "DESCRIPTION:" + esc((m.link ? "Join: " + m.link + "\n" : "") + "Your page has the details."),
       ...(m.link ? ["LOCATION:" + esc(m.link)] : []),
+      "SEQUENCE:0", "STATUS:CONFIRMED",
       "BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY", "DESCRIPTION:Lesson soon", "END:VALARM", "END:VEVENT");
+  }
+  for (const m of off) {
+    const id = Number(m.meeting_id || m.id);
+    if (shown.has(id)) continue;
+    shown.add(id);
+    const s = new Date(m.starts_at), e = new Date(s.getTime() + Number(m.duration_min || 60) * 60000);
+    lines.push("BEGIN:VEVENT", `UID:lesson-${id}@ahmedtarek.tech`, `DTSTAMP:${t(new Date())}`, `DTSTART:${t(s)}`, `DTEND:${t(e)}`,
+      "SUMMARY:" + esc("Cancelled"), "SEQUENCE:9", "STATUS:CANCELLED", "END:VEVENT");
   }
   lines.push("END:VCALENDAR");
   return lines.map((l) => (l.length > 74 ? l.match(/.{1,74}/g).join("\r\n ") : l)).join("\r\n") + "\r\n";
@@ -537,8 +627,50 @@ export async function portalSummary(sql, client) {
     requests: requests.map(reqShape),
     unread: u.n,
     payments: payments.map((p) => ({ ...p, hours: Number(p.hours), amount: Number(p.amount) })),
-    calendar_url: `${SITE()}/api/share?token=${encodeURIComponent(client.share_token)}&do=ics`,
+    calendar_url: `${SITE()}/api/share?cal=${encodeURIComponent(await calToken(sql, client))}`,
   };
+}
+
+/** the client's calendar key, made the first time it is needed (50) */
+export async function calToken(sql, client, rotate = false) {
+  if (client.cal_token && !rotate) return client.cal_token;
+  const fresh = crypto.randomBytes(24).toString("base64url");
+  const [row] = rotate
+    ? await sql`UPDATE clients SET cal_token_prev = coalesce(cal_token, cal_token_prev), cal_token = ${fresh} WHERE id = ${client.id} RETURNING cal_token`
+    : await sql`UPDATE clients SET cal_token = coalesce(cal_token, ${fresh}) WHERE id = ${client.id} RETURNING cal_token`;
+  client.cal_token = row ? row.cal_token : fresh;
+  return client.cal_token;
+}
+
+/**
+ * GET /api/share?cal=<key> — the client's calendar feed (50, G2). Their lessons from 30 days back plus "cancelled"
+ * lines for the ones that went (last 60 days). Archived: cancelled lines only, for 60 days, then gone. An old key
+ * (rotated on a password reset) gets cancelled lines only, so a calendar that still reads it empties itself.
+ */
+export async function clientCalendar(req, res, sql) {
+  const key = String(req.query.cal || "").replace(/\.ics$/, "");
+  if (key.length < 24) return json(res, 404, { error: "This calendar link is not valid anymore" });
+  let [c] = await sql`SELECT id, archived_at, cal_token FROM clients WHERE cal_token = ${key}`;
+  let onlyOff = false;
+  if (!c) { [c] = await sql`SELECT id, archived_at, cal_token FROM clients WHERE cal_token_prev = ${key}`; onlyOff = true; }
+  if (!c) return json(res, 404, { error: "This calendar link is not valid anymore" });
+  if (c.archived_at) {
+    if (Date.now() - new Date(c.archived_at).getTime() > 60 * DAY) return json(res, 404, { error: "This calendar link is not valid anymore" });
+    onlyOff = true;
+  }
+  return sendIcs(res, c, await feedRows(sql, c.id, onlyOff));
+}
+async function feedRows(sql, clientId, onlyOff) {
+  const off = await sql`SELECT meeting_id, starts_at, duration_min FROM cancelled_meetings
+    WHERE client_id = ${clientId} AND cancelled_at > now() - interval '60 days' ORDER BY starts_at LIMIT 300`;
+  const live = await sql`SELECT * FROM meetings WHERE client_id = ${clientId} AND starts_at > now() - interval '30 days' ORDER BY starts_at`;
+  // cancelled-only: every lesson the feed ever showed is said to be off, with nothing but its time
+  return onlyOff ? { meetings: [], off: [...live.map((m) => ({ meeting_id: m.id, starts_at: m.starts_at, duration_min: m.duration_min })), ...off] } : { meetings: live, off };
+}
+function sendIcs(res, client, rows) {
+  res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+  res.setHeader("Cache-Control", "private, max-age=600");
+  return res.status(200).send(icsOf(client, rows.meetings, rows.off));
 }
 
 
@@ -582,6 +714,23 @@ export function tempPassword() {
 }
 const goodPass = (pw) => typeof pw === "string" && pw.length >= 8 && pw.length <= 200;
 
+/* wrong passwords per address, across every client page (51): 20 in 15 minutes and that address waits.
+   Kept in this instance's memory — a brake on guessing, on top of each page's own lock. */
+const IP_FAILS = new Map();
+function ipBlocked(ip) {
+  if (!ip) return false;
+  const e = IP_FAILS.get(ip);
+  if (!e || Date.now() - e.at > 15 * 60000) return false;
+  return e.n >= 20;
+}
+function ipFailed(ip) {
+  if (!ip) return;
+  const e = IP_FAILS.get(ip);
+  if (!e || Date.now() - e.at > 15 * 60000) IP_FAILS.set(ip, { n: 1, at: Date.now() });
+  else e.n++;
+  if (IP_FAILS.size > 5000) IP_FAILS.clear();
+}
+
 /** the password screens' calls; returns a response, or null when the call is not one of them */
 export async function clientAuth(req, res, sql, c) {
   const act = String(req.query.do || ""), b = req.body || {}, post = req.method === "POST";
@@ -599,7 +748,6 @@ export async function clientAuth(req, res, sql, c) {
     if (c.pass_hash && passOk(b.password, c.pass_hash)) return json(res, 400, { error: "Pick a new password, not the temporary one." });
     const ver = Number(c.pass_ver || 0) + 1;
     await sql`UPDATE clients SET pass_hash = ${hashPass(b.password)}, pass_ver = ${ver}, pass_temp = false, pass_reset_asked_at = NULL, pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
-    await log(sql, c.id, c.pass_hash ? "pass_changed" : "pass_set");
     setPassCookie(res, c, ver);
     return json(res, 200, { ok: true });
   }
@@ -609,14 +757,17 @@ export async function clientAuth(req, res, sql, c) {
       const mins = Math.ceil((new Date(c.pass_locked_until) - Date.now()) / 60000);
       return json(res, 429, { error: `Too many tries. Wait ${mins} min, or tap “Forgot password”.` });
     }
+    const ip = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "").split(",")[0].trim();
+    if (ipBlocked(ip)) return json(res, 429, { error: "Too many tries from here. Wait 15 min, or tap “Forgot password”." });
     if (!passOk(b.password || "", c.pass_hash)) {
-      const fails = Number(c.pass_fails || 0) + 1;
+      ipFailed(ip);
+      // counted in the database in one step (8), so tries sent at the same moment can't each see the old count
+      const [row] = await sql`UPDATE clients SET pass_fails = coalesce(pass_fails, 0) + 1 WHERE id = ${c.id} RETURNING pass_fails`;
+      const fails = row ? Number(row.pass_fails) : 5;
       if (fails >= 5) await sql`UPDATE clients SET pass_fails = 0, pass_locked_until = now() + interval '15 minutes' WHERE id = ${c.id}`;
-      else await sql`UPDATE clients SET pass_fails = ${fails} WHERE id = ${c.id}`;
       return json(res, 401, { error: fails >= 5 ? "Too many tries. Wait 15 min, or tap “Forgot password”." : "That password is not right." });
     }
     await sql`UPDATE clients SET pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
-    await log(sql, c.id, "login");
     setPassCookie(res, c, Number(c.pass_ver || 0));
     return json(res, 200, { ok: true, must_change: !!c.pass_temp });
   }
@@ -624,7 +775,6 @@ export async function clientAuth(req, res, sql, c) {
     const recent = c.pass_reset_asked_at && Date.now() - new Date(c.pass_reset_asked_at).getTime() < 10 * 60000;
     if (!recent) {
       await sql`UPDATE clients SET pass_reset_asked_at = now() WHERE id = ${c.id}`;
-      await log(sql, c.id, "pass_forgot");
       await mailAdmin(sql, `🔑 ${c.name} forgot their password`, "Open their page in the admin and tap “Reset password” to make a temporary one.", c.id);
     }
     return json(res, 200, { ok: true });
@@ -637,7 +787,8 @@ export async function clientAuth(req, res, sql, c) {
     const ver = Number(c.pass_ver || 0) + 1;
     await sql`UPDATE clients SET pass_hash = ${hashPass(b.password)}, pass_ver = ${ver}, pass_temp = false WHERE id = ${c.id}`;
     setPassCookie(res, c, ver);
-    return json(res, 200, { ok: true });
+    const cal = await calToken(sql, c, true);   // a new password, a new calendar key (50)
+    return json(res, 200, { ok: true, calendar_url: `${SITE()}/api/share?cal=${encodeURIComponent(cal)}` });
   }
   if (act === "auth_logout") {
     res.setHeader("Set-Cookie", `${passCookie(c)}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
@@ -651,12 +802,9 @@ export async function clientPortal(req, res, sql, client) {
   const b = req.body || {};
   const post = req.method === "POST";
 
-  if (act === "ics" && req.method === "GET") {
-    const ms = await sql`SELECT * FROM meetings WHERE client_id = ${client.id} AND starts_at > now() - interval '30 days' ORDER BY starts_at`;
-    res.setHeader("Content-Type", "text/calendar; charset=utf-8");
-    res.setHeader("Cache-Control", "private, max-age=600");
-    return res.status(200).send(icsOf(client, ms));
-  }
+  // the old feed address (the page link + do=ics) leaked the page key: it now only says every lesson is cancelled,
+  // so a calendar still subscribed to it empties itself; the page hands out the new address (calendar_url, 50)
+  if (act === "ics" && req.method === "GET") return sendIcs(res, client, await feedRows(sql, client.id, true));
 
   // a visit, a tab, a tap that tells something (package looked at, booking started …)
   if (act === "track" && post) {
@@ -672,7 +820,7 @@ export async function clientPortal(req, res, sql, client) {
 
   if (act === "push" && post) {
     const ok = await savePush(sql, b.sub, client.id);
-    if (ok) await log(sql, client.id, "push_on");
+    if (ok === "taken") return json(res, 409, { error: "This device is already linked to someone else." });
     return json(res, ok ? 200 : 400, ok ? { ok: true } : { error: "Couldn't turn notifications on." });
   }
   if (act === "manifest" && req.method === "GET") {
@@ -687,7 +835,6 @@ export async function clientPortal(req, res, sql, client) {
   if (act === "invoice" && req.method === "GET") {
     const [p] = await sql`SELECT * FROM portal_payments WHERE id = ${Number(req.query.id) || 0} AND client_id = ${client.id} AND status = 'completed'`;
     if (!p) return json(res, 404, { error: "Invoice not found." });
-    if (!req.preview) await log(sql, client.id, "invoice_view");
     return json(res, 200, { invoice: await invoiceOf(sql, p) });
   }
 
@@ -695,7 +842,6 @@ export async function clientPortal(req, res, sql, client) {
     const c = String(b.currency || "").toUpperCase();
     if (!FX.includes(c)) return json(res, 400, { error: "Unknown currency." });
     await sql`UPDATE clients SET currency = ${c} WHERE id = ${client.id}`;
-    await log(sql, client.id, "currency", { c });
     return json(res, 200, { ok: true });
   }
   // their own clock (owner, 2026-12-21): what they pick on their page is what Ahmed sees too
@@ -735,7 +881,7 @@ export async function clientPortal(req, res, sql, client) {
   }
   if (act === "chat" && post) {
     const text = clean(b.text, 4000);
-    const file = await readAttachment(sql, b, client.id);
+    const file = await readAttachment(sql, b, client.id, `c${client.id}:`);
     if (file && file.error) return json(res, 400, { error: file.error });
     if (!text && !file) return json(res, 400, { error: "Write something first." });
     const m = await addMessage(sql, client.id, "client", text, file);
@@ -780,6 +926,11 @@ export async function clientPortal(req, res, sql, client) {
     const own = slots.filter((s) => { const a = new Date(s.starts_at).getTime(), z = a + duration * 60000;
       return mine.some((m) => m.id !== meetingId && new Date(m.starts_at).getTime() < z && a < new Date(m.starts_at).getTime() + m.duration_min * 60000); });
     if (own.length) return json(res, 409, { error: own.length === slots.length ? "You already have a lesson at that time — pick another." : "One of those times overlaps a lesson you already have — remove it and send again.", own: true });
+    const repeat = kind === "book" ? readRepeatReq(b.repeat) : null;
+    const scope = kind === "reschedule" && b.scope === "following" ? "following" : "one";
+    if (!(await lockClient(sql, client.id))) return json(res, 409, BUSY);
+    let r;
+    try {
     if (kind === "book") {
       const bal = await balanceOf(sql, client.id);
       if (bal.free + 1e-9 < duration / 60) return json(res, 400, { error: `Your free balance is ${bal.free}h — not enough for a ${duration / 60}h lesson. Buy hours first.`, buy: true });
@@ -791,10 +942,9 @@ export async function clientPortal(req, res, sql, client) {
         return json(res, 400, { buy: true, expiry: true, error: ex ? `Your hours expire on ${ex.date} — before that lesson. Pick an earlier time, or buy hours to cover it.` : "Your hours don't cover that date. Pick an earlier time, or buy hours to cover it." });
       }
     }
-    const repeat = kind === "book" ? readRepeatReq(b.repeat) : null;
-    const scope = kind === "reschedule" && b.scope === "following" ? "following" : "one";
-    const [r] = await sql`INSERT INTO portal_requests (client_id, kind, meeting_id, duration_min, tz, slots, note, repeat, scope, late)
+    [r] = await sql`INSERT INTO portal_requests (client_id, kind, meeting_id, duration_min, tz, slots, note, repeat, scope, late)
       VALUES (${client.id}, ${kind}, ${meetingId}, ${duration}, ${tz}, ${JSON.stringify(slots)}::jsonb, ${clean(b.note, 500) || null}, ${repeat ? JSON.stringify(repeat) : null}::jsonb, ${scope}, ${lateMove}) RETURNING *`;
+    } finally { await unlockClient(sql, client.id); }
     await sql`UPDATE clients SET timezone = coalesce(timezone, ${tz}) WHERE id = ${client.id}`;
     await log(sql, client.id, kind === "book" ? "request" : "reschedule", { slots: slots.length, duration });
     // the chat line is the client's own words, so their own clock; Ahmed's email says "their time"
@@ -812,17 +962,37 @@ export async function clientPortal(req, res, sql, client) {
       await sql`UPDATE portal_requests SET status = 'expired', decided_at = now() WHERE id = ${r.id}`;
       return json(res, 400, { error: "That time has already passed — please pick new times.", passed: true });
     }
+    if (b.accept && !(await lockClient(sql, client.id))) { await back(); return json(res, 409, BUSY); }
+    try {
     if (b.accept && r.kind === "book") {
-      const bal = await balanceOf(sql, client.id), dur = Number(r.counter && r.counter.duration_min) || r.duration_min;
+      const bal = await balanceOf(sql, client.id);
       // this request's own hours are already held in "waiting", so they count as free for it
       if (bal.room < -1e-9) { await back(); return json(res, 400, { error: `Your free balance is ${bal.free}h — not enough for this lesson. Buy hours first.`, buy: true }); }
     }
-    try {
+    // the offered day and length are checked against their hours (#5): expiry, and for a move the lesson itself left out
+    if (b.accept && !r.repeat) {
+      const dur = Number(r.counter && r.counter.duration_min) || r.duration_min;
+      const charge = r.kind === "reschedule" && r.late && r.counter && r.counter.charge_late === true;
+      const [old] = r.kind === "reschedule" && r.meeting_id ? await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id} AND client_id = ${client.id}` : [];
+      const cands = [...(charge && old ? [{ date: lessonDay(old) }] : []), { date: dayIn(r.counter.starts_at, r.tz) }];
+      const cf = await creditFor(sql, client.id, cands, dur / 60, old ? [old.id] : []);
+      if (!cf.covered[cands.length - 1]) { await back(); return json(res, 409, { beyond: true, buy: true, error: "Your hours don't cover a lesson on that day (they run out or expire before it). Buy hours first, then accept." }); }
+    }
     if (!b.accept) {
       await sql`UPDATE portal_requests SET status = 'declined_by_client', decided_at = now() WHERE id = ${r.id}`;
       await addMessage(sql, client.id, "client", "❌ The time you offered doesn't work for me.", null, "system");
       await mailAdmin(sql, `❌ ${client.name} said no to the time you offered`, "Open the chat to find another time.", client.id);
       return json(res, 200, { ok: true });
+    }
+    // a late move Ahmed offered to count as a late cancel (6): the old lesson's hours are used, dated on its own day
+    let charged = 0;
+    if (r.kind === "reschedule" && r.late && r.counter && r.counter.charge_late === true && r.meeting_id) {
+      const [old] = await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id} AND client_id = ${client.id}`;
+      if (old) {
+        charged = Math.round(old.duration_min / 15) / 4;
+        await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic, meeting_id)
+          VALUES (${client.id}, ${lessonDay(old)}::date, ${charged}, ${"Moved late (counts like a late cancel)"}, ${null})`;
+      }
     }
     if (r.counter.duration_min && Number(r.counter.duration_min) !== r.duration_min) {
       r.duration_min = Number(r.counter.duration_min);
@@ -834,10 +1004,12 @@ export async function clientPortal(req, res, sql, client) {
     else m = await settle(sql, r, r.counter.starts_at);
     await sql`UPDATE portal_requests SET status = 'approved', chosen = ${r.counter.starts_at}::timestamptz, decided_at = now() WHERE id = ${r.id}`;
     await log(sql, client.id, "accepted_offer");
-    await addMessage(sql, client.id, "client", `✅ Accepted: ${whenIn(r.counter.starts_at, r.tz)} (my time).`, null, "system");
+    kickGoogle(sql);
+    await addMessage(sql, client.id, "client", `✅ Accepted: ${whenIn(r.counter.starts_at, r.tz)} (my time).${charged ? ` (late move: ${charged}h used)` : ""}`, null, "system");
     await mailAdmin(sql, `✅ ${client.name} accepted your time`, whenIn(r.counter.starts_at, r.tz) + " (their time)", client.id);
-    return json(res, 200, { meeting: shape(m) });
+    return json(res, 200, { meeting: shape(m), charged_hours: charged });
     } catch (e) { await back(); throw e; }
+    finally { if (b.accept) await unlockClient(sql, client.id); }
   }
   if (act === "withdraw" && post) {
     await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE id = ${Number(b.request_id) || 0} AND client_id = ${client.id} AND status IN ('pending', 'countered')`;
@@ -850,30 +1022,33 @@ export async function clientPortal(req, res, sql, client) {
     const hoursBefore = (new Date(m.starts_at).getTime() - Date.now()) / 3600000;
     const late = hoursBefore < ps.cancel_hours;
     if (late && !b.accept_loss) return json(res, 409, { error: `Less than ${ps.cancel_hours}h before the lesson: cancelling now uses its ${m.duration_min / 60}h.`, late: true });
+    // claim it first (8/16): only the call that really deletes the lesson goes on to charge for it, so two taps at once
+    // cancel it once. The headstone is written before (it needs the row), and is harmless when the other call won.
+    await tombstone(sql, [{ id: m.id }]);
+    const [gone] = await sql`DELETE FROM meetings WHERE id = ${m.id} AND client_id = ${client.id} RETURNING *`;
+    if (!gone) return json(res, 404, { error: "That lesson was already cancelled." });
     // the rest of the series after this one goes too (only ever the ones still more than the window away — no loss)
     let rest = [];
     if (b.scope === "following" && m.series_id) {
-      rest = await sql`SELECT * FROM meetings WHERE series_id = ${m.series_id} AND client_id = ${client.id} AND id <> ${m.id}
+      const after = await sql`SELECT id FROM meetings WHERE series_id = ${m.series_id} AND client_id = ${client.id}
         AND starts_at > ${new Date(m.starts_at).toISOString()}::timestamptz`;
-      if (rest.length) {
-        const ids = rest.map((x) => Number(x.id));
+      if (after.length) {
+        const ids = after.map((x) => Number(x.id));
         await tombstone(sql, ids.map((id) => ({ id })));
-        await sql`DELETE FROM meeting_files WHERE meeting_id = ANY(${ids}::int[])`;
-        await sql`DELETE FROM meetings WHERE id = ANY(${ids}::int[])`;
+        rest = await sql`DELETE FROM meetings WHERE id = ANY(${ids}::int[]) AND client_id = ${client.id} RETURNING *`;
       }
     }
     // a late cancel uses the hours of every lesson inside the window, not only the first (owner, 2026-12-21),
-    // each dated on its own lesson day and linked to its meeting
-    const charged = late ? [m, ...rest.filter((x) => (new Date(x.starts_at).getTime() - Date.now()) / 3600000 < ps.cancel_hours)] : [];
+    // each dated on its own lesson day (#2) and linked to its meeting
+    const charged = late ? [gone, ...rest.filter((x) => (new Date(x.starts_at).getTime() - Date.now()) / 3600000 < ps.cancel_hours)] : [];
     for (const x of charged) {
-      const day = dayIn(x.starts_at, isZone(x.timezone) ? x.timezone : "UTC");
       await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic, meeting_id)
-        VALUES (${client.id}, ${day}::date, ${x.duration_min / 60}, ${"Cancelled late (less than " + ps.cancel_hours + "h before)"}, ${x.id})`;
+        VALUES (${client.id}, ${lessonDay(x)}::date, ${x.duration_min / 60}, ${"Cancelled late (less than " + ps.cancel_hours + "h before)"}, ${x.id})`;
     }
-    await tombstone(sql, [{ id: m.id }]);
-    await sql`DELETE FROM meeting_files WHERE meeting_id = ${m.id}`;
-    await sql`DELETE FROM meetings WHERE id = ${m.id}`;
-    await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE meeting_id = ${m.id} AND status IN ('pending', 'countered')`;
+    const goneIds = [gone, ...rest].map((x) => Number(x.id));
+    await sql`DELETE FROM meeting_files WHERE meeting_id = ANY(${goneIds}::int[])`;
+    await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE meeting_id = ANY(${goneIds}::int[]) AND status IN ('pending', 'countered')`;
+    kickGoogle(sql);
     await log(sql, client.id, late ? "cancel_late" : "cancel", { hours_before: Math.round(hoursBefore) });
     const when = whenIn(m.starts_at, m.timezone || "UTC");
     await addMessage(sql, client.id, "client", `🚫 Cancelled the lesson on ${when}${rest.length ? ` and the ${rest.length} after it` : ""}${late ? ` (late: the hours of ${charged.length > 1 ? charged.length + " lessons" : "the first one"} are used)` : " (hours returned)"}${b.reason ? "\nReason: " + clean(b.reason, 300) : ""}`, null, "system");
@@ -887,7 +1062,6 @@ export async function clientPortal(req, res, sql, client) {
     if (!pk) return json(res, 404, { error: "That package is not on sale any more." });
     const r = await applyPromo(sql, b.code, client, pk);
     if (r.error) return json(res, 400, { error: r.error });
-    await log(sql, client.id, "promo_ok", { code: r.promo.code });
     return json(res, 200, { code: r.promo.code, kind: r.promo.kind, value: Number(r.promo.value), list: r.list, off: r.off, price: r.price, quote: r.quote });
   }
   if (act === "pay" && post) {
@@ -908,7 +1082,6 @@ export async function clientPortal(req, res, sql, client) {
     const price = q.total;
     const todayP = todayIn(adminZone(await getSettings(sql)));
     const expiresOn = addMonths(todayP, p.months);
-    await log(sql, client.id, "policy_ok", { expires_on: expiresOn, hours: Number(p.hours) });
     // 🧪 a test purchase acts paid and confirmed at once — no Ziina page (owner, 2026-12-02)
     if (testBuy) {
       const [pkg] = await sql`INSERT INTO hour_packages (client_id, hours, amount_paid, currency, purchased_at, expires_at, note)
@@ -923,6 +1096,9 @@ export async function clientPortal(req, res, sql, client) {
     }
     // a code that makes it free: no payment page, the hours land straight away
     if (price <= 0 && promo) {
+      // the use is claimed with the code's limit in one step before any hours are given (8/16)
+      const [won] = await sql`UPDATE portal_promos SET used = used + 1 WHERE id = ${promo.id} AND active AND (max_uses IS NULL OR used < max_uses) RETURNING id`;
+      if (!won) return json(res, 400, { error: "That code has been used up." });
       const today = todayIn(adminZone(await getSettings(sql)));
       const [pkg] = await sql`INSERT INTO hour_packages (client_id, hours, amount_paid, currency, purchased_at, expires_at, note)
         VALUES (${client.id}, ${p.hours}, ${0}, ${p.currency || "AED"}, ${today}::date, (${today}::date + make_interval(months => ${p.months}))::date, ${"Free with code " + promo.code}) RETURNING id`;
@@ -930,10 +1106,9 @@ export async function clientPortal(req, res, sql, client) {
           discount, subtotal, vat, vat_rate, agreed_at, expires_on)
         VALUES (${client.id}, ${p.id}, ${"free-" + crypto.randomBytes(8).toString("hex")}, ${0}, ${p.currency || "AED"}, ${p.hours}, ${p.months}, 'completed', ${pkg.id}, ${promo.id}, ${Number(p.price)}, now(),
           ${q.discount}, ${q.subtotal}, ${q.vat}, ${q.vat_rate}, now(), ${expiresOn}::date)`;
-      await sql`UPDATE portal_promos SET used = used + 1 WHERE id = ${promo.id}`;
       await log(sql, client.id, "paid", { hours: Number(p.hours), amount: 0, code: promo.code });
       await addMessage(sql, client.id, "admin", `🎁 ${Number(p.hours)}h added with code ${promo.code}. Enjoy!`, null, "system");
-      await mailAdmin(sql, `🎁 ${client.name} used code ${promo.code} (${Number(p.hours)}h free)`, "The hours were added to their balance.", client.id);
+      await mailAdmin(sql, `🎁 ${client.name} used code ${promo.code} (${Number(p.hours)}h free)`, "The hours were added to their balance.", client.id, true);
       const [fp] = await sql`SELECT id FROM portal_payments WHERE client_id = ${client.id} AND package_id = ${pkg.id}`;
       if (fp) await freezeInvoice(sql, fp.id);
       return json(res, 200, { free: true, hours: Number(p.hours), payment_id: fp ? fp.id : null });
@@ -1001,6 +1176,9 @@ const OFFERS = {
   checkin: (c) => ({ subject: "Is the timing working for you?", text: `Hi ${firstName(c.name)}, I noticed the last lessons were cancelled — no problem at all. Is there a time that suits you better? Tell me and I'll make it work.` }),
 };
 
+/** the client's own system lines that are news for Ahmed: a cancel, an offered time taken or turned down */
+const CLIENT_ACTS = "^(🚫 Cancelled|✅ Accepted|❌ The time you offered)";
+
 export async function adminPortal(req, res, sql) {
   const q = req.query, b = req.body || {};
   const act = String(q.do || "");
@@ -1021,10 +1199,14 @@ export async function adminPortal(req, res, sql) {
   }
   // everything that wants an answer, across clients
   if (req.method === "GET" && q.inbox) {
+    // what a client did on their page (cancelled, took or turned down an offered time) is a line Ahmed has to see (11):
+    // those system lines count as unread and as the last message, like a typed one
     const rows = await sql`SELECT c.id, c.name, c.photo, c.gender, c.last_seen_at,
-        (SELECT count(*)::int FROM portal_messages m WHERE m.client_id = c.id AND m.sender = 'client' AND m.kind <> 'system' AND m.read_at IS NULL) AS unread,
+        (SELECT count(*)::int FROM portal_messages m WHERE m.client_id = c.id AND m.sender = 'client' AND m.read_at IS NULL
+          AND (m.kind <> 'system' OR m.body ~ ${CLIENT_ACTS})) AS unread,
         (SELECT count(*)::int FROM portal_requests r WHERE r.client_id = c.id AND r.status = 'pending') AS pending,
-        (SELECT row_to_json(x) FROM (SELECT body, sender, created_at, file_name FROM portal_messages m WHERE m.client_id = c.id AND m.kind <> 'system' ORDER BY id DESC LIMIT 1) x) AS last
+        (SELECT row_to_json(x) FROM (SELECT body, sender, kind, created_at, file_name FROM portal_messages m WHERE m.client_id = c.id
+          AND (m.kind <> 'system' OR (m.sender = 'client' AND m.body ~ ${CLIENT_ACTS})) ORDER BY id DESC LIMIT 1) x) AS last
       FROM clients c ORDER BY c.name`;
     const list = rows.filter((r) => r.unread || r.pending || r.last).sort((a, b2) => String((b2.last || {}).created_at || "").localeCompare(String((a.last || {}).created_at || "")));
     return json(res, 200, { inbox: list, unread: rows.reduce((s, r) => s + r.unread, 0), pending: rows.reduce((s, r) => s + r.pending, 0) });
@@ -1115,6 +1297,7 @@ export async function adminPortal(req, res, sql) {
   }
   if (req.method === "POST" && act === "push") {
     const ok = await savePush(sql, b.sub, null);
+    if (ok === "taken") return json(res, 409, { error: "This device is already linked to a client." });
     return json(res, ok ? 200 : 400, ok ? { ok: true, key: pushKey() } : { error: "Couldn't turn notifications on." });
   }
   if (req.method === "GET" && act === "pushkey") return json(res, 200, { key: pushKey() });
@@ -1168,7 +1351,7 @@ export async function adminPortal(req, res, sql) {
   }
   if (req.method === "POST" && act === "chat") {
     const text = clean(b.text, 4000);
-    const file = await readAttachment(sql, b, c.id);
+    const file = await readAttachment(sql, b, c.id, "a:");
     if (file && file.error) return json(res, 400, { error: file.error });
     if (!text && !file) return json(res, 400, { error: "Write something first." });
     const m = await addMessage(sql, c.id, "admin", text, file);
@@ -1233,9 +1416,14 @@ export async function adminPortal(req, res, sql) {
       const dur = b.counter && Number(b.counter.duration_min) >= 15 && Number(b.counter.duration_min) <= 240 ? Math.round(Number(b.counter.duration_min)) : r.duration_min;
       const [cl] = await clashesFor(sql, [{ starts_at: d.toISOString() }], dur, r.meeting_id ? [r.meeting_id] : []);
       if (cl.length && !b.allow_overlap) return json(res, 409, { error: "That time overlaps your schedule.", overlap: true, clashes: cl });
-      await sql`UPDATE portal_requests SET status = 'countered', counter = ${JSON.stringify({ starts_at: d.toISOString(), duration_min: dur })}::jsonb, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
+      // a late move: Ahmed says with the offer whether it counts as a late cancel (6); it is applied when they accept
+      const late = r.kind === "reschedule" && r.late;
+      if (late && typeof b.charge_late !== "boolean") return json(res, 409, { late_move: true, error: `${c.name} asked to move this lesson less than the free-cancel window before it. Should it count as a late cancel (their hours for it are used) if they accept your time?` });
+      const counter = { starts_at: d.toISOString(), duration_min: dur, ...(late ? { charge_late: b.charge_late } : {}) };
+      await sql`UPDATE portal_requests SET status = 'countered', counter = ${JSON.stringify(counter)}::jsonb, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
       const lenTxt = dur !== r.duration_min ? ` · ${dur} min (instead of ${r.duration_min})` : ` · ${dur} min`;
-      await addMessage(sql, c.id, "admin", `🕐 How about ${whenIn(d.toISOString(), r.tz)} (your time)${lenTxt}?${note ? "\n" + note : ""}\nAccept or decline it from your page.`, null, "system");
+      const lateTxt = late ? (b.charge_late ? `\n⚠️ It's less than the free-cancel window before your lesson, so if you accept, its hours are used.` : `\nMoving it this late is free this time.`) : "";
+      await addMessage(sql, c.id, "admin", `🕐 How about ${whenIn(d.toISOString(), r.tz)} (your time)${lenTxt}?${note ? "\n" + note : ""}${lateTxt}\nAccept or decline it from your page.`, null, "system");
       await mailClient(c, "A new time for your lesson", "How about this time?", `${whenIn(d.toISOString(), r.tz)} (your time)${lenTxt}.${note ? "\n\n" + note : ""}\n\nAccept or decline it from your page.`);
       return json(res, 200, { ok: true });
     }
@@ -1257,6 +1445,15 @@ export async function adminPortal(req, res, sql) {
       const cf = await creditFor(sql, c.id, [{ date: dayIn(pick, r.tz) }], r.duration_min / 60);
       if (!cf.covered[0]) return json(res, 409, { beyond: true, error: `${c.name}'s hours run out or expire before that day. Book it anyway (it will show as unpaid)?` });
     }
+    // a move is checked against their hours again (#5), the lesson itself left out (and a late charge counted first)
+    if (r.kind === "reschedule" && r.meeting_id && b.beyond_credit !== true && !r.repeat) {
+      const [old] = await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id} AND client_id = ${c.id}`;
+      if (old) {
+        const cands = [...(r.late && b.charge_late ? [{ date: lessonDay(old) }] : []), { date: dayIn(pick, r.tz) }];
+        const cf = await creditFor(sql, c.id, cands, r.duration_min / 60, [old.id]);
+        if (!cf.covered[cands.length - 1]) return json(res, 409, { beyond: true, error: `${c.name}'s hours don't cover the lesson on its new day (they run out or expire before it). Move it anyway (it will show as unpaid)?` });
+      }
+    }
     // claim it, so a second tap (or the other approve button) can't book it again
     const [claimed] = await sql`UPDATE portal_requests SET status = 'approving' WHERE id = ${r.id} AND status = 'pending' RETURNING id`;
     if (!claimed) return json(res, 409, { error: "That request was already answered." });
@@ -1266,6 +1463,7 @@ export async function adminPortal(req, res, sql) {
       const ss = await settleSeries(sql, r, picks);
       if (ss.error) { await back(); return json(res, 400, { error: ss.error }); }
       await sql`UPDATE portal_requests SET status = 'approved', chosen = ${picks[0]}::timestamptz, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
+      kickGoogle(sql);
       const list = ss.rows.slice(0, 8).map((x) => "• " + whenIn(new Date(x.starts_at).toISOString(), r.tz)).join("\n") + (ss.rows.length > 8 ? `\n… and ${ss.rows.length - 8} more` : "");
       await addMessage(sql, c.id, "admin", `✅ Confirmed ${ss.rows.length} lessons (${repeatWords(r.repeat)}), your time:\n${list}${note ? "\n" + note : ""}`, null, "system");
       await mailClient(c, `Your ${ss.rows.length} lessons are confirmed ✅`, "See you every week!", `${list}${note ? "\n\n" + note : ""}`);
@@ -1281,12 +1479,14 @@ export async function adminPortal(req, res, sql) {
       const [old] = await sql`SELECT * FROM meetings WHERE id = ${r.meeting_id} AND client_id = ${c.id}`;
       if (old) {
         charged = Math.round(old.duration_min / 15) / 4;
+        // not linked to the meeting: the lesson itself still happens at its new time and gets its own record (1)
         await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic, meeting_id)
-          VALUES (${c.id}, ${dayIn(old.starts_at, old.timezone)}::date, ${charged}, ${"Moved late (counts like a late cancel)"}, ${old.id})`;
+          VALUES (${c.id}, ${lessonDay(old)}::date, ${charged}, ${"Moved late (counts like a late cancel)"}, ${null})`;
       }
     }
     const m = await settle(sql, r, pick);
     await sql`UPDATE portal_requests SET status = 'approved', chosen = ${pick}::timestamptz, answer = ${note || null}, decided_at = now() WHERE id = ${r.id}`;
+    kickGoogle(sql);
     await addMessage(sql, c.id, "admin", `✅ Confirmed: ${whenIn(pick, r.tz)} (your time).${charged ? `\n⚠️ Moved less than the free-cancel window before, so ${charged}h are used.` : ""}${note ? "\n" + note : ""}`, null, "system");
     await mailClient(c, "Your lesson is confirmed ✅", "See you then!", `${whenIn(pick, r.tz)} (your time).${note ? "\n\n" + note : ""}`);
     return json(res, 200, { meeting: shape(m, { admin: true }) });
@@ -1298,13 +1498,13 @@ export async function adminPortal(req, res, sql) {
   // their link it asks them to make a new one (every device signed in before is signed out)
   if (req.method === "POST" && act === "reset_pass" && b.open) {
     await sql`UPDATE clients SET pass_hash = NULL, pass_ver = pass_ver + 1, pass_temp = false, pass_reset_asked_at = NULL, pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
-    await log(sql, c.id, "pass_reset");
+    await calToken(sql, c, true);   // a reset also gives the calendar feed a new key (50)
     return json(res, 200, { open: true, link: c.share_token ? `${SITE()}/c/${c.share_token}` : null, phone: c.phone || null, email: c.email || null });
   }
   if (req.method === "POST" && act === "reset_pass") {
     const temp = tempPassword();
     await sql`UPDATE clients SET pass_hash = ${hashPass(temp)}, pass_ver = pass_ver + 1, pass_temp = true, pass_reset_asked_at = NULL, pass_fails = 0, pass_locked_until = NULL WHERE id = ${c.id}`;
-    await log(sql, c.id, "pass_reset");
+    await calToken(sql, c, true);
     return json(res, 200, { temp, link: c.share_token ? `${SITE()}/c/${c.share_token}` : null, phone: c.phone || null, email: c.email || null });
   }
   if (req.method === "POST" && act === "mail_pass") {
@@ -1345,6 +1545,17 @@ export async function adminPortal(req, res, sql) {
   }
 
   return json(res, 404, { error: "Unknown action" });
+}
+
+/** a client's chat files, before the client is deleted (G9): out of R2 and out of the database */
+export async function dropClientFiles(sql, clientId) {
+  const files = await sql`SELECT file_store, file_ref FROM portal_messages WHERE client_id = ${clientId} AND file_store IN ('r2', 'db')`;
+  for (const f of files) {
+    if (f.file_store === "r2") await r2Delete(f.file_ref);
+    else if (Number(f.file_ref)) await sql`DELETE FROM portal_files WHERE id = ${Number(f.file_ref)}`;
+  }
+  await sql`DELETE FROM upload_chunks WHERE upload_id LIKE ${"c" + Number(clientId) + ":%"}`;
+  return files.length;
 }
 
 /* ---------------- once a day ---------------- */

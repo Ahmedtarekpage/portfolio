@@ -11,6 +11,13 @@ import { db } from "./_lib/db.js";
 import { withErrors, json, requireAuth } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
 import { clientMeetings, upcomingMeetings, getSettings, adminZone, todayIn, tombstone, isZone } from "./_lib/meetings.js";
+import { balancesFor, dropClientFiles } from "./_lib/portal.js";
+import { kickGoogle } from "./_lib/gcal.js";
+
+/* G6: the admin's numbers come from the same function as the client page and the booking checks (portal.js balancesFor),
+   so they never disagree. booked_h: lessons holding hours (to come, or ended and not logged yet); booked_ahead_h: the
+   ones still to come; free_h: what is left to book with (requests waiting count against it too). */
+const withBalance = (totals, bal) => (bal ? { ...totals, ...bal, booked_h: bal.booked, booked_ahead_h: bal.booked_ahead, waiting_h: bal.waiting, free_h: bal.free } : totals);
 
 const MAX_PHOTO_CHARS = 400_000; // ~300KB decoded — the browser sends a 320px square, far below this
 const MAX_CHARS = { name: 200, phone: 60, email: 200, nationality: 100, transaction_type: 100, notes: 5000 };
@@ -48,9 +55,10 @@ export default withErrors(async (req, res) => {
       FROM client_sessions WHERE client_id = ${id} ORDER BY session_date DESC, id DESC`;
     const settings = await getSettings(sql);
     // "today" is the admin's calendar day, not the server's UTC one
-    const { timeline, totals } = computeClient(packages, sessions, todayIn(adminZone(settings)));
+    const { timeline, totals } = computeClient(packages, sessions, todayIn(isZone(client.timezone) ? client.timezone : adminZone(settings)));
     const meetings = await clientMeetings(sql, id, { admin: true });
-    return json(res, 200, { client: pub(client), packages, sessions, timeline, totals, meetings, settings });
+    const bal = (await balancesFor(sql, [id])).get(id);
+    return json(res, 200, { client: pub(client), packages, sessions, timeline, totals: withBalance(totals, bal), meetings, settings });
   }
 
   // 📊 my own numbers as a teacher, month by month for the last 12 (owner, 2026-12-21)
@@ -87,9 +95,10 @@ export default withErrors(async (req, res) => {
     const sesMap = byClient(sessions);
     const settings = await getSettings(sql);
     const today = todayIn(adminZone(settings));
+    const bals = await balancesFor(sql, clients.map((c) => c.id));
     const list = clients.map((c) => {
-      const { totals } = computeClient(pkgMap.get(c.id) || [], sesMap.get(c.id) || [], today);
-      return { ...pub(c), totals };
+      const { totals } = computeClient(pkgMap.get(c.id) || [], sesMap.get(c.id) || [], isZone(c.timezone) ? todayIn(c.timezone) : today);
+      return { ...pub(c), totals: withBalance(totals, bals.get(Number(c.id))) };
     });
     const meetings = await upcomingMeetings(sql);
     return json(res, 200, { clients: list, meetings, settings });
@@ -110,7 +119,9 @@ export default withErrors(async (req, res) => {
       await sql`DELETE FROM meetings WHERE id = ANY(${future.map((m) => Number(m.id))}::int[])`;
     }
     await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE client_id = ${id} AND status IN ('pending', 'countered')`;
+    // the page link closes; the calendar key stays 60 more days, answering "cancelled" lines only (G2)
     const [c] = await sql`UPDATE clients SET archived_at = now(), share_token = NULL WHERE id = ${id} RETURNING *`;
+    if (future.length) kickGoogle(sql);
     return c ? json(res, 200, { client: pub(c), cancelled: future.length }) : json(res, 404, { error: "Client not found" });
   }
 
@@ -176,7 +187,12 @@ export default withErrors(async (req, res) => {
     if (paid && (paid.online || paid.paid)) return json(res, 409, { archive: true, error: "This client has payments on record, so they can't be deleted. Archive them instead: their page closes and their records stay." });
     // their meetings go with them, so the calendar feed has to be told
     await tombstone(sql, await sql`SELECT id FROM meetings WHERE client_id = ${id}`);
+    // their chat files are not tied to the client row: removed first, from R2 and the database (G9)
+    await dropClientFiles(sql, id);
     await sql`DELETE FROM clients WHERE id = ${id}`;
+    // their questions still waiting go with them (what Floosy already has stays — only the admin changes that)
+    await sql`DELETE FROM suggestions WHERE client_id = ${id} AND status = 'pending'`.catch(() => {});
+    kickGoogle(sql);
     return json(res, 200, { ok: true });
   }
 

@@ -546,6 +546,60 @@ async function migrate(sql) {
     UNIQUE (day, slot)
   )`;
   await sql`CREATE INDEX IF NOT EXISTS pomodoros_day_idx ON pomodoros (day)`;
+
+  // ---- clients system audit, 2026-12-21 ----
+  // whose lesson a headstone was (G2): the client's own calendar feed tells them it is off
+  await sql`ALTER TABLE cancelled_meetings ADD COLUMN IF NOT EXISTS client_id INTEGER`;
+  // the client's calendar feed has its own key (50), separate from the page link; the previous one answers
+  // "cancelled" lines only, so a rotated or archived feed empties itself in the calendar app
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS cal_token TEXT`;
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS cal_token_prev TEXT`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS clients_cal_token_idx ON clients (cal_token)`;
+  // a short lock while a client's booking request is checked and saved (8/16)
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS busy_until TIMESTAMPTZ`;
+  // invoice numbers (34): given once, in order, per Dubai year. Invoices already paid keep the number they showed.
+  await sql`ALTER TABLE portal_payments ADD COLUMN IF NOT EXISTS invoice_no TEXT`;
+  await sql`UPDATE portal_payments SET invoice_no = 'AT-' || extract(year FROM coalesce(paid_at, created_at) AT TIME ZONE 'UTC')::int || '-' || lpad(id::text, 5, '0')
+    WHERE invoice_no IS NULL AND status = 'completed' AND NOT coalesce(is_test, false)`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS portal_payments_invoice_no_idx ON portal_payments (invoice_no) WHERE invoice_no IS NOT NULL`;
+  // the missed-lesson questions (also made by estate.js); the balance reads them, so they must exist
+  await sql`CREATE TABLE IF NOT EXISTS missed_meetings (
+    meeting_id INTEGER PRIMARY KEY,
+    client_id INTEGER NOT NULL,
+    starts_at TIMESTAMPTZ NOT NULL,
+    who TEXT,
+    extend_days INTEGER,
+    answered_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  // a series sent twice (a double tap, a retry) is made once (36)
+  await sql`CREATE TABLE IF NOT EXISTS meeting_keys (
+    key TEXT PRIMARY KEY,
+    status INTEGER,
+    body JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  // one session record per scheduled meeting (1). Records already saved are never touched: if two already point at
+  // the same meeting the index is left out (the API's own check still refuses a third) and that is said once.
+  const dup = await sql`SELECT meeting_id, count(*)::int AS n FROM client_sessions WHERE meeting_id IS NOT NULL GROUP BY meeting_id HAVING count(*) > 1 LIMIT 50`;
+  if (!dup.length) await sql`CREATE UNIQUE INDEX IF NOT EXISTS client_sessions_meeting_uniq ON client_sessions (meeting_id) WHERE meeting_id IS NOT NULL`;
+  else console.warn(`client_sessions: ${dup.length} meeting(s) already have more than one session record; the one-per-meeting index was not made (nothing was changed)`);
+  // owner, 2026-12-21: nothing is written into another page's data by itself — each such change waits here as a
+  // suggestion until it is approved or declined in a popup (see suggestions.js)
+  await sql`CREATE TABLE IF NOT EXISTS suggestions (
+    id SERIAL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    client_id INTEGER,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    decided_at TIMESTAMPTZ
+  )`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS suggestions_pending_uniq ON suggestions (kind, ref) WHERE status = 'pending'`;
+  await sql`CREATE INDEX IF NOT EXISTS suggestions_status_idx ON suggestions (status, created_at)`;
+  // a lesson record counts toward the hours goal only once that is approved (true) — declined is false, not asked yet NULL
+  await sql`ALTER TABLE client_sessions ADD COLUMN IF NOT EXISTS goal_ok BOOLEAN`;
 }
 
 /* The schema's fingerprint: a hash of the migration code itself. A cold start reads one row and, when the

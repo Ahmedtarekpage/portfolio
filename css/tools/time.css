@@ -7,13 +7,13 @@
 
 /* light-theme semantics — the shared tokens cover ground and accent, but these
    status colours need a darker reading against white than their dark-mode twins */
-:root[data-theme="light"] .badge--warn { color: #92600a; background: rgba(217, 119, 6, 0.12); border-color: rgba(217, 119, 6, 0.35); }
-:root[data-theme="light"] .badge--danger { color: #a3283a; background: rgba(226, 88, 106, 0.12); border-color: rgba(226, 88, 106, 0.35); }
-:root[data-theme="light"] .badge--good { color: #146c47; background: rgba(31, 168, 118, 0.14); border-color: rgba(31, 168, 118, 0.4); }
-:root[data-theme="light"] .tile--warn .tile__value { color: #a2680a; }
-:root[data-theme="light"] .tile--danger .tile__value { color: #c23a4d; }
-:root[data-theme="light"] .toast--error { border-color: rgba(226, 88, 106, 0.4); color: #a3283a; }
-:root[data-theme="light"] .error { color: #a3283a; }
+:root[data-theme="light"] .badge--warn { color: var(--warn-tx); background: rgba(var(--warn-rgb), 0.12); border-color: rgba(var(--warn-rgb), 0.35); }
+:root[data-theme="light"] .badge--danger { color: var(--bad); background: rgba(var(--bad-rgb), 0.12); border-color: rgba(var(--bad-rgb), 0.35); }
+:root[data-theme="light"] .badge--good { color: var(--good); background: rgba(var(--good-rgb), 0.14); border-color: rgba(var(--good-rgb), 0.4); }
+:root[data-theme="light"] .tile--warn .tile__value { color: var(--warn-tx); }
+:root[data-theme="light"] .tile--danger .tile__value { color: var(--bad); }
+:root[data-theme="light"] .toast--error { border-color: rgba(var(--bad-rgb), 0.4); color: var(--bad); }
+:root[data-theme="light"] .error { color: var(--bad); }
 
 .chart-tip-wrap { position: relative; }
 
@@ -168,7 +168,7 @@
 .day-tile__photo input[type="file"] { display: none; }
 .day-tile__bar { height: 4px; background: var(--glass-brd); }
 .day-tile__fill { height: 100%; background: var(--grad); transition: width 0.6s cubic-bezier(0.2, 0.8, 0.3, 1); }
-.day-tile__fill--done { background: linear-gradient(110deg, #1fa876, #34d399); }
+.day-tile__fill--done { background: var(--good); }
 .day-tile__meta { display: flex; justify-content: space-between; align-items: center; padding: 5px 7px; font-size: 0.68rem; color: var(--muted); cursor: pointer; transition: background 0.15s ease; }
 .day-tile__meta:hover { background: rgba(var(--accent-rgb), 0.1); }
 .day-tile__meta b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -177,7 +177,7 @@
   background: rgba(0, 0, 0, 0.55); color: #fff; border: none; cursor: pointer; font-size: 0.72rem;
   display: flex; align-items: center; justify-content: center; line-height: 1;
 }
-.day-tile__remove:hover { background: rgba(226, 88, 106, 0.85); }
+.day-tile__remove:hover { background: rgba(var(--bad-rgb), 0.85); }
 
 /* On a phone the 7-column week grid only fits by scrolling sideways, which is a
    poor way to look at photographs — half a week sits off-screen and the tiles are
@@ -300,8 +300,7 @@
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 400;
     margin: 0; gap: 0; overflow-x: visible;
     border-bottom: none; border-top: 1px solid var(--glass-brd);
-    background: rgba(35, 40, 50, 0.92);
-    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    background: rgba(35, 40, 50, 0.92);;;
     padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom, 0)) max(4px, env(safe-area-inset-left));
   }
   :root[data-theme="light"] .tabbar { background: rgba(255, 255, 255, 0.92); }
@@ -328,7 +327,7 @@
 .countdown-row .countdown { flex: 1 1 260px; margin: 0; }
 .countdown {
   display: flex; flex-direction: column; align-items: center; gap: 8px;
-  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-2-rgb), 0.08));
+  background: var(--surf);
   border: 1px solid var(--glass-brd); border-radius: 16px; padding: 14px 16px; margin: 4px 0 14px;
   animation: fadeUp 0.4s cubic-bezier(0.2, 0.7, 0.3, 1) both;
 }
@@ -358,7 +357,7 @@
   100% { transform: scale(1); }
 }
 .countdown__unit-label { font-size: 0.63rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 2px; }
-.countdown--ended { background: linear-gradient(135deg, rgba(226, 88, 106, 0.12), rgba(226, 88, 106, 0.05)); }
+.countdown--ended { background: rgba(var(--bad-rgb), 0.14); }
 
 /* the language switch, once it sits in the header */
 .lang-switch { font-family: var(--font-ui); }
@@ -385,16 +384,16 @@
   transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease;
 }
 .task-row__check:hover { border-color: var(--blue-2); }
-.task-row__check:checked { background: var(--blue); border-color: var(--blue); }
+.task-row__check:checked { background: var(--ac); border-color: var(--ac); }
 .task-row__check:checked::after {
   content: ""; position: absolute; left: 6px; top: 2px; width: 5px; height: 9px;
-  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+  border: solid var(--on); border-width: 0 2px 2px 0; transform: rotate(45deg);
 }
 .task-row__check:active { transform: scale(0.82); }
 /* half done: the circle half filled, and the ½ button lit */
 .task-row__check:indeterminate { border-color: var(--blue); background: linear-gradient(90deg, var(--blue) 50%, var(--bg) 50%); }
 .iconbtn--half { font-weight: 700; }
-.iconbtn--half[aria-pressed="true"] { color: var(--btn-ink); background: var(--blue); border-color: var(--blue); }
+.iconbtn--half[aria-pressed="true"] { color: var(--on); background: var(--ac); border-color: var(--ac); }
 /* ---------- select mode: pick several tasks, delete them together ----------
    The select mark is a rounded square on purpose. The done mark is a circle, and
    the two must never be mistaken for each other — one is a record of the day,
@@ -416,7 +415,7 @@
   position: relative; width: min(260px, 100%); aspect-ratio: 1; margin: 0 auto;
   border-radius: 50%; touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none;
   /* light from the top left: a bevelled rim around a sunken face */
-  background: radial-gradient(circle at 35% 30%, var(--bg) 0%, var(--bg-2) 70%);
+  background: var(--raise);
   border: 8px solid var(--bg-2);
   box-shadow:
     0 14px 30px -10px rgba(0, 0, 0, 0.45),
@@ -449,7 +448,7 @@
 }
 .pomo-break::before { content: ""; width: 14px; height: 1px; background: var(--glass-brd); }
 .pomo-break--long { color: var(--muted); }
-.pomo-break--done { color: #1fa876; }
+.pomo-break--done { color: var(--good); }
 .quarter-series { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 14px; font-size: 0.8rem; color: var(--muted); }
 .quarter-series__chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--glass-brd); background: var(--bg); color: var(--ink); font-variant-numeric: tabular-nums; }
 .quarter-series__dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
@@ -466,9 +465,9 @@
   flex: none; font-size: 0.7rem; font-weight: 600; font-variant-numeric: tabular-nums; border-radius: 6px; padding: 2px 7px;
   color: var(--muted); background: var(--wash); border: 1px solid var(--glass-brd);
 }
-.goal-row__due--soon { color: #b7791f; background: rgba(217, 154, 0, 0.14); border-color: rgba(217, 154, 0, 0.4); }
-.goal-row__due--late { color: #e2586a; background: rgba(226, 88, 106, 0.12); border-color: rgba(226, 88, 106, 0.4); }
-.goal-row__due--done { color: #1fa876; background: rgba(31, 168, 118, 0.12); border-color: rgba(31, 168, 118, 0.4); }
+.goal-row__due--soon { color: var(--warn-tx); background: rgba(var(--warn-rgb), 0.14); border-color: rgba(var(--warn-rgb), 0.4); }
+.goal-row__due--late { color: var(--bad); background: rgba(var(--bad-rgb), 0.12); border-color: rgba(var(--bad-rgb), 0.4); }
+.goal-row__due--done { color: var(--good); background: rgba(var(--good-rgb), 0.12); border-color: rgba(var(--good-rgb), 0.4); }
 @media (max-width: 480px) { .goal-row__top { flex-wrap: wrap; } .goal-row__due { order: 9; } }
 
 /* ---------- category progress cards ---------- */
@@ -500,7 +499,7 @@
 }
 .category-card__stats b { display: block; font-size: 1.05rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 
-.badge--good { color: #6ee7b0; background: rgba(31, 168, 118, 0.16); border: 1px solid rgba(31, 168, 118, 0.45); }
+.badge--good { color: var(--good); background: rgba(var(--good-rgb), 0.16); border: 1px solid rgba(var(--good-rgb), 0.45); }
 .badge--muted { color: var(--muted); background: var(--wash); border: 1px solid var(--glass-brd); }
 
 /* ---------- quarters gallery: one card per quarter, tap to open ---------- */
@@ -520,7 +519,7 @@
   height: 100%; border-radius: 99px; background: var(--grad);
   transition: width 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
-.quarter-card__fill--done { background: linear-gradient(110deg, #1fa876, #34d399); }
+.quarter-card__fill--done { background: var(--good); }
 .quarter-card__avg-row {
   display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px;
 }
@@ -529,7 +528,7 @@
 .quarter-card__measure + .quarter-card__measure { margin-top: 8px; }
 /* the two measures wear the graph's two colours, so a card reads as the chart does */
 .quarter-card__measure--goals .quarter-card__fill { background: var(--chart-goals); }
-.quarter-card__measure--goals .quarter-card__fill--done { background: linear-gradient(110deg, #1fa876, #34d399); }
+.quarter-card__measure--goals .quarter-card__fill--done { background: var(--good); }
 .quarter-card__measure--goals b { color: var(--chart-goals); }
 .quarter-card__foot { font-size: 0.72rem; color: var(--faint); margin-top: 7px; }
 
@@ -558,7 +557,7 @@
   height: 100%; border-radius: 999px; background: var(--grad);
   transition: width 0.5s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
-.goal-row__fill--done { background: linear-gradient(110deg, #1fa876, #34d399); }
+.goal-row__fill--done { background: var(--good); }
 .goal-row__nums { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
 .goal-row__current {
   width: 72px; background: var(--bg); border: 1px solid var(--glass-brd); border-radius: 8px;
@@ -652,7 +651,7 @@
   display: block; height: 100%; border-radius: 999px; background: var(--grad);
   transition: width 0.4s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
-.milestone-row__bar-fill--done { background: linear-gradient(110deg, #1fa876, #34d399); }
+.milestone-row__bar-fill--done { background: var(--good); }
 .milestone-row__pct { flex: none; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2.4em; text-align: right; }
 
 /* ---------- pomodoro timer (25 focus / 5 short break / 15 long break) ---------- */
@@ -675,7 +674,7 @@
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 .goals-view-toggle__btn:hover { color: var(--ink); }
-.goals-view-toggle__btn--active { background: var(--blue); color: #fff; }
+.goals-view-toggle__btn--active { background: var(--ac); color: var(--on); }
 
 #goalsHiddenBanner { font-size: 0.82rem; }
 #goalsHiddenBanner a { color: var(--blue-2); text-decoration: none; }
@@ -743,7 +742,7 @@
   color: var(--ink);
   box-shadow: var(--shadow-pop);
 }
-.copy-dialog::backdrop { background: rgba(10, 13, 20, 0.55); backdrop-filter: blur(3px); }
+.copy-dialog::backdrop { background: rgba(10, 13, 20, 0.55); }
 .copy-dialog[open] { animation: copyDialogIn var(--t-mid) var(--ease); }
 .copy-dialog[open]::backdrop { animation: copyBackdropIn var(--t-mid) ease; }
 @keyframes copyDialogIn { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
@@ -840,17 +839,17 @@
 .q-off__label { font-weight: 700; font-size: .9rem; }
 .q-off__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .q-off__day.go-pick { min-height: 42px; padding: 6px 4px; font-size: .82rem; justify-content: center; }
-.q-off .q-off__day.go-pick[aria-pressed="true"] { background: #fee2e2; border-color: #f87171; color: #b91c1c; }
-.q-off__sum { margin: 0; font-size: .9rem; color: var(--muted, #64708B); }
-.q-off__sum b { color: var(--ink, #0f172a); }
-.q-off__sum .q-off__work { color: #6079B0; }
+.q-off .q-off__day.go-pick[aria-pressed="true"] { background: rgba(var(--bad-rgb), .14); border-color: var(--bad); color: var(--bad); }
+.q-off__sum { margin: 0; font-size: .9rem; color: var(--muted); }
+.q-off__sum b { color: var(--ink); }
+.q-off__sum .q-off__work { color: var(--c-line); }
 @media (max-width: 560px) { .q-off__days { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-:root[data-theme="dark"] .q-off .q-off__day.go-pick[aria-pressed="true"] { background: rgba(248,113,113,.18); color: #fca5a5; } :root[data-theme="dark"] .q-off__sum b { color: inherit; }
+:root[data-theme="dark"] .q-off .q-off__day.go-pick[aria-pressed="true"] { background: rgba(var(--bad-rgb), .18); color: var(--bad); } :root[data-theme="dark"] .q-off__sum b { color: inherit; }
 
 /* ---- prayer times bar + a task's own from–to (owner, 2026-11-21) ---- */
 
 .prayer-bar { margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(135, 154, 196, .28);
-  background: linear-gradient(135deg, rgba(135, 154, 196, .10), rgba(58, 166, 130, .08)); }
+  background: var(--surf); }
 .prayer-bar__times { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 .prayer-bar__t { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-radius: 10px; font-variant-numeric: tabular-nums; }
 .prayer-bar__t small { font-size: .72rem; color: var(--faint); }
@@ -878,7 +877,7 @@
 .prayer-bar__src { display: block; font-size: .72rem; opacity: .8; margin-top: 2px; }
 
 /* a day that runs as another weekday (W.dates[date].as) */
-.day-as{display:inline-block;margin-inline-start:8px;padding:3px 10px;border-radius:999px;font-size:.6em;vertical-align:middle;background:#ff6b5b;color:#fff}
+.day-as{display:inline-block;margin-inline-start:8px;padding:3px 10px;border-radius:999px;font-size:.6em;vertical-align:middle;background:var(--ac);color:var(--on)}
 
 /* My week: the week in hours (2026-12-07) */
 .wkh { margin: 12px 0 16px; }
@@ -887,10 +886,10 @@
 .wkh table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .wkh th, .wkh td { padding: 6px 8px; text-align: center; border-bottom: 1px solid rgba(127,127,127,.2); white-space: nowrap; }
 .wkh tbody th { text-align: start; font-weight: 600; border-inline-start: 4px solid var(--cat, transparent); }
-.wkh thead th.is-today { color: #F9B233; }
+.wkh thead th.is-today { color: var(--warn-tx); }
 .wkh__sum { font-weight: 700; }
-.wkh__sum.is-ok { color: #3AA682; }
-.wkh__sum.is-off { color: #FF6B5B; }
+.wkh__sum.is-ok { color: var(--good); }
+.wkh__sum.is-off { color: var(--ac-tx); }
 .wkh__total th, .wkh__total td { font-weight: 700; border-top: 2px solid rgba(127,127,127,.4); }
 .wkh p { margin: 6px 0 0; font-size: .8rem; }
 .wkh td.wkh__sum.is-off { display: table-cell !important; } /* app.css hides every .is-off */
@@ -927,7 +926,7 @@
 .more__item kbd { margin-inline-start: auto; }
 @media (hover: none) { .more__item kbd { display: none; } }
 .more__sep { border: 0; border-top: 1px solid var(--glass-brd); margin: 4px 8px; }
-.topbar .more__menu .more__item--out { color: #e2586a; }
+.topbar .more__menu .more__item--out { color: var(--bad); }
 
 /* ---- Goals / Numbers: the two-way switch at the top ---- */
 .subnav { display: none; }
@@ -942,7 +941,7 @@ html[data-group="numbers"] .subnav[data-subnav="numbers"] {
   transition: background-color .2s ease, color .2s ease;
 }
 .subnav__btn:hover { color: var(--ink); }
-.subnav__btn[aria-pressed="true"] { color: #fff; background: linear-gradient(135deg, var(--a1, #FF6B5B), var(--a2, #FF9A6B)); }
+.subnav__btn[aria-pressed="true"] { color: var(--on); background: var(--ac); }
 .subnav__btn:focus-visible { outline: 2px solid var(--blue-2); outline-offset: 2px; }
 
 /* ---- the counters, inside Goals: one folded line (open under Plan) ---- */
@@ -951,7 +950,7 @@ html[data-group="goals"] .goals-counters { display: block; }
 .countdown-peek {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
   margin: 0 0 12px; padding: 9px 14px; min-height: 44px; border-radius: 14px; border: 1px solid var(--glass-brd);
-  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-2-rgb), 0.08));
+  background: var(--surf);
   color: var(--ink); font: 700 0.82rem var(--font-ui); text-align: start; cursor: pointer;
 }
 .countdown-peek__text { min-width: 0; font-variant-numeric: tabular-nums; }
@@ -977,7 +976,7 @@ html[data-tab="plan"] .countdown-row { display: flex; }
 .sheet {
   position: fixed; inset: 0; z-index: 800; overflow-y: auto; overscroll-behavior: contain;
   padding: max(16px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom, 0));
-  background: rgba(10, 16, 30, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  background: rgba(10, 16, 30, .55);;;
 }
 .sheet[hidden] { display: none; }
 .sheet__card { max-width: 760px; margin: 4vh auto 0; }
@@ -989,7 +988,7 @@ html[data-tab="plan"] .countdown-row { display: flex; }
 html.sheet-open, html.sheet-open body { overflow: hidden; }
 html.sheet-open #toast { z-index: 900; }
 @media (max-width: 640px) {
-  .sheet { padding: 0; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .sheet { padding: 0; background: var(--bg);;; }
   .sheet .sheet__card { max-width: none; min-height: 100%; margin: 0; border-radius: 0; border: 0;
     padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: calc(28px + env(safe-area-inset-bottom, 0)); }
   .sheet--small { padding: 16px; background: rgba(10, 16, 30, .55); }
@@ -1025,7 +1024,7 @@ html.sheet-open #toast { z-index: 900; }
 .category-row__week-label { color: var(--muted); font-weight: 700; }
 .category-row__week-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .category-row__week .week-cat { font-size: .76rem; padding: 4px 10px; min-height: 30px; }
-.category-row__week .week-cat[aria-pressed="true"] { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--a1, #FF6B5B), var(--a2, #FF9A6B)); }
+.category-row__week .week-cat[aria-pressed="true"] { color: var(--on); border-color: transparent; background: var(--ac); }
 .category-card__src { margin: 6px 0 0; font-size: .78rem; }
 /* Focus from Today's now bar: what it is for, and the question when little of the block is left */
 .pomo-for__q { display: block; margin-top: 6px; font-weight: 600; }

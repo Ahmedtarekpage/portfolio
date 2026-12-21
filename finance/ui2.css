@@ -230,3 +230,34 @@ body.ui2 .cal-d.today{box-shadow:inset 0 0 0 1.5px currentColor}
 .esum{margin:4px 0 10px}.esum .epl{display:flex!important}
 .ess .eps .efx{display:block;opacity:.8}
 #u2 .cy .cyp{font-weight:800}
+/* 💰 client payments waiting for a yes/no (suggest.js). Not scoped to body.ui2: it carries its own colours, so the older layout gets the same look */
+#fpop,.fpop{--u:#131c31;--s1:#1b2741;--s2:#26355a;--ln:#31415f;--tx:#f5f1e8;--mt:#aab6cc;--ac:#ffb62e;--on:#2a1a00;--good:#5fd9a4;--bad:#ff8d7c;--r:18px;
+ font:400 16px/1.55 Cairo,system-ui,sans-serif;color:var(--tx);background:var(--u);border:0;padding:8px 16px calc(18px + env(safe-area-inset-bottom));margin:auto auto 0;width:100%;max-width:460px;max-height:90dvh;border-radius:26px 26px 0 0;overflow:auto;box-sizing:border-box}
+body.lt #fpop,body.lt .fpop{--u:#f3f5fa;--s1:#fff;--s2:#e4e9f4;--ln:#d5dceb;--tx:#16203a;--mt:#55617c;--good:#0f7a50;--bad:#b93a28}
+#fpop *,.fpop *{box-sizing:border-box}
+#fpop::backdrop,.fpop::backdrop{background:#060a14b3}
+#fpop h3,.fpop h3{margin:10px 0 2px;font-size:20px;font-weight:800}#fpop h3:focus,.fpop h3:focus{outline:0}
+#fpop .fp-sub{margin:0 0 12px;font-size:14px;color:var(--mt)}#fpop .fp-sub.bad{color:var(--bad)}
+#fpop .fp-list{list-style:none;margin:0;padding:0;background:var(--s1);border-radius:var(--r);overflow:hidden}
+#fpop .fp-it{display:flex;gap:12px;padding:14px 16px;align-items:flex-start;transition:opacity .25s}#fpop .fp-it+.fp-it{border-top:1px solid var(--ln)}
+#fpop .fp-it.done{opacity:.72}
+#fpop .fp-ic{flex:none;width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:20px;line-height:1;background:var(--s2);color:var(--good)}
+#fpop .fp-ic.fp-remove{color:var(--bad)}#fpop .fp-ic.fp-update{color:var(--ac)}
+#fpop .fp-b{flex:1;min-width:0}
+#fpop .fp-t,.fpop .fp-t{margin:0;overflow-wrap:anywhere}
+#fpop .n,.fpop .n{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+#fpop .fp-why{display:block;font-size:14px;color:var(--mt);min-height:0}#fpop .fp-why:empty{display:none}#fpop .fp-why.good{color:var(--good)}#fpop .fp-why.bad{color:var(--bad)}
+#fpop .fp-btns,.fpop .fp-btns{display:flex;gap:8px;margin-top:10px}
+#fpop button,.fpop button{font:inherit;color:inherit;border:0;margin:0;cursor:pointer;min-height:44px;border-radius:14px;padding:0 18px;font-weight:700;touch-action:manipulation}
+#fpop .fp-yes,.fpop .fp-yes{background:var(--ac);color:var(--on);font-weight:800}
+#fpop .fp-no,.fpop .fp-no{background:var(--s2)}
+#fpop .fp-btns button,.fpop .fp-btns button{flex:1}
+#fpop button:disabled{opacity:.45;cursor:default}
+#fpop button:focus-visible,.fpop button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+#fpop .fp-foot{display:flex;flex-direction:column;gap:8px;margin-top:14px}#fpop .fp-all{min-height:48px;width:100%}#fpop .fp-all[hidden]{display:none}
+#fpop .fp-later{background:none;color:var(--mt);width:100%}
+#fpop [aria-busy=true] .fp-t{opacity:.6}
+.fpop{border-radius:22px;margin:auto;max-width:400px;padding:18px 20px 20px;width:calc(100% - 32px)}.fpop .fp-t{margin-top:6px;color:var(--tx)}
+@media(min-width:768px){#fpop{margin:auto;border-radius:26px;padding:14px 22px 22px;width:520px;max-width:calc(100% - 32px)}}
+@media(prefers-reduced-motion:no-preference){#fpop[open]{animation:fpup .24s cubic-bezier(.2,.8,.2,1)}.fpop[open]{animation:fpin .18s ease-out}@keyframes fpup{from{transform:translateY(50px);opacity:0}}@keyframes fpin{from{transform:scale(.96);opacity:0}}}
+@media(prefers-reduced-motion:reduce){#fpop .fp-it{transition:none}}

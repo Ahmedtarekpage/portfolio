@@ -15,10 +15,11 @@ import { db } from "./_lib/db.js";
 import { withErrors, json, safeEqual, isAuthed } from "./_lib/util.js";
 import { computeClient } from "./_lib/hours.js";
 import { serveSessionFile, serveMeetingFile, handleUpload } from "./_lib/files.js";
-import { clientPortal, portalSummary, ziinaWebhook, portalCron, clientAuth, clientSignedIn } from "./_lib/portal.js";
+import { clientPortal, portalSummary, ziinaWebhook, portalCron, clientAuth, clientSignedIn, clientCalendar, balancesFor } from "./_lib/portal.js";
+import { syncMeetingsToGoogle } from "./_lib/gcal.js";
 import { ogImage, sharePage } from "./_lib/og.js";
 import { estateCron, alive } from "./_lib/estate.js";
-import { runReminders, remindersOn, shape, getSettings, adminZone, todayIn, calendarFeed } from "./_lib/meetings.js";
+import { runReminders, remindersOn, shape, getSettings, adminZone, todayIn, calendarFeed, isZone } from "./_lib/meetings.js";
 
 
 export default withErrors(async (req, res) => {
@@ -45,6 +46,9 @@ export default withErrors(async (req, res) => {
     await portalCron(sql);
     // 🕊 the estate switch rides on this daily run (see _lib/estate.js)
     await estateCron(sql).catch((e) => { console.error("estate cron", e.message); });
+    // 📅 once a day the client meetings are put in step with Google Calendar too (G1), whatever was missed
+    await syncMeetingsToGoogle(sql).then((r) => { if (r && r.error && r.status !== 409) console.error("google sync", r.error); })
+      .catch((e) => { console.error("google sync", e.message); });
     // 💳 Floosy: debts and bills due in the next days, as one notification (only if switched on there) —
     // once per Dubai day, however often this is called: the day is claimed before the push goes out
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
@@ -78,6 +82,9 @@ export default withErrors(async (req, res) => {
     res.setHeader("Cache-Control", "private, max-age=300");
     return res.status(200).send(body);
   }
+
+  // a client's own calendar feed, by its own key (50): /api/share?cal=<key>
+  if (req.query.cal !== undefined && req.method === "GET") return clientCalendar(req, res, await db());
 
   const token = String(req.query.token || "");
   if (token.length < 16) return json(res, 404, { error: "Invalid link" });
@@ -125,7 +132,8 @@ export default withErrors(async (req, res) => {
   }
 
   // the client portal (owner, 2026-12-02): chat, booking requests, cancelling, paying, files
-  if (req.query.do === "chunk" && req.method === "POST") return handleUpload(req, res, sql);
+  // the pieces are kept behind this client's own prefix (49)
+  if (req.query.do === "chunk" && req.method === "POST") return handleUpload(req, res, sql, `c${client.id}:`);
   if (req.query.do) return clientPortal(req, res, sql, client);
   if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" });
 
@@ -152,7 +160,12 @@ export default withErrors(async (req, res) => {
     ORDER BY starts_at ASC`;
   const meetings = meetingRows.map((m) => shape(m));
 
-  const { timeline, totals } = computeClient(packages, sessions, todayIn(adminZone(await getSettings(sql))));
+  // "today" on the client's own calendar (#2); overdraft (hours used with nothing to pay for them) is in totals (33)
+  const today = todayIn(isZone(client.timezone) ? client.timezone : adminZone(await getSettings(sql)));
+  const { timeline, totals } = computeClient(packages, sessions, today);
+  // the same free/booked hours the booking checks and the admin use (G6)
+  const bal = (await balancesFor(sql, [client.id])).get(Number(client.id));
+  if (bal) Object.assign(totals, { free_h: bal.free, booked_h: bal.booked, booked_ahead_h: bal.booked_ahead, waiting_h: bal.waiting });
   res.setHeader("Cache-Control", "private, no-store");
   const extra = await portalSummary(sql, client);
   return json(res, 200, { name: client.name, gender: client.gender, photo: client.photo, packages, sessions, timeline, totals, meetings, ...extra });

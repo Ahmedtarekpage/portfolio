@@ -22,7 +22,8 @@ import { computeClient } from "./hours.js";
 import { push } from "./push.js";
 import { xlsx } from "./xlsx.js";
 import { liveFx } from "./finance.js";
-import { getSettings, adminZone, dayIn } from "./meetings.js";
+import { getSettings, adminZone, dayIn, isZone } from "./meetings.js";
+import { suggestGoalHours } from "./suggestions.js";
 
 /** EGP for 1 unit of each currency, at the moment the message is made: live market rates (Yahoo, via Floosy),
  *  falling back to the rates Floosy last saved (AED per unit). Owner, 2026-12-03: every number with its EGP. */
@@ -543,12 +544,23 @@ export async function handleEstate(req, res, sql) {
     if (!mm) return json(res, 409, { error: "This lesson was already answered." });
     const [mt] = await sql`SELECT * FROM meetings WHERE id = ${mid}`;
     const hours = Math.round(((mt && mt.duration_min) || 60) / 15) / 4 || 1;
-    const day = dayIn(mm.starts_at, adminZone(await getSettings(sql))); // the admin's calendar, like every other session record
+    // one day rule (#2): the lesson's own day, on the calendar of the zone the meeting is kept in
+    const day = dayIn(mm.starts_at, mt && isZone(mt.timezone) ? mt.timezone : adminZone(await getSettings(sql)));
     // it happened → its hours are used, in the same step (owner, 2026-12-21: no form left open to forget)
     // the client missed it or cancelled without notice → it counts like a late cancellation: the hours are used
+    // — unless the lesson is already recorded (#1): then nothing is added a second time
+    let recorded = false;
     if (who === "held" || who === "client") {
       const topic = who === "held" ? (mt && mt.topic) || null : "Missed by the client (counts like a late cancellation)";
-      await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic, meeting_id) VALUES (${mm.client_id}, ${day}::date, ${hours}, ${topic}, ${mid})`;
+      let made = [];
+      try {
+        made = await sql`INSERT INTO client_sessions (client_id, session_date, hours, topic, meeting_id)
+          SELECT ${mm.client_id}, ${day}::date, ${hours}, ${topic}, ${mid}
+          WHERE NOT EXISTS (SELECT 1 FROM client_sessions WHERE meeting_id = ${mid}) RETURNING id`;
+      } catch (e) { if (!/unique|duplicate/i.test(String(e.message))) throw e; }
+      recorded = !made.length;
+      // a lesson that happened may count toward the hours goal — asked, not set by itself (owner, 2026-12-21)
+      if (made.length && who === "held") await suggestGoalHours(sql, made[0].id);
     }
     const extend = who === "me" ? Math.min(90, Math.max(1, Number(b.days) || 7)) : 0;
     if (extend) {
@@ -556,8 +568,8 @@ export async function handleEstate(req, res, sql) {
       await sql`UPDATE hour_packages SET expires_at = expires_at + ${extend}::int
         WHERE client_id = ${mm.client_id} AND purchased_at <= ${isoDay(mm.starts_at)}::date AND expires_at >= ${isoDay(mm.starts_at)}::date`;
     }
-    await sql`UPDATE missed_meetings SET who = ${who}, extend_days = ${extend}, answered_at = now() WHERE meeting_id = ${mid}`;
-    return json(res, 200, { ok: true, extended: extend, hours: who === "me" ? 0 : hours });
+    await sql`UPDATE missed_meetings SET who = ${who}, answered_at = now() WHERE meeting_id = ${mid}`;
+    return json(res, 200, { ok: true, extended: extend, hours: who === "me" || recorded ? 0 : hours, ...(recorded ? { recorded: true } : {}) });
   }
 
   // send the trusted person's statement to the owner only, to see exactly what they would get

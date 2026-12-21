@@ -30,6 +30,7 @@ Object.defineProperty(window, 'FLOOSY_USE', { configurable: true, get: () => ({ 
 import { sharkMode } from './shark-mode.js';
 import { ui2 } from './ui2.js';
 import { offline } from './offline.js';
+import { suggestions } from './suggest.js';
 import { ASSETS, KINDS, mixFor, project, chartInvest, investFacts } from './invest.js';
 
 /* ───────────── أدوات صغيرة ───────────── */
@@ -193,6 +194,19 @@ async function syncFile() {
   } catch { FILE.net = false; }
 }
 // أسعار العملات بتتحفظ في المتصفح بس، عشان تحديثها كل دقيقة ما يكتبش فوق الملف
+/** 💰 a client payment was approved (suggest.js): the server wrote it into the document, so take the site's copy as it is
+ * now — quietly, without the "changed in another window" toast — instead of saving this tab's older copy over it */
+async function reloadFile() {
+  try {
+    const r = await fetch(API.data, { cache: 'no-store' });
+    if (r.status === 401 && HOSTED) return expired();
+    const rev = r.headers.get('X-Rev') || '';
+    if (!r.ok) return false;
+    const j = await r.json(); if (!j || !Array.isArray(j.tx)) return false;
+    if (rev && rev !== FILE.rev) { S = { ...seed(), ...j }; FILE.rev = rev; seenTx(); offline.keep(S, FILE, false); keep(); render(); setSaveInfo(true); }
+    FILE.net = true; return true;
+  } catch { FILE.net = false; return false; }
+}
 const saveLocal = () => { keep(); };
 // 🕒 كل معاملة جديدة بتاخد ساعتها والمنطقة الزمنية اللي اتسجلت فيها (2026-12-03). القديمة من غير ساعة.
 let TXSEEN = null;
@@ -216,7 +230,7 @@ const save = () => {
   clearTimeout(FILE.t); FILE.t = setTimeout(pushFile, 250);
 };
 const rate = c => S.rates[c] ?? 1;
-let U2 = null;
+let U2 = null, SG = null;
 const UI = { open: new Set(['v-growth']), goldLive: false, prevTotal: 0 };
 
 /* ───────────── الحسابات المشتقة ───────────── */
@@ -1912,6 +1926,7 @@ function setLock(v) {
   LOCK = v; document.body.classList.toggle('locked', v);
   $('#eye').textContent = v ? '🙈' : '👁️';
   render();
+  if (!v) SG?.check('unlock'); // 💰 client payments waiting for a yes/no (suggest.js): only once the PIN was entered
 }
 // بعد ما الرقم السري يتكتب مرة، الإخفاء والإظهار من غير رقم لحد ما التاب يتقفل (طلب صاحب الحساب، 2026-11-19).
 // sessionStorage بيتمسح لوحده مع قفل التاب، فأي حد يفتح الصفحة بعدين لازم يكتب الرقم.
@@ -3482,6 +3497,8 @@ async function flowIncome(kind, preset, opt = {}) {
   const m = preset || await askMoney(kind === 'salary' ? L('قبضت كام؟ 💰', 'How much did you get paid? 💰') : L(`جالك كام من ${esc(sub || cat)}؟ 🤑`, `How much came in from ${esc(sub || cat)}? 🤑`), kind === 'salary' ? [...new Set([payInfo(ctx()).amount, +S.salary].filter(v => v > 0).map(v => Math.round(v / rate(cOf(S.job || {})))))] : [500, 1000, 2000], kind === 'salary');
   if (!m) return;
   const cur = m.cur || (kind === 'salary' ? cOf(S.job || {}) : await askCur()); if (!cur) return; // المرتب بعملة الشغل
+  // 💰 typed by hand but a client's package with the same amount is already in (±2 days): ask before adding it twice
+  if (!opt.auto && SG && !(await SG.dupOk(m.amount, cur, opt.date || today()))) return;
   const note = kind === 'salary' ? 'المرتب' : (sub ? `${cat} · ${sub}` : cat);
   if (opt.auto) await bot(L(`📅 يوم القبض (${dayName(new Date(opt.date))}) جه، فسجّلت المرتب ووزّعته أوتوماتيك زي ما اتفقنا.`, `📅 Payday (${dayName(new Date(opt.date))}) is here, so I recorded your salary and split it automatically, just like we agreed.`));
   const before = snap(ctx());
@@ -5204,6 +5221,8 @@ U2 = ui2({ L, esc, MC, MCn, fmt, CUR, sfx, plural, dayName, monthName, addMonths
   stats: analyticsData, essHeld, toast, replayNow: () => replay(S, rate), setLeft: (id, v) => { const undo = JSON.stringify(S); setDebtLeft(id, v); save(); render(); toast(L('اتحفظ', 'Saved'), undo); }, report: cycleReport, months: c => Object.keys(c.R.months).sort(), debtFree: debtFreeDate, recurs: recurList, recurDue, recurAct, fwdPath, funGoals, funSave, funPut, funBuy, funHeld, placeView, placeGo, places: () => places(), flowParts, flowDemo, moveNow, payPockets, payDebtNow, itemDue, payItemNow, undoTo, walletBals, inCur, debtFirst, debtNew, debtEdit, debtPop, dAvatar, dInst, dDate, dWhen, dPaid, holdingValue, holdingSave, setRate, receiptAdd, receiptGet, inside, offline, FILE, DKIND_N, netLine: () => AH, log: { filterTx, LH, csv: f => logCSV(S.tx, f, LH()) }, save, BX, itemFor, cycleStart: () => LH().cycleStart(),
   logIncome: (m, o) => flowIncome('side', m, o).catch(e => console.error(e)) });
 if (HOSTED && FILE.missing) firstRun();
+SG = suggestions({ L, esc, fmt, CUR, sfx, toast, S: () => S, pinOk, reload: reloadFile, busy: () => !HOSTED || !FILE.ok || FILE.missing || offline.dirty() || SX.isOpen() });
+if (pinOk()) setTimeout(() => SG.check('boot'), 2500); // the PIN was already entered in this tab (page reloaded)
 document.addEventListener('visibilitychange', syncFile); window.addEventListener('focus', syncFile); window.addEventListener('online', syncFile); setInterval(syncFile, 20000);
 menu();
 setTimeout(() => dailyCheck().catch(() => {}), 1500);

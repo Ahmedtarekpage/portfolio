@@ -29,7 +29,7 @@
       btn.setAttribute("aria-label", theme === "light" ? T("Switch to dark theme", "حوّل للوضع الغامق") : T("Switch to light theme", "حوّل للوضع الفاتح"));
     }
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "light" ? "#F4EDE0" : "#14213D");
+    if (meta) meta.setAttribute("content", theme === "light" ? "#f3f5fa" : "#131c31");
     try { localStorage.setItem(KEY, theme); } catch (e) {}
     listeners.forEach(function (fn) { try { fn(theme); } catch (e) {} });
   }
