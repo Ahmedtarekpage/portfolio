@@ -30,7 +30,7 @@ export const COMICS = [
 
 /** الأماكن اللي قرش يقدر يوريك فيها حاجة */
 export const PLACES = {
-  hero: '#stage', debt: '[data-debtview]', have: '[data-haveview]', today: '[data-dailyview]',
+  debt: '[data-debtview]', have: '[data-haveview]', today: '[data-dailyview]',
   cta: '#c-cta', pay: '#c-pay', month: '#c-month', essentials: '#c-ess', living: '#c-life', safety: '#c-spare', fun: '#c-fun',
   goals: '#c-goals', sadaqa: '#c-sad', invest: '#c-inv', wallets: '#c-wal', transfers: '#c-xfer', rules: '#c-rules', transactions: '#c-tx',
   analytics: '[data-page="stats"]', log: '[data-page="log"]',
@@ -279,7 +279,7 @@ export function sharkMode({ L, esc, sfx, logEl, chipsEl, form, sayIn }) {
     if (working || !open) return Promise.resolve();
     working = true;
     const picks = TOUR.filter(([re]) => re.test(hint)).map(([, p, l]) => [p, l]);
-    const list = [...picks, ['wallets', L('بقرا محافظك', 'Reading your wallets')], ['month', L('بقرا الشهر ده', 'Reading this month')], ['hero', L('بقرا الصورة الكاملة', 'Reading the big picture')]];
+    const list = [...picks, ['wallets', L('بقرا محافظك', 'Reading your wallets')], ['month', L('بقرا الشهر ده', 'Reading this month')]];
     workLoop = (async () => { let i = 0; while (working) { await visitNow(list[i % list.length][0], list[i % list.length][1], true); i++; } })();
     return Promise.resolve();
   }

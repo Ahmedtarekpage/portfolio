@@ -17,13 +17,13 @@
 <meta name="theme-color" content="#14213D">
 <title>فلوسي — مدير فلوسك</title>
 <!-- owner, 2026-12-21: the old layout flashed for a moment before the new one: hide it until ui2.js has drawn (or 5 s, so a failure never leaves a blank page) -->
-<script>(function(){try{if(localStorage.getItem('floosy.ui')==='old')return;var t=localStorage.getItem('floosy.theme')||'dark',lt=t==='light'||(t==='auto'&&matchMedia('(prefers-color-scheme: light)').matches),d=document.documentElement;d.classList.add('u2pre');d.style.background=lt?'#f3f5fa':'#131c31';setTimeout(function(){d.classList.remove('u2pre')},5000)}catch(e){}})()</script>
+<script>(function(){try{var t=localStorage.getItem('floosy.theme')||'dark',lt=t==='light'||(t==='auto'&&matchMedia('(prefers-color-scheme: light)').matches),d=document.documentElement;d.classList.add('u2pre');d.style.background=lt?'#f3f5fa':'#131c31';setTimeout(function(){d.classList.remove('u2pre')},5000)}catch(e){}})()</script>
 <style>html.u2pre body:not(.ui2)>*:not(script){visibility:hidden!important}html.u2pre body:not(.ui2){background:transparent!important}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=tide21">
-<link rel="stylesheet" href="ui2.css?v=14">
+<link rel="stylesheet" href="styles.css?v=tide22">
+<link rel="stylesheet" href="ui2.css?v=15">
 <link rel="modulepreload" href="app.js">
 <link rel="modulepreload" href="rules.js">
 <link rel="modulepreload" href="i18n.js">
@@ -46,7 +46,6 @@
   <script src="/js/tools/icons.js?v=3" defer></script>
 </head>
 <body class="first">
-<div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
 
 <main class="app">
   <nav class="nav glass" id="nav" aria-label="التنقل">
@@ -81,21 +80,7 @@
     <!-- debts and live prices: their own cards, out of the chat (owner, 2026-11-27) -->
     <div class="pulse" id="pulse">
       <button type="button" class="debt-bar glass" id="debtBar" hidden></button>
-      <div class="pulse-fx glass"><b class="pulse-t"><i class="pulse-coin" aria-hidden="true"></i><span class="pulse-tt">قرشي</span><button id="eye" class="eye" type="button" aria-label="إظهار أو إخفاء الأرقام" title="إظهار أو إخفاء الأرقام">🙈</button></b><div class="pulse-sum" id="pulseSum"></div><small class="pulse-sub"><i class="pulse-dot" aria-hidden="true"></i><span class="pulse-st">الأسعار لايف</span></small><div class="ch-mkt" id="rateInfo"><span class="mk-load">بجيب الأسعار…</span></div></div>
-    </div>
-    <div class="today glass" id="today" hidden></div>
-    <div class="stage glass" id="stage">
-      <div class="view" id="view">
-        <canvas id="gl"></canvas>
-        <div class="stage-top">
-          <div class="brand"><h1>فلوسي</h1><span class="cyc" id="cycle"></span></div>
-          <div class="total"><div class="trow"><small>إجمالي اللي معاك</small></div><b><span id="total">0</span> <span class="sym">Đ</span></b><em id="totalAlt"></em></div>
-        </div>
-        <div id="labels"></div>
-        <div id="fx" aria-hidden="true"></div>
-        <div id="why" class="pop" hidden></div>
-      </div>
-      <div class="foot" id="foot"></div>
+      <div class="pulse-fx glass"><b class="pulse-t"><i class="pulse-coin" aria-hidden="true"></i><span class="pulse-tt">قرشي</span><button id="eye" class="eye" type="button" aria-label="إظهار أو إخفاء الأرقام" title="إظهار أو إخفاء الأرقام">🙈</button></b><small class="pulse-sub"><i class="pulse-dot" aria-hidden="true"></i><span class="pulse-st">الأسعار لايف</span></small><div class="ch-mkt" id="rateInfo"><span class="mk-load">بجيب الأسعار…</span></div></div>
     </div>
     <div id="cards"></div>
     <div id="stats" class="stats-page" hidden></div>

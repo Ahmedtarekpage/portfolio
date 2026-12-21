@@ -1,7 +1,7 @@
 /* light.js — the light look for everything written in styles.css (made for a dark page, with fixed colours).
    Instead of a second 160 KB stylesheet that would drift, the loaded rules are re-inked in place and put back on "dark".
    The debt cards keep their own colours: they are pictures of cards. ui2.css has its own light variables. */
-const SKIP = /\.dc\b|\.dc-|\.deck|\.dav|\.shark|\.toast|\.dfree|\.bg\b|\.splash/, saved = [];
+const SKIP = /\.dc\b|\.dc-|\.deck|\.dav|\.shark|\.toast|\.dfree|\.splash/, saved = [];
 const lum = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, RGB = /rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/g;
 const out = (r, g, b, a) => a < 1 ? `rgba(${r}, ${g}, ${b}, ${+a.toFixed(3)})` : `rgb(${r}, ${g}, ${b})`;
 const al = a => a == null ? 1 : String(a).endsWith('%') ? parseFloat(a) / 100 : +a;
