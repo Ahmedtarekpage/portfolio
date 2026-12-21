@@ -229,3 +229,4 @@ body.ui2 .cal-d.today{box-shadow:inset 0 0 0 1.5px currentColor}
 .ess .epl.m{display:none}@media(max-width:700px){.ess .epl.d{display:none}.ess .epl.m{display:flex;flex:1 1 100%;margin:0 6px 4px}}
 .esum{margin:4px 0 10px}.esum .epl{display:flex!important}
 .ess .eps .efx{display:block;opacity:.8}
+#u2 .cy .cyp{font-weight:800}
