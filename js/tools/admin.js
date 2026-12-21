@@ -775,6 +775,8 @@
         '</div><div class="tile__value">' + esc(x.value) + "</div>" +
         (x.sub ? '<div class="tile__sub">' + esc(x.sub) + "</div>" : "") + "</div>";
     }).join("");
+    // 🎬 the numbers count up the first time a client opens
+    if (window.Motion && state.countedFor !== c.id) { state.countedFor = c.id; document.querySelectorAll("#tiles .tile__value").forEach(function (v) { Motion.countUp(v, 800); }); }
 
     // packages table
     var pt = $("#packagesTable tbody");
@@ -1469,6 +1471,7 @@
         if (v === "back") { step = 1; return draw(); }
         dlg.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
         api("/api/sessions?resource=estate&part=missed", { method: "POST", body: { meeting_id: m.meeting_id, who: v, days: 7 } }).then(function (x) {
+          if (window.Motion) Motion.burst(b, v === "me" ? 10 : 24);
           toast(v === "held" ? T("✅ Logged: " + fmtH(x.hours) + " used", "✅ اتسجّلت: اتخصم " + fmtH(x.hours))
             : v === "client" ? T("✅ " + fmtH(x.hours) + " used (missed by the client)", "✅ اتخصم " + fmtH(x.hours) + " (العميل غاب)")
             : T("✅ No hours used · their package got " + (x.extended || 7) + " more days", "✅ مفيش خصم · باقته اتمدّت " + (x.extended || 7) + " أيام"));
@@ -1883,20 +1886,29 @@
   $("#listFilter").addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-lf]"); if (!b) return;
     state.listFilter = b.getAttribute("data-lf"); renderClientGrid(true);
+    if (window.Motion) Motion.enter(document.querySelectorAll("#clientGrid > .client-card"));
   });
   // 👥 clients / 💰 packages & prices
   function listTab(k) {
     $("#view-list").setAttribute("data-ltab", k);
     document.querySelectorAll("#listTabs [data-ltab]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-ltab") === k)); });
+    if (window.Motion) { Motion.pill($("#listTabs")); Motion.enter(document.querySelectorAll(k === "sell" ? "#packsCard" : "#view-list > .agenda, #view-list > .card:not(#packsCard):not([hidden]), #clientGrid > .client-card")); }
   }
   $("#listTabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-ltab]"); if (b) listTab(b.getAttribute("data-ltab")); });
   listTab("clients");
+  // the pills follow their tab when the page resizes or a view is shown
+  window.addEventListener("resize", function () { if (window.Motion) { Motion.pill($("#listTabs")); Motion.pill($("#clientTabs")); } });
+  new MutationObserver(function () { if (window.Motion) { Motion.pill($("#listTabs")); Motion.pill($("#clientTabs")); } })
+    .observe(document.getElementById("view-client"), { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(function () { if (window.Motion) Motion.pill($("#listTabs")); })
+    .observe(document.getElementById("view-list"), { attributes: true, attributeFilter: ["hidden"] });
 
   // the client page in three tabs (owner, 2026-12-21)
   function clientTab(k) {
     state.clientTab = k;
     $("#view-client").setAttribute("data-ctab", k);
     document.querySelectorAll("#clientTabs [data-ctab]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-ctab") === k)); });
+    if (window.Motion) { Motion.pill($("#clientTabs")); Motion.enter(document.querySelectorAll('#view-client [data-in-tab="' + k + '"]')); }
     if (k === "hours" && window.dispatchEvent) setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 30);   // the chart measures itself
   }
   $("#clientTabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-ctab]"); if (b) clientTab(b.getAttribute("data-ctab")); });
@@ -1954,7 +1966,7 @@
     busy(btn, true);
     ready
       .then(function () { return api("/api/packages", { method: "POST", body: b }); })
-      .then(function () { form.reset(); foldForms(); toast(T("Hours added ✓", "الساعات اتضافت ✓")); return openClient(state.clientId); })
+      .then(function () { if (window.Motion) Motion.burst(btn, 30); form.reset(); foldForms(); toast(T("Hours added ✓", "الساعات اتضافت ✓")); return openClient(state.clientId); })
       .catch(function (e) { toast(e.message, true); })
       .finally(function () { busy(btn, false); });
   });
@@ -1989,7 +2001,7 @@
           ? api("/api/sessions?id=" + editingId, { method: "PATCH", body: b })
           : api("/api/sessions", { method: "POST", body: b });
       })
-      .then(function () { foldForms(); toast(editingId ? T("Session updated ✓", "الجلسة اتحدّثت ✓") : T("Session recorded ✓", "الجلسة اتسجّلت ✓")); return openClient(state.clientId); })
+      .then(function () { if (window.Motion) Motion.burst(btn); foldForms(); toast(editingId ? T("Session updated ✓", "الجلسة اتحدّثت ✓") : T("Session recorded ✓", "الجلسة اتسجّلت ✓")); return openClient(state.clientId); })
       .catch(function (e) { toast(e.message, true); })
       .finally(function () { busy(btn, false); if (/Uploading|Saving|بيترفع|بيتحفظ/.test(btn.textContent)) btn.textContent = label; });
   });
@@ -2923,6 +2935,7 @@
     function decide(body, btn) {
       busy(btn, true);
       return api(P + "&do=decide", { method: "POST", body: Object.assign({ client_id: cur.id }, body) }).then(function () {
+        if (window.Motion && body.action === "approve") Motion.burst(btn, 28);
         toast(body.action === "approve" ? T("Booked ✓ They were told.", "اتحجز ✓ واتبلّغ.") : body.action === "counter" ? T("Offer sent ✓", "العرض اتبعت ✓") : T("Declined — they were told.", "اترفض — واتبلّغ."));
         if (Go.play) Go.play("coin");
         return openClient(cur.id);
@@ -3067,6 +3080,7 @@
       busy(btn, true);
       return api(P + "&do=decide", { method: "POST", body: Object.assign({ client_id: clientId }, body) }).then(function () {
         if (odlg && odlg.open) odlg.close();
+        if (window.Motion && body.action === "approve") Motion.burst(btn, 28);
         toast(body.action === "approve" ? T("Booked ✓ They were told.", "اتحجز ✓ واتبلّغ.") : body.action === "counter" ? T("Offer sent ✓", "العرض اتبعت ✓") : T("Declined — they were told.", "اترفض — واتبلّغ."));
         if (Go.play) Go.play("coin");
         reqHome(); inbox();

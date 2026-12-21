@@ -153,6 +153,7 @@
     markSeen(r); track("decision_seen", { status: r.status });
     var note = r.answer ? '<p class="dc-note">💬 ' + esc(r.answer) + "</p>" : "";
     if (r.status === "approved") {
+      if (window.Motion) setTimeout(function () { Motion.burst(null, 40); }, 350);
       var lesson = r.chosen ? when(r.chosen) : "";
       modal(scene("done", [[t("Confirmed! ✅", "اتأكد! ✅"), "sc__big sc__pop"], [esc(lesson), "sc__hl"], [r.repeat ? (r.repeat.interval === 2 ? t("every 2 weeks", "كل أسبوعين") : t("every week", "كل أسبوع")) : lenLabel(r.duration_min)]]) +
         '<div class="pt-center dc"><h2>' + (r.kind === "reschedule" ? t("Your lesson was moved", "ميعاد درسك اتغيّر") : r.repeat ? t("Your lessons are booked", "دروسك اتحجزت") : t("Your lesson is booked", "درسك اتحجز")) + '</h2><p class="pt-muted">' + esc(lesson) + (r.repeat ? " · 🔁 " + t("repeats", "بيتكرر") : "") + "</p>" + note +
@@ -186,6 +187,8 @@
     $("#chatFab").hidden = x === "messages";
     if (x === "progress" && D) renderChart();
     window.scrollTo(0, 0);
+    // 🎬 the tab's cards come in one after another (owner, 2026-12-21)
+    if (window.Motion && !quiet) Motion.enter(document.querySelectorAll('[data-panel="' + x + '"] > *'));
   }
   document.addEventListener("click", function (e) {
     var a = e.target.closest("[data-tab]"); if (a) { e.preventDefault(); history.replaceState(null, "", "#" + a.getAttribute("data-tab")); go(a.getAttribute("data-tab")); }
@@ -313,15 +316,22 @@
     var tt = D.totals, free = freeHours(), booked = upcoming().reduce(function (s, m) { return s + m.duration_min / 60; }, 0), waiting = waitingHours(), pct = tt.purchased ? Math.min(100, Math.round(((tt.used || 0) / tt.purchased) * 100)) : 0;
     $("#balCard").innerHTML = '<div class="pt-card__head"><h3>' + t("Your hours", "ساعاتك") + '</h3><a href="#buy" data-tab="buy">' + t("Buy more", "اشتري أكتر") + "</a></div>" +
       '<div class="pt-balance__big">' + fmtH(tt.available) + "<small>" + t("left", "فاضلين") + "</small></div>" +
-      '<div class="pt-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="pt-bar"><i style="width:' + (window.Motion && !renderBalance.done ? 0 : pct) + '%" data-w="' + pct + '"></i></div>' +
       '<div class="pt-balance__rows"><span>🟢 ' + t("Free to book", "متاح للحجز") + " <b>" + fmtH(free) + "</b></span><span>📅 " + t("Booked", "محجوز") + " <b>" + fmtH(booked) + "</b></span>" +
       (waiting > 0 ? "<span>⏳ " + t("Waiting for Ahmed", "مستني أحمد") + " <b>" + fmtH(waiting) + "</b></span>" : "") +
       "<span>✅ " + t("Done", "خلصت") + " <b>" + fmtH(Math.max(0, (tt.used || 0) - lostHours())) + "</b></span>" +
       (lostHours() > 0 ? '<span class="pt-red">💔 ' + t("Lost (late cancels)", "راحت (إلغاء متأخر)") + " <b>" + fmtH(lostHours()) + "</b></span>" : "") +
       (tt.nextExpiry && tt.nextExpiry.hours > 0 ? '<span class="pt-red">⏳ ' + t(fmtH(tt.nextExpiry.hours) + " expire", hrs(tt.nextExpiry.hours) + " بتنتهي") + " <b>" + fmtDate(tt.nextExpiry.date) + "</b></span>" : "") + "</div>";
+    balanceMotion();
   }
   // hours charged without a lesson: late cancels, no-shows, late moves
   function lostHours() { return (D.sessions || []).filter(function (s) { return /^(Cancelled late|Missed by the client|Moved late)/.test(s.topic || ""); }).reduce(function (h, s) { return h + Number(s.hours); }, 0); }
+  // 🎬 the first time: the bar fills and the hours count up
+  function balanceMotion() {
+    if (renderBalance.done || !window.Motion) return; renderBalance.done = true;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { var i = $("#balCard .pt-bar i"); if (i) i.style.width = i.getAttribute("data-w") + "%"; }); });
+    var big = $("#balCard .pt-balance__big"); if (big && big.firstChild && big.firstChild.nodeType === 3) { var sp = document.createElement("span"); sp.textContent = big.firstChild.nodeValue; big.replaceChild(sp, big.firstChild); Motion.countUp(sp, 900); }
+  }
   function gcalUrl() { return "https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(String(D.calendar_url).replace(/^https:/, "webcal:")); }
   function renderCalCard() {
     $("#calCard").innerHTML = '<div class="pt-card__head"><h3>🗓️ ' + t("Your calendar", "الكالندر بتاعك") + '</h3></div><p class="pt-muted">' + t("Your lessons show up in your own calendar, with a reminder 15 minutes before.", "دروسك بتظهر في الكالندر بتاعك، مع تنبيه قبلها بربع ساعة.") + "</p>" +
@@ -640,6 +650,7 @@
             repeat: st.rep.interval ? { interval: st.rep.interval, until: st.rep.until, count: st.rep.count, until_date: st.rep.until_date } : null })
             .then(function () {
               track("book_send", { slots: st.picks.length, repeat: st.rep.interval });
+              if (window.Motion) Motion.burst(b, 30);
               modal(scene("done", [[t("Sent! 📨", "اتبعت! 📨"), "sc__big sc__pop"], [t("I'll confirm soon", "هأكّد قريب"), "sc__hl"], [t("you'll get a notification", "هيوصلك تنبيه")]]) + '<div class="pt-center"><h2>' + t("Sent to Ahmed", "اتبعت لأحمد") + '</h2><p class="pt-muted">' + t("You'll see the answer here, by notification and by email. Usually within a few hours.", "هتلاقي الرد هنا، وفي التنبيهات والإيميل. عادةً خلال كام ساعة.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Done", "تمام") + "</button></div></div>");
               load();
             }).catch(function (er) { toast(er.message, true); b.disabled = false; b.textContent = t("Send", "ابعت"); if (er.data && er.data.buy) { shut(); go("buy"); } });
@@ -1030,7 +1041,7 @@
         api("pay", { pack_id: p.id, code: promo ? promo.code : "", agree: true, test: test }).then(function (r) {
           sessionStorage.removeItem("pt-code");
           if (r.test) {
-            modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("test · no money", "تجربة · من غير فلوس")]]) + '<div class="pt-center"><h2>' + t("Test payment confirmed", "الدفع التجريبي اتأكد") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " added · " + money(r.total, r.currency) + " (no money moved). This is exactly what a client sees after paying.", "اتضافت " + hrs(r.hours) + " · " + money(r.total, r.currency) + " (من غير فلوس). ده بالظبط اللي العميل بيشوفه بعد ما يدفع.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See the invoice", "شوف الفاتورة") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+            (window.Motion && Motion.burst(null, 44)), modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("test · no money", "تجربة · من غير فلوس")]]) + '<div class="pt-center"><h2>' + t("Test payment confirmed", "الدفع التجريبي اتأكد") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " added · " + money(r.total, r.currency) + " (no money moved). This is exactly what a client sees after paying.", "اتضافت " + hrs(r.hours) + " · " + money(r.total, r.currency) + " (من غير فلوس). ده بالظبط اللي العميل بيشوفه بعد ما يدفع.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See the invoice", "شوف الفاتورة") + '</button><button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
             return load();
           }
           if (r.free) {
@@ -1064,7 +1075,7 @@
       api("paid", { intent: id }).then(function (r) {
         if (r.status === "completed") {
           track("paid_back");
-          modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("time to book", "يلا احجز")]]) + '<div class="pt-center"><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Done ✓", "تمام ✓") + '</button>' + (r.payment_id ? '<button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See invoice", "شوف الفاتورة") + "</button>" : "") + '<button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
+          (window.Motion && Motion.burst(null, 44)), modal(scene("done", [[t("Paid! 🎉", "اتدفع! 🎉"), "sc__big sc__pop"], [t(fmtH(r.hours) + " added", "اتضافت " + hrs(r.hours)), "sc__hl"], [t("time to book", "يلا احجز")]]) + '<div class="pt-center"><h2>' + t("Payment received!", "الدفع وصل!") + '</h2><p class="pt-muted">' + t(fmtH(r.hours) + " were added to your balance. Your invoice is under Buy hours.", "اتضافلك " + hrs(r.hours) + " في رصيدك. الفاتورة موجودة في «اشتري ساعات».") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Done ✓", "تمام ✓") + '</button>' + (r.payment_id ? '<button type="button" class="pt-btn pt-btn--ghost" data-inv="' + r.payment_id + '">🧾 ' + t("See invoice", "شوف الفاتورة") + "</button>" : "") + '<button type="button" class="pt-btn pt-btn--main" data-close data-book>📅 ' + t("Book a lesson", "احجز درس") + "</button></div></div>");
           load();
         } else if (++tries < 8) setTimeout(check, 2500);
         else modal('<div class="pt-center"><div class="pt-big">⏳</div><h2>' + t("Still processing", "لسه بيتعالج") + '</h2><p class="pt-muted">' + t("Ziina hasn't confirmed it yet. Your hours will appear as soon as it does — no need to pay again.", "Ziina لسه مأكّدش. ساعاتك هتظهر أول ما يأكّد — متدفعش تاني.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("OK", "تمام") + "</button></div></div>");
