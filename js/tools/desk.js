@@ -50,6 +50,13 @@
   function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return ymd(d); }
   function daysBetween(a, b) { return Math.round((parse(b) - parse(a)) / 86400000); }
   function today() { return ymd(new Date()); }
+
+  /* A fresh start (owner, 2026-12-22: "anything starts with the new year"): no date before
+     settings.startFrom counts. Older items are treated as logged that day, and the plan starts
+     on the first fix day from it. The real dates stay stored; an empty value turns it off. */
+  var START_DEFAULT = "2027-01-01";
+  function startFrom() { var v = S.settings.startFrom; return v === undefined ? START_DEFAULT : v || ""; }
+  function fromStart(d) { var st = startFrom(); return st && (!d || d < st) ? st : d; }
   function nice(s) {
     return parse(s).toLocaleDateString(I18N.loc("en-GB"), { weekday: "short", day: "numeric", month: "short" });
   }
@@ -129,6 +136,7 @@
       }
     }
     Object.keys(base.settings).forEach(function (k) { var v = num(ds[k]); if (v != null) base.settings[k] = v; });
+    if (typeof ds.startFrom === "string" && /^(\d{4}-\d\d-\d\d)?$/.test(ds.startFrom)) base.settings.startFrom = ds.startFrom; // "" = fresh start turned off
     var renamed = {};
     if (Array.isArray(doc.products) && doc.products.length) {
       // a desk saved before products had a category and an audience picks up the defaults for those
@@ -330,7 +338,7 @@
   }
 
   /** Whole weeks since the item joined the fix-day queue (made, promoted or brought back); older items count from when they were logged. */
-  function waitWeeks(it, now) { return Math.floor(Math.max(0, daysBetween(it.queuedAt || it.created, now)) / 7); }
+  function waitWeeks(it, now) { return Math.floor(Math.max(0, daysBetween(fromStart(it.queuedAt || it.created), now)) / 7); }
 
   /** Weighted shortest job first: value per hour of work. */
   function score(it, now) {
@@ -357,7 +365,7 @@
     open.sort(function (a, b) { return score(b, now) - score(a, now) || (a.created < b.created ? -1 : 1); });
 
     var days = [], when = {}, left = open.slice();
-    var day = nextFixDay(now);
+    var day = nextFixDay(fromStart(now));
     for (var n = 0; n < 12 && left.length; n++) {
       var slot = { date: day, hours: 0, items: [] };
       var maint = {};
@@ -382,11 +390,13 @@
 
   /** The moment a grade 3 item is dropped: its shelf life after the last time a customer asked, or since it fell back to grade 3. */
   function expiresAt(it) {
-    return (+it.touchedAt || parse(it.created).getTime()) + S.settings.laterDays * 86400000;
+    var st = startFrom(), base = +it.touchedAt || parse(it.created).getTime();
+    if (st) base = Math.max(base, parse(st).getTime());
+    return base + S.settings.laterDays * 86400000;
   }
 
   /** A grade 1 item is due by the end of the day it was logged, and late from the next morning. */
-  function p1Late(it, now) { return it.created < now; }
+  function p1Late(it, now) { return fromStart(it.created) < now; }
 
   var SHOTS_KEEP = 30, CONTACTS_KEEP = 90; // days a closed item keeps its pictures, and its clients' contact details
 
@@ -612,7 +622,7 @@
     if (g === 1) {
       var what = { money: T("it stops people paying", "بيمنع الناس تدفع"), login: T("it stops people getting in", "بيمنع الناس تدخل"), data: T("it loses data", "بيضيّع بيانات") }[it.blocks] || T("it stops customers", "بيوقف العملاء");
       // due the day it was logged, whatever date was picked in the form
-      return p1Late(it, now) ? T("Late: it should have been fixed on " + nice(it.created) + ", the day it was logged. Fix it now: ", "متأخرة: كان لازم تتصلح يوم " + nice(it.created) + "، يوم ما اتسجلت. صلّحها دلوقتي: ") + what + "."
+      return p1Late(it, now) ? T("Late: it should have been fixed on " + nice(fromStart(it.created)) + ", the day it was logged. Fix it now: ", "متأخرة: كان لازم تتصلح يوم " + nice(fromStart(it.created)) + "، يوم ما اتسجلت. صلّحها دلوقتي: ") + what + "."
         : T("Fix it today: ", "صلّحه النهارده: ") + what + ".";
     }
     if (g === 2) {
@@ -650,8 +660,8 @@
         (it.closed ? ' · <span class="desk-item__date">' + bdi(nice(it.closed)) + "</span>" : "") + "</p>";
     }
     if (g === 1) { // due the night it was logged, whatever date was picked
-      if (p1Late(it, now)) { label = T("Late since ", "متأخرة من ") + nice(it.created); cls = " is-late"; }
-      else { label = T("Fix by tonight", "تتصلح قبل آخر اليوم"); until = parse(addDays(it.created, 1)).getTime(); pre = T("", "فاضل "); post = T(" left", ""); }
+      if (p1Late(it, now)) { label = T("Late since ", "متأخرة من ") + nice(fromStart(it.created)); cls = " is-late"; }
+      else { label = T("Fix by tonight", "تتصلح قبل آخر اليوم"); until = parse(addDays(fromStart(it.created), 1)).getTime(); pre = T("", "فاضل "); post = T(" left", ""); }
     } else if (g === 3) {
       label = T("Dropped in", "هتتشال بعد"); until = expiresAt(it); exp = true; pre = " ";
     } else {
@@ -1377,6 +1387,12 @@
         dial(T("Hours in a fix day", "ساعات يوم التصليح"), "fixHours", s.fixHours, T("hours", "ساعات"), 1, 12, 1) +
         dial(T("Paying customers needed for a feature", "عدد الدافعين المطلوب للخاصية"), "promoteAt", s.promoteAt, T("customers", "عملاء"), 1, 20, 1) +
         dial(T("Days before an idea is dropped", "أيام قبل ما الفكرة تتشال"), "laterDays", s.laterDays, T("days", "يوم"), 7, 180, 1) +
+        (function () {
+          var on = !!startFrom();
+          return '<div class="desk-set__row"><span class="desk-set__label">' + esc(T("Fresh start: count from " + nice(START_DEFAULT) + " 2027", "بداية جديدة: العد من " + nice(START_DEFAULT) + " 2027")) +
+            '<small class="muted"> · ' + esc(T("older items count as logged that day; their real dates are kept", "الحاجات الأقدم تتحسب كأنها اتسجلت اليوم ده؛ تواريخها الحقيقية محفوظة")) + "</small></span>" +
+            '<button type="button" class="btn btn--ghost" data-startfrom="' + (on ? "" : START_DEFAULT) + '" aria-pressed="' + on + '">' + esc(on ? T("On · turn off", "شغالة · اقفلها") : T("Off · turn on", "مقفولة · شغّلها")) + "</button></div>";
+        })() +
       "</div></div>" +
       '<div class="card"><div class="card__head"><h2>' + esc(T("Backup", "نسخة احتياطية")) + "</h2></div>" +
       '<p class="muted">' + esc(LOCAL ? T("On this computer the desk is kept in this browser only. Download a copy now and then.", "على الجهاز ده المكتب محفوظ في المتصفح ده بس. نزّل نسخة كل فترة.") : T("The desk is saved on the site, behind your passkey.", "المكتب محفوظ على الموقع ورا مفتاح الدخول.")) + "</p>" +
@@ -2449,7 +2465,7 @@
     else ac.push(T("At least one customer who asked confirms it meets the need.", "عميل واحد على الأقل من اللي طلبوها يأكد إنها كفاية."));
     ac.push(T("Sign-in, payment and the main screen still work after the change.", "الدخول والدفع والشاشة الرئيسية لسه شغالين بعد التعديل."));
 
-    var when = g === 1 ? (p1Late(it, now) ? T("Late since ", "متأخرة من ") + nice(it.created) : T("Today", "النهارده")) : g === 2 ? (p.when[it.id] ? nice(p.when[it.id]) : T("Not placed yet", "لسه مالهاش مكان"))
+    var when = g === 1 ? (p1Late(it, now) ? T("Late since ", "متأخرة من ") + nice(fromStart(it.created)) : T("Today", "النهارده")) : g === 2 ? (p.when[it.id] ? nice(p.when[it.id]) : T("Not placed yet", "لسه مالهاش مكان"))
       : T("After " + Math.max(0, S.settings.promoteAt - (it.requests || 0)) + " more ask", "بعد " + Math.max(0, S.settings.promoteAt - (it.requests || 0)) + " طلبات كمان");
     // the prefix comes from the product's name, so a product added later still reads sensibly
     var id = (String(pr.name || "").replace(/[^a-z]/gi, "").slice(0, 3).toUpperCase() || "TKT") + "-" + ("00" + no).slice(-3);
@@ -2902,6 +2918,10 @@
       save(); sfx("tap"); return render();
     }
     if (t.closest("#btnNotify")) { Notification.requestPermission().then(function () { maybeNotify(); render(); }); return; }
+    if ((el = t.closest("[data-startfrom]"))) {
+      S.settings.startFrom = el.getAttribute("data-startfrom");
+      save(); render(); sfx("tap"); return;
+    }
     if ((el = t.closest("[data-fixday]"))) {
       S.settings.fixDay = +el.getAttribute("data-fixday");
       save(); render(); sfx("tap"); return;
