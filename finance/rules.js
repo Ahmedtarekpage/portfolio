@@ -119,6 +119,10 @@ export const FUN_SAFE = 0.05;              // وقت "الأمان الأول" (
 export const INV_SAFE = 0.10;              // ونصيب الاستثمار، والباقي للأمان
 export const SAFE_FIRST_FROM = '2026-12-04'; // الدخل اللي قبل كده يفضل متقسم زي ما كان
 export const NEXT_DAYS = 10;
+/* owner, 2026-12-21: a fixed rule, no choosing. While there is debt, Essentials hold this cycle + 20 days of the next one,
+   or + 10 days once there is Safety money to fall back on. Without debt: this cycle only. From this date on. */
+export const RES_FROM = '2026-12-20';
+export const resDays = stab => stab > 0.5 ? 10 : 20;
 /*
  * 🏠🚗 القاعدة الجديدة (طلب صاحب الحساب، 2026-12-14، صورة "Where every income goes"):
  *  هدف الأمان حسب إنت عايش فين: 🇪🇬 مصر 12 شهر × 25,000 جنيه = 300,000 جنيه · 🇦🇪 الإمارات 5 شهور × 8,000 درهم = 40,000 درهم.
@@ -580,7 +584,7 @@ function replayOne(s, rate, home) {
       // الباقي بيتقسم بنفس نسب الفيديو بالظبط، كأن الأساسيات اتملت.
       // وقت الدين: الأساسيات تغطي الدورة دي + 10 أيام من الجاية عشان ما ترجعش تستلف (طلب صاحب الحساب، 2026-11-20). من غير دين: الدورة دي بس.
       // owner, 2026-12-16: each income can choose how many days of the next cycle to hold (10, a whole month, any number, or none): tx.extraDays
-      const xd = tx.extraDays != null ? Math.max(0, +tx.extraDays || 0) : debtOn ? NEXT_DAYS : 0;
+      const xd = tx.date >= RES_FROM ? (debtOn ? resDays(stabAED()) : 0) : tx.extraDays != null ? Math.max(0, +tx.extraDays || 0) : debtOn ? NEXT_DAYS : 0;
       const Enext = fz ? fz.En : xd > 0 ? essNextDays(s, rate, ym, xd) : 0, target = Etx + Enext, held = mo.essAlloc, stabBefore = stabAED(), debtBefore = debt;
       const nY = nextPeriod(ym), ci = cycleInfo(s, ym), why = { held, stabBefore, debtBefore, Enext, xd, nextParts: xd > 0 ? essNextParts(s, rate, ym, xd) : [], nextFull: essFor(s, rate, nY).total, nextDays: cycleBounds(s, nY).normal, monthDays: cycleBounds(s, ym).normal, Efull: essFor(s, rate, ym).total, Efull1: essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total, cycDays: ci.days, cycLeft: ci.left, f: mo.f };
       const sp = splitIncome({ net, need: target - mo.essAlloc, inc: mo.income, E: Etx, debtOn, stab: stabAED(), starter, cap: lastSpare, date: tx.date, debt, how: howOf(tx) });

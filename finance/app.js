@@ -1,5 +1,5 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
-import { needsSnap, snapOk, snapOf, snapIn, howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS,
+import { needsSnap, snapOk, snapOf, snapIn, howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS, RES_FROM, resDays,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, essNextParts, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
   expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
 } from './rules.js';
@@ -730,7 +730,8 @@ function ctx() {
   // the reserve after this cycle: the days the incomes of this cycle asked for (owner, 2026-12-16: "60 days = 2 cycles, not a fixed 10"), else 10
   const xds = S.tx.filter(t => t.type === 'income' && t.extraDays != null && periodOf(t.date, paydayOf(S)) === ym).map(t => Math.max(0, +t.extraDays || 0));
   const ahd = mo.aheadDays || 0; // days an earlier cycle's income still holds after this cycle
-  const xdSet = xds.length > 0 || ahd > 0, xd = xdSet ? Math.max(...xds, ahd) : NEXT_DAYS, nParts = xd > 0 ? essNextParts(S, rate, ym, xd) : [];
+  const fixed = ym >= RES_FROM.slice(0, 7) ? (R.debt > 0.5 ? resDays(R.stabilityAED) : 0) : null; // the fixed rule (2026-12-21)
+  const xdSet = fixed != null || xds.length > 0 || ahd > 0, xd = fixed != null ? fixed : xdSet ? Math.max(...xds, ahd) : NEXT_DAYS, nParts = xd > 0 ? essNextParts(S, rate, ym, xd) : [];
   const En = nParts.reduce((a, x) => a + x.amt, 0);
   return { R, ym, mo, cyc, Ec, En, xd, xdSet, nParts, expI, planned, planI, sadPct, sadFull, sadPaused, planGross: planned ? sal : mo.gross, planSad: planned ? sal * sadPct : mo.sadaqa, plan: routed(allocate(planI, Ec), R), exp: routed(allocate(expI, R.E), R) };
 }
@@ -2396,7 +2397,7 @@ function flowParts(tx, demo) {
       return out; } finally { S = real; UI.R = R00; } })();
   return { impact, amount: +tx.amount, cur: cOf(tx), aed: r.aed, note: tx.note, stage, parts, jump, demo: !!demo };
 }
-const flowDemo = (amount, cur) => { const tx = { id: '~demo', date: today(), type: 'income', kind: 'side', amount, cur, rate: rate(cur), Efix: 0, sad: +S.sadaqa || 0, extraDays: 10, note: '', done: {} }, p = duePlan(replay(S, rate), tx.date); if (p.length) tx.debtPlan = p; return flowParts(tx, true); };
+const flowDemo = (amount, cur) => { const tx = { id: '~demo', date: today(), type: 'income', kind: 'side', amount, cur, rate: rate(cur), Efix: 0, sad: +S.sadaqa || 0, note: '', done: {} }, p = duePlan(replay(S, rate), tx.date); if (p.length) tx.debtPlan = p; return flowParts(tx, true); };
 /* 👛 the real wallets: what is held in each currency, pocket by pocket. They always add up to "you have".
    Spending in a currency that has no money (pounds while everything is in dirhams) really came out of another wallet, so it is taken
    from the biggest one in the same pocket: no wallet shows a minus while another has the money. */
@@ -3829,19 +3830,7 @@ async function flowIncome(kind, preset, opt = {}) {
   if (!opt.auto) {
     const R0 = ctx().R; // الديون قبل الدخل ده
     // owner, 2026-12-16: "ask: essentials + 10 days? (or a month, or a number of days), for this income only"
-    if (opt.days != null) tx.extraDays = Math.min(366, Math.max(0, Math.round(+opt.days || 0)));
-    else {
-      const nDays = cycleBounds(S, nextPeriod(periodOf(tx.date, paydayOf(S)))).normal;
-      for (;;) {
-        const xa = await ask(L('🍞 الأساسيات: أحسب الدورة دي + كام يوم من الدورة الجاية؟ (للدخل ده بس)', '🍞 Essentials: this cycle + how many days of the next cycle? (this income only)'),
-          [{ l: L('➕ 10 أيام', '➕ 10 days'), v: '10' }, { l: L(`📅 شهر كامل (${nDays} يوم)`, `📅 A whole month (${nDays} days)`), v: String(nDays) }, { l: L('✏️ عدد أيام', '✏️ A number of days'), v: 'n' }, { l: L('0️⃣ الدورة دي بس', '0️⃣ This cycle only'), v: '0' }]);
-        if (xa == null) return;
-        if (xa !== 'n') { tx.extraDays = +xa; break; }
-        const nd = await askNum(L('كام يوم من الدورة الجاية؟', 'How many days of the next cycle?'), [5, 15, 20], true);
-        if (nd == null) continue;
-        tx.extraDays = Math.min(366, Math.max(0, Math.round(nd))); break;
-      }
-    }
+    // owner, 2026-12-21: no question any more, the days are a fixed rule (resDays in rules.js)
     // كل حاجة تانية بتتحسب والمرتب متسجّل: لو جه بدري هو اللي بيفتح الدورة الجديدة (2026-12-02)
     let ym, nx, m0, pv, f0, CB, NB, items, held;
     S.tx.push(tx);
@@ -5483,6 +5472,8 @@ function applyReset(plan) {
 }
 // after the first live rates (the math converts with them), once
 function runReset() {
+  // the fixed days rule (2026-12-21): incomes from RES_FROM drop the days they chose, so they split again by the rule
+  if (!(HOSTED && FILE.missing)) { let n = 0; for (const x of S.tx) if (x.type === 'income' && x.date >= RES_FROM && x.extraDays != null) { delete x.extraDays; delete x.snap; n++; } if (n) { save(); render(); } }
   if (!S.resetPlan || S.resetPlan.done || (HOSTED && FILE.missing)) return;
   try { applyReset(S.resetPlan); save(); render(); setTimeout(() => toast(L(`🔄 بداية جديدة: ${MC(+S.resetPlan.aed)} في الأساسيات للأكل وغيره`, `🔄 Fresh start: ${MC(+S.resetPlan.aed)} in Essentials for food etc.`)), 800); }
   catch (e) { console.warn('reset', e); }
