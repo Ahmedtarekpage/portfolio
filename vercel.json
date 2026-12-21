@@ -114,7 +114,7 @@
       ]
     },
     {
-      "source": "/(admin|dashboard|desk|security)(\\.html|/.*)?",
+      "source": "/(admin|dashboard|security)(\\.html|/.*)?",
       "headers": [
         {
           "key": "X-Content-Type-Options",
@@ -127,6 +127,31 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+        }
+      ]
+    },
+    {
+      "source": "/desk(\\.html|/.*)?",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'sha256-NMMxqBLg5+wjls6GRJd5PNpo/Opygl/CCx5upto0OJo=' 'sha256-1ehz/Z84IwWZKo+3W7ZYuQNQKbjEOcK41mcIYRbFkOY='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; media-src 'self' data: blob:; frame-src 'none'; worker-src 'none'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
         },
         {
           "key": "Referrer-Policy",

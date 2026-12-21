@@ -25,8 +25,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Quicksand:wght@500;600;700&family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/tools/app.css?v=15" />
-  <link rel="stylesheet" href="css/tools/desk.css?v=35" />
-  <link rel="stylesheet" href="css/tools/tide.css?v=51" />
+  <link rel="stylesheet" href="css/tools/desk.css?v=36" />
+  <link rel="stylesheet" href="css/tools/tide.css?v=57" />
   <script src="/js/tools/icons.js?v=3" defer></script>
 </head>
 <body>
@@ -38,45 +38,61 @@
     </section>
 
     <section id="view-app" class="view" hidden>
+      <!-- one quiet header, like /time: the title, "+ Log" and a ⋯ menu. The old buttons stay in
+           #topActions, out of sight, and the menu presses them, so theme.js and i18n.js's language
+           switch (moved in here by desk.js) keep doing exactly what they did. -->
       <header class="topbar">
         <h1 class="desk-title"><span class="desk-ico desk-ico--xl" aria-hidden="true">🎫</span><span data-ar="مكتب المنتجات">Product desk</span></h1>
-        <div class="topbar__actions">
-          <button id="btnAdd" class="btn btn--primary btn--sm" data-ar="+ سجّل حاجة">+ Log something</button>
-          <a class="btn btn--ghost btn--sm" href="/admin" data-ar="→ الرئيسية">← Home</a>
-          <a class="btn btn--ghost btn--sm" href="/time" data-ar="الوقت">Time</a>
+        <button id="btnAdd" class="btn btn--primary btn--sm desk-add" type="button" aria-keyshortcuts="N" data-ar="+ سجّل">+ Log</button>
+        <div class="more" id="more">
+          <button type="button" class="btn btn--ghost btn--sm more__btn" id="btnMore" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="Menu" data-ar-aria-label="القايمة" title="Menu" data-ar-title="القايمة">⋯</button>
+          <div class="more__menu" id="moreMenu" role="menu" aria-labelledby="btnMore" hidden>
+            <button type="button" role="menuitem" class="more__item" data-tab="done"><span aria-hidden="true">✅</span><span data-ar="اتقفلت">Closed</span></button>
+            <button type="button" role="menuitem" class="more__item" data-tab="products"><span aria-hidden="true">📦</span><span data-ar="المنتجات">Products</span></button>
+            <button type="button" role="menuitem" class="more__item" data-tab="rules"><span aria-hidden="true">⚙️</span><span data-ar="القواعد">Rules</span></button>
+            <hr class="more__sep" />
+            <button type="button" role="menuitem" class="more__item" data-more="lang"><span aria-hidden="true">🌐</span><span class="more__lang">عربي</span></button>
+            <button type="button" role="menuitem" class="more__item" data-more="sound"><span aria-hidden="true" class="more__ico">🔊</span><span class="more__txt">Sound</span></button>
+            <button type="button" role="menuitem" class="more__item" data-more="theme"><span aria-hidden="true" class="more__ico">🌙</span><span class="more__txt">Theme</span></button>
+            <button type="button" role="menuitem" class="more__item" data-more="keys"><span aria-hidden="true">⌨️</span><span data-ar="الاختصارات">Keys</span></button>
+            <hr class="more__sep" />
+            <a role="menuitem" class="more__item" href="/admin"><span aria-hidden="true">🏠</span><span data-ar="الرئيسية">Home</span></a>
+            <a role="menuitem" class="more__item" href="/time"><span aria-hidden="true">⏱️</span><span data-ar="الوقت">Time</span></a>
+          </div>
+        </div>
+        <div class="topbar__actions" id="topActions" hidden>
           <button id="btnSound" class="btn btn--ghost btn--sm theme-toggle" type="button" aria-label="Turn sound off">🔊</button>
-          <button id="btnTheme" class="btn btn--ghost btn--sm theme-toggle" aria-label="Toggle light/dark theme">🌙</button>
+          <button id="btnTheme" class="btn btn--ghost btn--sm theme-toggle" type="button" aria-label="Toggle light/dark theme">🌙</button>
         </div>
       </header>
 
-      <nav class="desk-tabs" id="tabbar">
-        <button type="button" class="tab tab--active" data-tab="today"><i class="desk-ico" aria-hidden="true">📅</i><span data-ar="النهارده">Today</span><i class="tab__count" hidden></i></button>
-        <button type="button" class="tab" data-tab="fix"><i class="desk-ico" aria-hidden="true">🛠️</i><span data-ar="يوم التصليح">Fix day</span><i class="tab__count" hidden></i></button>
-        <button type="button" class="tab" data-tab="later"><i class="desk-ico" aria-hidden="true">⏳</i><span data-ar="بعدين">Later</span><i class="tab__count" hidden></i></button>
-        <button type="button" class="tab" data-tab="numbers"><i class="desk-ico" aria-hidden="true">📈</i><span data-ar="الأرقام">Numbers</span><i class="tab__count" hidden></i></button>
-        <button type="button" class="tab" data-tab="done"><i class="desk-ico" aria-hidden="true">✅</i><span data-ar="اتقفلت">Closed</span></button>
-        <button type="button" class="tab" data-tab="products"><i class="desk-ico" aria-hidden="true">📦</i><span data-ar="المنتجات">Products</span></button>
-        <button type="button" class="tab" data-tab="rules"><i class="desk-ico" aria-hidden="true">⚙️</i><span data-ar="القواعد">Rules</span></button>
+      <nav class="desk-tabs" id="tabbar" role="tablist" aria-label="Desk" data-ar-aria-label="المكتب">
+        <button type="button" role="tab" id="tab-today" class="tab tab--active" data-tab="today" aria-selected="true" aria-controls="panel" aria-keyshortcuts="1"><i class="desk-ico" aria-hidden="true">📅</i><span data-ar="النهارده">Today</span><i class="tab__count" hidden></i></button>
+        <button type="button" role="tab" id="tab-fix" class="tab" data-tab="fix" aria-selected="false" aria-controls="panel" tabindex="-1" aria-keyshortcuts="2"><i class="desk-ico" aria-hidden="true">🛠️</i><span data-ar="يوم التصليح">Fix day</span><i class="tab__count" hidden></i></button>
+        <button type="button" role="tab" id="tab-later" class="tab" data-tab="later" aria-selected="false" aria-controls="panel" tabindex="-1" aria-keyshortcuts="3"><i class="desk-ico" aria-hidden="true">⏳</i><span data-ar="بعدين">Later</span><i class="tab__count" hidden></i></button>
+        <button type="button" role="tab" id="tab-numbers" class="tab" data-tab="numbers" aria-selected="false" aria-controls="panel" tabindex="-1" aria-keyshortcuts="4"><i class="desk-ico" aria-hidden="true">📈</i><span data-ar="الأرقام">Numbers</span><i class="tab__count" hidden></i></button>
       </nav>
 
-      <div id="panel"></div>
+      <div id="panel" role="tabpanel" aria-labelledby="tab-today" tabindex="-1"></div>
     </section>
 
   </div>
 
   <div class="desk-wiz" id="wizard" hidden>
-    <div class="desk-wiz__card" id="wizardBody" role="dialog" aria-modal="true" aria-label="Log something"></div>
+    <div class="desk-wiz__card" id="wizardBody" role="dialog" aria-modal="true" aria-label="Log something" data-ar-aria-label="سجّل حاجة"></div>
   </div>
 
-  <div class="desk-tix" id="ticket" hidden>
+  <div class="desk-tix" id="ticket" role="dialog" aria-modal="true" aria-label="Ticket" data-ar-aria-label="التذكرة" hidden>
+    <button type="button" class="desk-tix__x" id="ticketX" aria-label="Close the ticket" data-ar-aria-label="اقفل التذكرة" title="Close" data-ar-title="قفل">✕</button>
     <div class="desk-tix__scene">
       <div class="desk-tix__in" id="ticketIn">
         <div class="desk-tix__tilt" id="ticketTilt">
-          <article class="desk-tix__card" id="ticketCard" role="dialog" aria-modal="true" aria-label="Ticket"></article>
+          <article class="desk-tix__card" id="ticketCard"></article>
         </div>
       </div>
       <div class="desk-tix__acts">
         <button class="btn btn--primary btn--sm" type="button" id="ticketCopy" data-ar="انسخ التذكرة">Copy ticket</button>
+        <button class="btn btn--ghost btn--sm" type="button" id="ticketSharpen" data-ar="ظبّط النقط">Sharpen the score</button>
         <button class="btn btn--ghost btn--sm" type="button" id="ticketClose" data-ar="قفل">Close</button>
       </div>
     </div>
@@ -90,6 +106,6 @@
 
   <script>I18N.apply(document);</script>
   <script src="js/tools/theme.js?v=5"></script>
-  <script src="js/tools/desk.js?v=43"></script>
+  <script src="js/tools/desk.js?v=44"></script>
 </body>
 </html>

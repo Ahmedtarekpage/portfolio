@@ -24,7 +24,8 @@
    5. Capacity. A fix day holds a fixed number of hours. What does not fit
       rolls to the next one; nothing is squeezed in.
    6. Maintenance products get grade 1 fixes like any other, but their grade 2
-      work is limited to one hour, on the first fix day of the month.
+      work is limited to settings.maintHours (one hour by default), on the
+      first fix day of the month; a bigger job is planned alone and flagged.
 
    Storage follows /finance: on the site the whole state is one JSON document
    behind the passkey (api/ideas.js?desk=data); served from a local folder it
@@ -66,36 +67,6 @@
         { id: "elhsab", name: "Elhsab", mode: "maintenance", metric: "Paying clients", metricAr: "عملاء دافعين", category: "Management systems", target: "Café and restaurant owners", country: "", model: "b2b", who: "owner", age: "mixed", cares: ["time", "price"], channels: ["whatsapp"], statsUrl: "https://elhsab.com/api/desk/stats", statsUse: "paying", logoUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23101112'/%3E%3Cg transform='translate(10 10) scale(.8)'%3E%3Ccircle cx='50' cy='50' r='21' fill='none' stroke='%23FFC83D' stroke-width='11'/%3E%3Cg fill='none' stroke='%23FF5A2B' stroke-width='10' stroke-linecap='round'%3E%3Cpath d='M32.47 14.05A40 40 0 0 1 67.53 14.05'/%3E%3Cpath d='M85.95 32.47A40 40 0 0 1 85.95 67.53'/%3E%3Cpath d='M67.53 85.95A40 40 0 0 1 32.47 85.95'/%3E%3Cpath d='M14.05 67.53A40 40 0 0 1 14.05 32.47'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E" },
         { id: "brand", name: "Personal brand", mode: "active", metric: "Inbound messages", metricAr: "رسايل جاتلك", category: "Content", target: "Companies hiring a product manager", country: "AE", model: "b2b", who: "manager", age: "mixed", cares: ["trust", "results"], channels: ["linkedin"], logoUrl: "/logo/icon-192.png" }
       ],
-      // the weekly shape of a working day; day 0 is Sunday
-      // The shape of a week for one person running several products and a personal brand
-      // (owner, Nov 2026): each kind of work gets its own day so nothing is done in scraps.
-      // Content rhythm behind it: three videos a week in each language. The published
-      // analyses agree that going from one post a week to two to five gives the biggest
-      // lift per post and that more than that mostly buys more chances, at a cost a solo
-      // owner cannot keep up; three is the number that survives a bad week.
-      //   English: LinkedIn (Mon, Wed, Thu) and the same three on Instagram.
-      //   Arabic: TikTok (Sun, Tue, Thu).
-      // `every`: a block that comes round every so many weeks, counted from `from`.
-      blocksVer: 3,
-      blocks: [
-        { days: [0, 1, 2, 3, 4], from: "09:00", to: "10:00", en: "Customers first: replies, calls, follow-ups. No code.", ar: "العملاء الأول: ردود، مكالمات، متابعة. من غير كود." },
-        { days: [0], from: "10:00", to: "13:00", en: "Selling day: call GoBachaloria's paying students first (the only product with real buyers), then leads for the others", ar: "يوم البيع: كلّم الطلبة الدافعين في GoBachaloria الأول (المنتج الوحيد اللي فيه مشترين بجد)، وبعدهم المهتمين بالباقي" },
-        { days: [0], from: "14:00", to: "16:00", en: "Plan the week: tickets, numbers, and pick this week's story (one real problem you solved)", ar: "خطة الأسبوع: التذاكر، الأرقام، واختار حكاية الأسبوع (مشكلة حقيقية حلّيتها)" },
-        { days: [1], from: "10:00", to: "14:00", every: 3, from0: "2026-11-30", en: "Script day (every 3 weeks): 12 ideas, 9 scripts in English and Arabic. Mix: 4 GoBachaloria, 2 Techmakerz, 2 Ashrhly, 1 your own tools", ar: "يوم السكريبتات (كل 3 أسابيع): 12 فكرة، 9 سكريبتات إنجليزي وعربي. التوزيع: 4 GoBachaloria، 2 Techmakerz، 2 Ashrhly، 1 أدواتك الشخصية" },
-        { days: [1], from: "10:00", to: "13:00", en: "Build: GoBachaloria, screen recording on (script day takes this slot every third week)", ar: "بناء: GoBachaloria وتسجيل الشاشة شغال (يوم السكريبتات بياخد الخانة دي كل تالت أسبوع)" },
-        { days: [1], from: "14:00", to: "17:00", en: "Build: GoBachaloria first, then Techmakerz. Keep the screen recording: it is next week's footage", ar: "بناء: GoBachaloria الأول وبعده Techmakerz. سيب تسجيل الشاشة شغال: ده فيديو الأسبوع الجاي" },
-        { days: [2], from: "10:00", to: "13:00", en: "Shooting day: 6 videos in one sitting (3 English for LinkedIn and Instagram, 3 Arabic for TikTok)", ar: "يوم التصوير: 6 فيديوهات في قعدة واحدة (3 إنجليزي لـLinkedIn وInstagram، 3 عربي لـTikTok)" },
-        { days: [2], from: "14:00", to: "17:00", en: "Build: GoBachaloria and Techmakerz", ar: "بناء: GoBachaloria وTechmakerz" },
-        { days: [3], from: "10:00", to: "15:00", en: "Voice-over, montage, then schedule next week's 6 videos", ar: "تعليق صوتي ومونتاج، وبعدها جدولة 6 فيديوهات الأسبوع الجاي" },
-        { days: [3], from: "15:00", to: "17:00", en: "Search day (Google and AI answers): one page that answers one real question, for this week's product. Finish one topic before starting another", ar: "يوم البحث (جوجل وإجابات الذكاء الاصطناعي): صفحة واحدة بتجاوب سؤال حقيقي واحد لمنتج الأسبوع. خلّص موضوع قبل ما تبدأ التاني" },
-        { days: [4], from: "10:00", to: "12:00", en: "Content waterfall, GoBachaloria: one main piece, AI cuts it into 4 posts, schedule them", ar: "شلال المحتوى، GoBachaloria: قطعة رئيسية واحدة، الذكاء الاصطناعي يقطّعها 4 بوستات، وجدولهم" },
-        { days: [4], from: "12:00", to: "13:00", every: 2, from0: "2026-11-26", en: "Content waterfall, Techmakerz (every 2 weeks): one main piece into 4 posts", ar: "شلال المحتوى، Techmakerz (كل أسبوعين): قطعة رئيسية تتقطّع 4 بوستات" },
-        { days: [4], from: "12:00", to: "13:00", every: 2, from0: "2026-12-03", en: "Content waterfall, Ashrhly (every 2 weeks): one main piece into 4 posts", ar: "شلال المحتوى، Ashrhly (كل أسبوعين): قطعة رئيسية تتقطّع 4 بوستات" },
-        { days: [4], from: "13:00", to: "14:00", en: "Read the week's numbers and the graph. Elhesab once a month: call 5 cafes instead of posting", ar: "اقرا أرقام الأسبوع والرسم. Elhesab مرة في الشهر: كلّم 5 كافيهات بدل البوستات" },
-        { days: [4], from: "14:00", to: "16:00", en: "Money and admin: invoices, subscriptions, renewals", ar: "الفلوس والإداريات: فواتير، اشتراكات، تجديدات" },
-        { days: [0, 1, 2, 3, 4], from: "18:00", to: "18:30", en: "Answer comments and messages on today's posts", ar: "رد على التعليقات والرسايل على بوستات النهارده" },
-        { days: [6], from: "09:00", to: "15:00", en: "Fix day: the queue below, top to bottom. Record the screen: the best fix is next week's story", ar: "يوم التصليح: الطابور اللي تحت بالترتيب. سجّل الشاشة: أحسن تصليح هو حكاية الأسبوع الجاي", fix: true }
-      ],
       items: [],
       numbers: {}
     };
@@ -103,39 +74,133 @@
 
   var S = seed();
 
+  var ID_OK = /^[\w-]{1,40}$/;              // ids go into attributes and selectors: nothing else is let in
+  var DAY_OK = /^\d{4}-\d\d-\d\d$/;
+  function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
+  function num(v) { return v != null && v !== "" && v !== true && v !== false && isFinite(+v) ? +v : null; }
+  function plainObj(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
+
+  /** One saved item made safe to draw and count: a clean id, numbers as numbers, days as YYYY-MM-DD. */
+  function tidyItem(it, renamed) {
+    if (!ID_OK.test(String(it.id))) it.id = uid();
+    it.title = String(it.title == null ? "" : it.title).slice(0, 300); // the server refuses a longer one
+    if (renamed[it.product]) it.product = renamed[it.product];
+    it.requests = Math.max(0, Math.round(num(it.requests) || 0));
+    it.effort = Math.max(0.25, num(it.effort) || 1);
+    if (!DAY_OK.test(it.created)) it.created = today();
+    ["due", "closed", "queuedAt"].forEach(function (k) { if (it[k] != null && it[k] !== "" && !DAY_OK.test(it[k])) delete it[k]; });
+    // older saves kept the day of the last ask as `touched`; the moment, `touchedAt`, is all that is used now
+    it.touchedAt = num(it.touchedAt) || parse(DAY_OK.test(it.touched) ? it.touched : it.created).getTime();
+    delete it.touched;
+    // a deadline once given as "this week" / "this month" becomes the date it stood for
+    if ((it.deadline === "week" || it.deadline === "month") && !it.due) it.due = addDays(it.created, it.deadline === "week" ? 7 : 31);
+    delete it.deadline;
+    delete it.startedAt; // written when work started, never read
+    if (it.lastGrade != null) it.lastGrade = num(it.lastGrade);
+    return it;
+  }
+
+  /** { week: { productId: n } } with anything that is not a number left out. */
+  function tidyWeeks(src, renamed, pick) {
+    var out = {};
+    if (!plainObj(src)) return out;
+    Object.keys(src).forEach(function (w) {
+      if (!DAY_OK.test(w) || !plainObj(src[w])) return;
+      var row = {};
+      Object.keys(src[w]).forEach(function (id) { var v = pick(src[w][id]); if (v != null) row[renamed[id] || id] = v; });
+      out[w] = row;
+    });
+    return out;
+  }
+
   function adopt(doc) {
     var base = seed();
-    if (!doc || typeof doc !== "object") return base;
-    base.settings = Object.assign(base.settings, doc.settings || {});
+    if (!plainObj(doc)) return base;
+    // what this page does not manage (the /time week and its backups, anything newer) is carried through untouched;
+    // the old daily blocks are not: the routine lives in /time now, and the fix day is a setting
+    Object.keys(doc).forEach(function (k) { if (!(k in base) && k !== "blocks" && k !== "blocksVer") base[k] = doc[k]; });
+    var ds = plainObj(doc.settings) ? doc.settings : {};
+    if (ds.fixDay == null && Array.isArray(doc.blocks)) { // one-time move: the fix-day block's day and length become the settings
+      var fb = doc.blocks.filter(function (b) { return b && (b.fix || /^Fix day/.test(b.en || "")) && Array.isArray(b.days); })[0];
+      if (fb) {
+        base.settings.fixDay = +fb.days[0];
+        var hm = function (t) { var m = /^(\d\d):(\d\d)$/.exec(t || ""); return m ? +m[1] + m[2] / 60 : null; }, len = hm(fb.to) - hm(fb.from);
+        if (len > 0) base.settings.fixHours = Math.round(len);
+      }
+    }
+    Object.keys(base.settings).forEach(function (k) { var v = num(ds[k]); if (v != null) base.settings[k] = v; });
+    var renamed = {};
     if (Array.isArray(doc.products) && doc.products.length) {
       // a desk saved before products had a category and an audience picks up the defaults for those
       var defaults = {};
       base.products.forEach(function (d) { defaults[d.id] = d; });
-      base.products = doc.products.map(function (q) {
+      var seen = {};
+      base.products = doc.products.filter(function (q) { // a bad id gets a new one; a repeated id keeps only its first product
+        if (!plainObj(q)) return false;
+        if (!ID_OK.test(String(q.id))) { var nid = "p" + uid(); renamed[q.id] = nid; q.id = nid; }
+        if (seen[q.id]) return false;
+        return (seen[q.id] = true);
+      }).map(function (q) {
         var d = defaults[q.id] || {};
         ["category", "target", "country", "model", "who", "age", "statsUse"].forEach(function (k) { if (q[k] == null) q[k] = d[k] || ""; });
-        // an address or a logo that arrived in a later version fills an empty one too: an earlier save
-        // wrote "" for what it did not know yet, and that must not shut the product out for good
-        ["statsUrl", "logoUrl"].forEach(function (k) { if (!q[k]) q[k] = d[k] || ""; });
+        // no statsUrl at all: a desk saved before addresses existed, so the product's own address applies.
+        // "" or null is a product the owner disconnected, and it stays disconnected.
+        if (q.statsUrl === undefined) q.statsUrl = d.statsUrl || "";
+        else if (typeof q.statsUrl !== "string") q.statsUrl = "";
+        if (!q.logoUrl) q.logoUrl = d.logoUrl || "";
         ["cares", "channels"].forEach(function (k) { if (!Array.isArray(q[k])) q[k] = (d[k] || []).slice(); });
+        // the key to a product's numbers stays on the server; the page only knows that there is one
+        if ("statsKey" in q) { q.hasKey = !!q.statsKey; delete q.statsKey; }
+        if (q.slot != null) { var sl = num(q.slot); if (sl === Math.round(sl) && sl >= 0 && sl <= 8) q.slot = sl; else delete q.slot; }
         return q;
       });
     }
-    var FIRST_WEEK = ["Selling and content. No code.", "Techmakerz videos", "GoBachaloria lessons and product", "Write the weekly numbers", "PM job applications and referrals", "Fix day: the queue below, top to bottom"];
-    var untouched = Array.isArray(doc.blocks) && doc.blocks.length === FIRST_WEEK.length && doc.blocks.every(function (b, i) { return b && b.en === FIRST_WEEK[i]; });
-    // the second default week (content days) gives way to the third (waterfall and search days) only if it was never edited
-    var SECOND_WEEK = ["Customers first: replies, calls, follow-ups. No code.", "Selling day: call paying customers, chase leads, ask for referrals", "Plan the week: tickets, numbers, what ships", "Script day (every 3 weeks): 12 ideas, write 9 scripts, each in English and Arabic", "Build: GoBachaloria (script day takes this slot every third week)", "Build: GoBachaloria and Techmakerz", "Shooting day: 6 videos in one sitting (3 English, 3 Arabic)", "Build: GoBachaloria and Techmakerz", "Voice-over, montage, then schedule next week's 6 videos", "Company pages (not the personal brand): write and schedule 2 posts per product", "Read the week's numbers and the graph", "Money and admin: invoices, subscriptions, renewals", "Answer comments and messages on today's posts", "Fix day: the queue below, top to bottom"];
-    var untouched2 = doc.blocksVer === 2 && Array.isArray(doc.blocks) && doc.blocks.length === SECOND_WEEK.length && doc.blocks.every(function (b, i) { return b && b.en === SECOND_WEEK[i]; });
-    if (Array.isArray(doc.blocks) && doc.blocks.length && !untouched2 && (doc.blocksVer >= 2 || !untouched)) base.blocks = doc.blocks;
-    base.blocksVer = 3;
-    if (Array.isArray(doc.items)) base.items = doc.items;
-    if (doc.numbers && typeof doc.numbers === "object") base.numbers = doc.numbers;
-    base.captured = doc.captured || null;         // the last scheduled weekly capture: { week, at, ids }
-    base.capturedSeen = doc.capturedSeen || 0;    // the capture the owner has already been told about
-    if (doc.week && typeof doc.week === "object") base.week = doc.week; // the owner's week, edited on /time; carried through untouched
-    base.seq = +doc.seq || 0; // last ticket number handed out
-    base.stats = doc.stats && typeof doc.stats === "object" ? doc.stats : {}; // per week, per product: { users, paying } as fetched
+    if (Array.isArray(doc.items)) base.items = doc.items.filter(plainObj).map(function (it) { return tidyItem(it, renamed); });
+    base.numbers = tidyWeeks(doc.numbers, renamed, num);
+    // per week, per product: { users, paying } as fetched
+    base.stats = tidyWeeks(doc.stats, renamed, function (st) { return plainObj(st) ? { users: num(st.users), paying: num(st.paying) } : null; });
+    base.captured = plainObj(doc.captured) ? doc.captured : null; // the last scheduled weekly capture: { week, at, ids }
+    base.capturedSeen = num(doc.capturedSeen) || 0;                // the capture the owner has already been told about
+    base.seq = num(doc.seq) || 0;                                  // last ticket number handed out
     return base;
+  }
+
+  /* Saving. The server keeps one copy and a revision number; a save must name the revision it
+     was made on (If-Match), or it is refused with 409 and the newer copy. `synced` is the
+     server's copy as last read or written, so what this page changed can be told apart from
+     what another device (or /time, or the weekly capture) changed in the meantime. */
+  var synced = null, saving = false, saveAgain = false, clashes = 0;
+
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function idList(x) { return Array.isArray(x) && x.every(function (o) { return plainObj(o) && typeof o.id === "string"; }); }
+
+  /** Three-way merge: whatever this page changed since `base` wins, everything else comes from `theirs`.
+      Objects are merged key by key and lists of records record by record, so two devices
+      changing different tickets (or different fields of one) both keep their change. */
+  function merge3(base, mine, theirs) {
+    if (same(mine, base)) return theirs;  // not touched here
+    if (same(theirs, base)) return mine;  // not touched there
+    var out, k;
+    if (plainObj(base) && plainObj(mine) && plainObj(theirs)) {
+      out = {};
+      var keys = Object.keys(theirs).concat(Object.keys(mine), Object.keys(base));
+      for (var i = 0; i < keys.length; i++) {
+        k = keys[i];
+        if (k in out) continue;
+        var v = merge3(base[k], mine[k], theirs[k]);
+        if (v !== undefined) out[k] = v;
+      }
+      return out;
+    }
+    if (idList(base) && idList(mine) && idList(theirs)) {
+      var by = function (list) { var m = {}; list.forEach(function (o) { m[o.id] = o; }); return m; };
+      var B = by(base), M = by(mine), Th = by(theirs);
+      out = [];
+      mine.forEach(function (o) { var v = merge3(B[o.id], o, Th[o.id]); if (v !== undefined) out.push(v); });
+      theirs.forEach(function (o) { if (!M[o.id] && !B[o.id]) out.push(o); }); // added over there
+      return out;
+    }
+    return mine;
   }
 
   function load(done) {
@@ -150,6 +215,7 @@
       return r.status === 404 ? {} : r.json();
     }).then(function (doc) {
       if (doc === null) return;
+      synced = clone(doc); // before adopt(), which tidies the document in place
       S = adopt(doc);
       done();
     }).catch(function () {
@@ -161,29 +227,65 @@
 
   function save() {
     if (LOCAL) {
+      forgetKeys(S, S); // nothing here could use a key, so none is kept in this browser
       try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast(T("Could not save in this browser.", "ما اتحفظش في المتصفح ده."), true); }
       return;
     }
     if (rev === "offline") return;
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      fetch(API, { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": rev }, body: JSON.stringify(S) })
-        .then(function (r) {
-          var next = r.headers.get("X-Rev");
-          if (r.status === 409) {
-            // another tab or device saved first: take its version rather than overwrite it
+    saveTimer = setTimeout(flush, 400);
+  }
+
+  /** A key typed into a product form is sent once; after that the page only remembers that there is one. */
+  function forgetKeys(doc, sent) {
+    if (!doc || !Array.isArray(doc.products)) return;
+    var was = {};
+    (sent.products || []).forEach(function (q) { if (q) was[q.id] = q.statsKey; });
+    doc.products.forEach(function (q) { if (q && "statsKey" in q && was[q.id] === q.statsKey) { q.hasKey = !!q.statsKey; delete q.statsKey; } });
+  }
+
+  /** Objects held open (a ticket, its pictures) are found again after S has been replaced. */
+  function refreshRefs() {
+    if (ticketItem) ticketItem = find(ticketItem.id) || ticketItem;
+    if (shotCtx && shotCtx.saved && ticketItem) shotCtx.target = ticketItem;
+  }
+
+  /** Sends the desk. One request at a time: what changes meanwhile goes in the next one, on the new rev. */
+  function flush() {
+    if (saving) { saveAgain = true; return; }
+    var snap = JSON.stringify(S);
+    if (synced && snap === JSON.stringify(synced)) return; // nothing new to send
+    // hasKey is the server's to say: it is left out of what is sent
+    var body = JSON.stringify(S, function (k, v) { return k === "hasKey" ? undefined : v; });
+    saving = true; saveAgain = false;
+    fetch(API, { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": rev }, body: body })
+      .then(function (r) {
+        var next = r.headers.get("X-Rev");
+        if (r.status === 409) {
+          // another tab, device, /time or the weekly capture saved first: put this page's changes on top of that copy
+          return r.json().then(function (theirs) {
             if (next) rev = next;
-            return r.json().then(function (doc) {
-              S = adopt(doc);
-              render();
+            if (!plainObj(theirs) || ++clashes > 3) { // it keeps moving under us: show the server's copy rather than loop
+              clashes = 0; synced = clone(theirs) || {}; S = adopt(theirs); refreshRefs(); render();
               toast(T("This desk was changed on another device. Showing that version; redo your last change.", "المكتب اتغيّر من جهاز تاني. دي النسخة الأحدث؛ عيد آخر تعديل."), true);
-            });
-          }
-          if (!r.ok) throw new Error("save " + r.status);
-          if (next) rev = next;
-        })
-        .catch(function () { toast(T("Not saved. Check the connection.", "ما اتحفظش. شوف النت."), true); });
-    }, 400);
+              return;
+            }
+            var merged = merge3(synced || {}, S, theirs);
+            synced = clone(theirs);
+            S = adopt(merged); refreshRefs(); render();
+            saveAgain = true; // and send the merged desk
+          });
+        }
+        if (r.status === 413) return toast(T("Desk is full — remove some pictures.", "المكتب اتملى — شيل شوية صور."), true);
+        if (r.status === 400) return toast(T("Not saved: the server refused the desk as damaged. Download a copy (Rules → Backup) and reload.", "ما اتحفظش: السيرفر رفض المكتب على إنه بايظ. نزّل نسخة (القواعد ← نسخة احتياطية) وحمّل الصفحة تاني."), true);
+        if (!r.ok) throw new Error("save " + r.status);
+        if (next) rev = next;
+        clashes = 0;
+        synced = JSON.parse(snap);
+        forgetKeys(S, synced); forgetKeys(synced, synced); // S first: the second call takes the keys out of `synced`
+      })
+      .catch(function () { toast(T("Not saved. Check the connection.", "ما اتحفظش. شوف النت."), true); })
+      .then(function () { saving = false; if (saveAgain) { saveAgain = false; flush(); } });
   }
 
   /* ---------- the rules ---------- */
@@ -206,11 +308,10 @@
   var FREQ = { always: 1, sometimes: 0.75, rare: 0.5 };
   var OUTCOME = { fresh: 3, keep: 2, nice: 1 };
   var PROOF = { message: 1, data: 1, guess: 0.5 };
-  var DEADLINE = { week: 10, month: 3, none: 0 };
 
   /** Points for a date it must be ready by: 10 inside a week (or already late), 3 inside a month. */
   function dueBonus(it, now) {
-    if (!it.due) return DEADLINE[it.deadline] || 0; // items logged before dates were picked from a calendar
+    if (!it.due) return 0;
     var d = daysBetween(now, it.due);
     return d <= 7 ? 10 : d <= 31 ? 3 : 0;
   }
@@ -224,20 +325,16 @@
     v *= PROOF[it.proof] || 1;
     v += Math.min(it.requests || 0, 5);
     v += dueBonus(it, now);
-    v += Math.floor(Math.max(0, daysBetween(it.created, now)) / 7); // a week waiting is worth a point, so nothing starves
+    v += waitWeeks(it, now); // a week waiting is worth a point, so nothing starves
     return v;
   }
+
+  /** Whole weeks since the item joined the fix-day queue (made, promoted or brought back); older items count from when they were logged. */
+  function waitWeeks(it, now) { return Math.floor(Math.max(0, daysBetween(it.queuedAt || it.created, now)) / 7); }
 
   /** Weighted shortest job first: value per hour of work. */
   function score(it, now) {
     return value(it, now) / Math.max(0.25, +it.effort || 1);
-  }
-
-  /** Is this block on in the week of `day`? Weekly blocks always; an every-N block in its own weeks, counted from `from0`. */
-  function blockOn(b, day) {
-    if (!(b.every > 1)) return true;
-    var anchor = b.from0 || day, weeks = Math.floor(daysBetween(anchor, day) / 7);
-    return weeks >= 0 && weeks % b.every === 0;
   }
 
   function nextFixDay(from) {
@@ -283,19 +380,42 @@
     return { days: days, when: when, unplaced: left };
   }
 
-  /** The moment a grade 3 item is dropped: its shelf life after the last time a customer asked. */
+  /** The moment a grade 3 item is dropped: its shelf life after the last time a customer asked, or since it fell back to grade 3. */
   function expiresAt(it) {
-    var base = it.touchedAt || parse(it.touched || it.created).getTime();
-    return base + S.settings.laterDays * 86400000;
+    return (+it.touchedAt || parse(it.created).getTime()) + S.settings.laterDays * 86400000;
   }
 
-  /** Grade 3 items past their shelf life are dropped, not deleted: they can be brought back. */
+  /** A grade 1 item is due by the end of the day it was logged, and late from the next morning. */
+  function p1Late(it, now) { return it.created < now; }
+
+  var SHOTS_KEEP = 30, CONTACTS_KEEP = 90; // days a closed item keeps its pictures, and its clients' contact details
+
+  /**
+   * Run on every paint. Notes each open item's grade: one that has just come down to grade 3
+   * (a customer taken off, or a setting changed) starts its shelf life again, and one that has
+   * just reached grade 2 starts waiting in the queue from today. Grade 3 items past their shelf
+   * life are then dropped, not deleted: they can be brought back. Closed items lose their
+   * pictures after 30 days and their clients' contact details after 90.
+   */
   function expire(now) {
     var changed = false;
     S.items.forEach(function (it) {
-      if (it.status === "open" && grade(it) === 3 && Date.now() >= expiresAt(it)) {
-        it.status = "dropped"; it.closed = now; it.why = "expired"; changed = true;
+      if (it.status === "open") {
+        var g = grade(it);
+        if (it.lastGrade !== g) {
+          if (it.lastGrade != null && g === 3) it.touchedAt = Date.now();
+          if (it.lastGrade != null && g === 2) it.queuedAt = now;
+          it.lastGrade = g; changed = true;
+        }
+        if (g === 3 && Date.now() >= expiresAt(it)) { it.status = "dropped"; it.closed = now; it.why = "expired"; changed = true; }
+        return;
       }
+      if (!it.closed) return;
+      var age = daysBetween(it.closed, now);
+      if (age > SHOTS_KEEP && it.shots && (shotCount(it, "before") || shotCount(it, "after"))) { it.shots = { before: [], after: [] }; changed = true; }
+      if (age > CONTACTS_KEEP) (it.clients || []).forEach(function (c) {
+        ["name", "email", "phone"].forEach(function (k) { if (k in c) { delete c[k]; changed = true; } });
+      });
     });
     if (changed) save();
   }
@@ -303,6 +423,28 @@
   /* ---------- small helpers ---------- */
 
   function $(id) { return document.getElementById(id); }
+
+  /* Dialogs: the first control takes focus on open, Tab stays inside, and focus goes back on close. */
+  var retTix = null, retView = null;
+  function focusIn(el) { if (el && el.focus) try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }
+  function focusables(box) {
+    return Array.prototype.filter.call(box.querySelectorAll('button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      function (x) { return !x.hidden && (x.offsetWidth || x.offsetHeight || x.getClientRects().length); });
+  }
+  /** The dialog on top, if any: the picture viewer over the ticket over the wizard. */
+  function topDialog() {
+    if (!$("shotView").hidden) return $("shotView");
+    if (!$("ticket").hidden) return $("ticket");
+    if (!$("wizard").hidden) return $("wizardBody");
+    return null;
+  }
+  /** Back to what opened the dialog; if a repaint replaced it, to the same item's ⋯, else to "+ Log". */
+  function giveFocusBack(el) {
+    if (topDialog()) return; // another dialog is still open: it keeps the focus
+    if (el && el !== document.body && document.contains(el) && el.getClientRects().length) return focusIn(el);
+    var id = el && el.getAttribute && el.getAttribute("data-id"), alt = id && ID_OK.test(id) ? document.querySelector('[data-menu="' + id + '"]') : null;
+    focusIn(alt || $("btnAdd"));
+  }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function hours(h) {
     var H = S.settings.fixHours;
@@ -314,15 +456,24 @@
     var whole = Math.floor(h), mins = Math.round((h - whole) * 60);
     return whole + T(" h", " س") + (mins ? " " + mins + T(" min", " د") : ""); // 1.25 reads as "1 h 15 min"
   }
-  var toastTimer = null;
-  function toast(msg, bad) {
-    var el = $("toast");
-    el.textContent = msg;
-    el.className = "toast" + (bad ? " toast--error" : "");
+  var toastTimer = null, toastAct = null;
+  /** A short message at the bottom. With act ({ label, fn }) it carries one button (Undo, Sharpen…) and stays 5 s. */
+  function toast(msg, bad, act) {
+    var el = $("toast"), sp = document.createElement("span");
+    el.textContent = "";
+    sp.className = "toast__msg"; sp.textContent = msg; el.appendChild(sp);
+    toastAct = act || null;
+    if (act) {
+      var b = document.createElement("button");
+      b.type = "button"; b.id = "toastAct"; b.className = "toast__act"; b.textContent = act.label;
+      el.appendChild(b);
+    }
+    el.className = "toast" + (bad ? " toast--error" : "") + (act ? " toast--act" : "");
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, bad ? 6000 : 2600);
+    toastTimer = setTimeout(function () { el.hidden = true; toastAct = null; }, act ? 5000 : bad ? 6000 : 2600);
   }
+  function toastGo() { var a = toastAct; clearTimeout(toastTimer); $("toast").hidden = true; toastAct = null; if (a) a.fn(); }
   /* Sound: a few soft sine notes, quiet enough to sit under music. Off is remembered. */
   var SOUND_KEY = "desk.sound", muted = false, audio = null;
   try { muted = localStorage.getItem(SOUND_KEY) === "off"; } catch (e) {}
@@ -354,9 +505,6 @@
   /** A picture on a raised, glossy tile; purely decorative, so it is hidden from screen readers. */
   function ico(e, cls) { return '<span class="desk-ico' + (cls ? " " + cls : "") + '" aria-hidden="true">' + e + "</span>"; }
 
-  /** Hours of work as a clock reading, 1.5 -> "01:30". */
-  function clock(h) { var m = Math.round(h * 60); return pad(Math.floor(m / 60)) + ":" + pad(m % 60); }
-
   /** A product's logo, or its initial on a tile whose colour comes from its name. */
   function logo(q, cls) {
     cls = "desk-logo" + (cls ? " " + cls : "");
@@ -371,18 +519,16 @@
     return '<span class="' + cls + ' desk-logo--txt" style="--h:' + (198 + hue % 26) + '" aria-hidden="true">' + esc(name.charAt(0).toUpperCase()) + "</span>";
   }
 
-  /** Time to a moment, or how late it is once the moment has passed. */
-  function untilText(end) {
-    var left = end - Date.now();
-    return left >= 0 ? fmtLeft(left) : T("late by ", "متأخرة ") + fmtLeft(-left);
-  }
-
-  // every countdown on the desk runs to the second
+  // a countdown in a list says days, or hours under a day: never seconds (the ticket keeps its flip clock)
   function fmtLeft(ms) {
-    var sec = Math.max(0, Math.floor(ms / 1000));
-    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
-    return I18N.ar ? d + " يوم " + pad(h) + ":" + pad(m) + ":" + pad(x) : d + "d " + pad(h) + "h " + pad(m) + "m " + pad(x) + "s";
+    var hrs = Math.max(0, ms) / 3600000, d = Math.floor(hrs / 24), h = Math.floor(hrs);
+    if (d >= 1) return T(d + (d === 1 ? " day" : " days"), d + " يوم");
+    if (h >= 1) return T(h + " h", h + " س");
+    return T("under 1 h", "أقل من ساعة");
   }
+  /** The same, for markup: the digits in <bdi> so an Arabic line keeps them whole and in place. */
+  function leftHtml(ms) { return bdi(fmtLeft(ms)); }
+  function bdi(text) { return esc(text).replace(/\d+/g, "<bdi>$&</bdi>"); }
 
   // what each countdown last showed, by ticket, so a repaint starts from there and only real changes flip
   var cdSeen = {};
@@ -426,33 +572,16 @@
     }, 640);
   }
 
-  /** The count of paying customers behind an item, with a button either side to change it. */
-  function stepper(it) {
-    var n = it.requests || 0;
-    var label = it.kind === "bug" ? T(" reported", " بلّغوا") : T(" asked", " طلبوها");
-    return '<span class="desk-step" title="' + esc(T("Paying customers behind this", "عدد الدافعين اللي وراها")) + '">' +
-      '<button type="button" data-act="less" data-id="' + it.id + '" aria-label="' + esc(T("One fewer", "واحد أقل")) + '"' + (n ? "" : " disabled") + ">−</button>" +
-      "<b>" + n + esc(label) + "</b>" +
-      '<button type="button" data-act="more" data-id="' + it.id + '" aria-label="' + esc(T("One more", "واحد كمان")) + '">+</button></span>';
-  }
-
-  /** The countdown on a grade 3 item: time left before it is dropped, and how far it is from being promoted. */
-  function timerRow(it) {
-    var end = expiresAt(it), total = S.settings.laterDays * 86400000, left = Math.max(0, end - Date.now());
-    return '<div class="desk-timer">' +
-      '<span class="desk-timer__left">' + esc(T("Dropped in ", "هتتشال بعد ")) + '<b dir="ltr" data-expires="' + end + '">' + fmtLeft(left) + "</b></span>" +
-      '<span class="desk-timer__need">' + (it.requests || 0) + " / " + S.settings.promoteAt + esc(T(" paying customers asked", " دافعين طلبوها")) + "</span>" +
-      '<span class="desk-timer__bar"><i data-bar="' + end + '" style="width:' + Math.round(left / total * 1000) / 10 + '%"></i></span></div>';
-  }
-
   /** Moves every visible countdown on by a tick; repaints when one of them runs out. */
   function tick() {
     var now = Date.now(), total = S.settings.laterDays * 86400000, out = false, i;
-    var list = document.querySelectorAll("[data-expires]");
+    var list = document.querySelectorAll("[data-expires], [data-left]");
     for (i = 0; i < list.length; i++) {
-      var end = +list[i].getAttribute("data-expires");
-      if (end <= now) out = true;
-      list[i].textContent = fmtLeft(end - now);
+      var exp = list[i].hasAttribute("data-expires"), end = +list[i].getAttribute(exp ? "data-expires" : "data-left");
+      if (exp && end <= now) out = true;
+      var html = leftHtml(end - now);
+      if (list[i].innerHTML !== html) list[i].innerHTML = html;
+      if (!exp && end <= now) { var line = list[i].closest(".desk-item__when"); if (line) line.classList.add("is-late"); }
     }
     list = document.querySelectorAll("[data-until]");
     for (i = 0; i < list.length; i++) {
@@ -463,7 +592,7 @@
     }
     list = document.querySelectorAll("[data-bar]");
     for (i = 0; i < list.length; i++) list[i].style.width = Math.max(0, Math.round((+list[i].getAttribute("data-bar") - now) / total * 1000) / 10) + "%";
-    if (out && $("wizard").hidden && $("ticket").hidden) render();
+    if (out && $("wizard").hidden && $("ticket").hidden && !openMenu) render();
   }
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -472,20 +601,29 @@
   var KIND = { bug: T("Broken", "عطل"), feature: T("Feature", "خاصية"), idea: T("Idea", "فكرة") };
   var GRADE = { 1: T("Grade 1 · today", "درجة 1 · النهارده"), 2: T("Grade 2 · fix day", "درجة 2 · يوم التصليح"), 3: T("Grade 3 · later", "درجة 3 · بعدين") };
 
+  /** The fix day it is planned for comes after the date it is needed by. */
+  function missesDue(it, p) { var d = p.when[it.id]; return !!(it.due && d && d > it.due); }
+  /** A maintenance product's job longer than the hours it gets a month: planned alone, but it should be split. */
+  function tooBigForMaint(it) { return product(it.product).mode === "maintenance" && Math.max(0.25, +it.effort || 1) > S.settings.maintHours; }
+
   /** One sentence saying why an item landed where it did. */
   function reason(it, now, p) {
     var g = grade(it);
     if (g === 1) {
-      var what = { money: T("it stops people paying", "بيمنع الناس تدفع"), login: T("it stops people getting in", "بيمنع الناس تدخل"), data: T("it loses data", "بيضيّع بيانات") }[it.blocks];
-      return T("Fix it today: ", "صلّحه النهارده: ") + what + ".";
+      var what = { money: T("it stops people paying", "بيمنع الناس تدفع"), login: T("it stops people getting in", "بيمنع الناس تدخل"), data: T("it loses data", "بيضيّع بيانات") }[it.blocks] || T("it stops customers", "بيوقف العملاء");
+      // due the day it was logged, whatever date was picked in the form
+      return p1Late(it, now) ? T("Late: it should have been fixed on " + nice(it.created) + ", the day it was logged. Fix it now: ", "متأخرة: كان لازم تتصلح يوم " + nice(it.created) + "، يوم ما اتسجلت. صلّحها دلوقتي: ") + what + "."
+        : T("Fix it today: ", "صلّحه النهارده: ") + what + ".";
     }
     if (g === 2) {
       var d = p.when[it.id];
       var lead = it.kind === "bug" ? T("A real defect, but people can still work.", "عطل حقيقي بس الناس لسه عارفة تشتغل.")
         : T("Enough paying customers asked for it.", "عدد كافي من الدافعين طلبوها.");
-      if (!d) return lead + " " + T("No room in the next 12 fix days.", "مفيش مكان في الـ 12 يوم تصليح الجايين.");
-      var wait = product(it.product).mode === "maintenance" ? T(" This product is in maintenance: one hour, first fix day of the month.", " المنتج ده في وضع صيانة: ساعة واحدة في أول يوم تصليح في الشهر.") : "";
-      return lead + " " + T("Planned for ", "متخطط ليوم ") + nice(d) + "." + wait;
+      var big = tooBigForMaint(it) ? " " + T("It is bigger than the monthly " + hours(S.settings.maintHours) + " — split it.", "أكبر من الـ " + hours(S.settings.maintHours) + " بتوع الشهر — قسّمها.") : "";
+      if (!d) return lead + " " + T("No room in the next 12 fix days.", "مفيش مكان في الـ 12 يوم تصليح الجايين.") + big;
+      var wait = product(it.product).mode === "maintenance" ? T(" This product is in maintenance: " + hours(S.settings.maintHours) + ", first fix day of the month.", " المنتج ده في وضع صيانة: " + hours(S.settings.maintHours) + " في أول يوم تصليح في الشهر.") : "";
+      var miss = missesDue(it, p) ? " " + T("That misses its date, " + nice(it.due) + ": raise it to P1 if it cannot wait.", "كده هتفوّت ميعادها، " + nice(it.due) + ": ارفعها لـ P1 لو مش هتستنى.") : "";
+      return lead + " " + T("Planned for ", "متخطط ليوم ") + nice(d) + "." + wait + big + miss;
     }
     var need = S.settings.promoteAt - (it.requests || 0);
     var leftDays = Math.max(0, Math.ceil((expiresAt(it) - Date.now()) / 86400000));
@@ -495,116 +633,145 @@
 
   /* ---------- painting ---------- */
 
-  var tab = "today";
+  // the four tabs, then the views the ⋯ menu opens; the one on screen is kept in the address (#fix…)
+  var TABS = ["today", "fix", "later", "numbers"], VIEWS = ["done", "products", "rules"];
+  function tabFromHash() { var h = location.hash.replace(/^#/, ""); return TABS.indexOf(h) !== -1 || VIEWS.indexOf(h) !== -1 ? h : "today"; }
+  var tab = tabFromHash();
 
-  function itemRow(it, now, p, opts) {
-    opts = opts || {};
-    var g = grade(it), pr = product(it.product);
-    var acts = "";
-    if (it.status === "open") {
-      var stage = it.stage === "doing" ? "doing" : "todo";
-      var seg = function (act, st, label, on) { return '<button type="button" class="' + (on ? "is-on" : "") + '" data-act="' + act + '"' + (st ? ' data-stage="' + st + '"' : "") + ' data-id="' + it.id + '" aria-pressed="' + on + '">' + esc(label) + "</button>"; };
-      acts += '<span class="desk-stage" role="group" aria-label="' + esc(T("Status", "الحالة")) + '">' + seg("stage", "todo", T("To do", "هتتعمل"), stage === "todo") +
-        seg("stage", "doing", T("In progress", "شغال عليها"), stage === "doing") + seg("done", "", T("Done", "خلصت"), false) + "</span>";
-      acts += '<button class="btn btn--ghost btn--sm" data-act="ticket" data-id="' + it.id + '">' + esc(T("Ticket", "التذكرة")) + "</button>";
-      acts += '<button class="btn btn--ghost btn--sm" data-act="edit" data-id="' + it.id + '">' + esc(T("Re-answer", "عيد الإجابات")) + "</button>";
-      acts += '<button class="btn btn--ghost btn--sm" data-act="drop" data-id="' + it.id + '">' + esc(T("Drop", "شيلها")) + "</button>";
-    } else {
-      acts += '<button class="btn btn--ghost btn--sm" data-act="ticket" data-id="' + it.id + '">' + esc(T("Ticket and pictures", "التذكرة والصور")) + "</button>";
-      acts += '<button class="btn btn--ghost btn--sm" data-act="reopen" data-id="' + it.id + '">' + esc(T("Bring back", "رجّعها")) + "</button>";
-      acts += '<button class="btn btn--danger btn--sm" data-act="delete" data-id="' + it.id + '">' + esc(T("Delete", "امسح")) + "</button>";
+  var KICO = { bug: "🐞", feature: "✨", idea: "💡" };
+  var PW = { 1: T("Today", "النهارده"), 2: T("Fix day", "يوم التصليح"), 3: T("Later", "بعدين") };
+
+  /** The one countdown line on a card: what the next moment is, and how far off (days, or hours under a day). */
+  function whenLine(it, now, p) {
+    var g = grade(it), label = "", until = 0, cls = "", pre = "", post = "", exp = false;
+    if (it.status !== "open") {
+      var st = it.status === "done" ? T("✓ Done", "✓ خلصت") : it.why === "expired" ? T("Expired", "انتهت") : T("Dropped", "اتشالت");
+      return '<p class="desk-item__when is-' + (it.status === "done" ? "done" : "dropped") + '"><span class="desk-item__whenlbl">' + esc(st) + "</span>" +
+        (it.closed ? ' · <span class="desk-item__date">' + bdi(nice(it.closed)) + "</span>" : "") + "</p>";
     }
-    var DL = { week: T("due this week", "مطلوبة الأسبوع ده"), month: T("due this month", "مطلوبة الشهر ده") };
-    var dueChip = it.due ? '<span class="chip' + (daysBetween(now, it.due) <= 7 ? " chip--due" : "") + '">' + esc(T("due ", "مطلوبة ") + nice(it.due)) + "</span>"
-      : DL[it.deadline] ? '<span class="chip chip--due">' + esc(DL[it.deadline]) + "</span>" : "";
-    var KICO = { bug: "🐞", feature: "✨", idea: "💡" };
-    var PW = { 1: T("Today", "النهارده"), 2: T("Fix day", "يوم التصليح"), 3: T("Later", "بعدين") };
-    // a ticket: a coloured stub carrying the grade, a tear line, then the detail
-    // the side panel: the date that matters for this ticket as a calendar leaf, and the time left to it
-    var side = "";
-    if (it.status === "open") {
-      var keyDay = it.due || (g === 1 ? now : g === 2 ? p.when[it.id] : ""), until, sideLabel;
-      if (it.due) sideLabel = T("Due in", "فاضل على الميعاد");
-      else if (g === 1) sideLabel = T("Fix by tonight", "تتصلح قبل آخر اليوم");
-      else if (g === 2) sideLabel = T("Fix day in", "فاضل على يوم التصليح");
-      else sideLabel = T("Dropped in", "هتتشال بعد");
-      if (g === 3 && !it.due) { until = expiresAt(it); keyDay = ymd(new Date(until)); }
-      else if (keyDay) until = parse(addDays(keyDay, 1)).getTime(); // the end of that day
-      if (keyDay) {
-        var kd = parse(keyDay), leftDays = Math.ceil((until - Date.now()) / 86400000);
-        side = '<aside class="desk-item__side">' +
-          '<div class="desk-leaf desk-leaf--card' + (until < Date.now() ? " is-late" : leftDays <= 2 ? " is-soon" : "") + '"><small>' + esc(kd.toLocaleDateString(I18N.loc("en-GB"), { weekday: "short" })) + "</small><b>" + kd.getDate() + "</b><i>" + esc(kd.toLocaleDateString(I18N.loc("en-GB"), { month: "short" })) + "</i></div>" +
-          '<div class="desk-item__count"><small>' + esc(sideLabel) + '</small><div class="desk-cd' + (until < Date.now() ? " is-late" : "") + '" dir="ltr" data-until="' + until + '" data-late="' + esc(T("late", "متأخرة")) + '" data-cd="' + it.id + '">' + cdCells(until, it.id) + "</div></div>" +
-          (g === 2 ? '<button type="button" class="desk-item__score" data-act="why" data-id="' + it.id + '" title="' + esc(T("See how this number is worked out", "شوف الرقم ده جه منين")) + '"><small>' + esc(T("Score · why?", "النقط · ليه؟")) + "</small><b>" + (Math.round(score(it, now) * 10) / 10) + "</b></button>" : "") +
-          "</aside>";
+    if (g === 1) { // due the night it was logged, whatever date was picked
+      if (p1Late(it, now)) { label = T("Late since ", "متأخرة من ") + nice(it.created); cls = " is-late"; }
+      else { label = T("Fix by tonight", "تتصلح قبل آخر اليوم"); until = parse(addDays(it.created, 1)).getTime(); pre = T("", "فاضل "); post = T(" left", ""); }
+    } else if (g === 3) {
+      label = T("Dropped in", "هتتشال بعد"); until = expiresAt(it); exp = true; pre = " ";
+    } else {
+      var day = it.due || p.when[it.id];
+      if (!day) label = T("No room in the next 12 fix days", "مفيش مكان في الـ 12 يوم تصليح الجايين");
+      else {
+        until = parse(addDays(day, 1)).getTime();
+        if (until < Date.now()) { label = T("Was due ", "كانت مطلوبة ") + nice(day); cls = " is-late"; until = 0; }
+        else { label = (it.due ? T("Due ", "مطلوبة ") : T("Fix day ", "يوم التصليح ")) + nice(day); pre = T(" · in ", " · بعد "); }
       }
     }
-    return '<article class="desk-item desk-item--g' + g + (it.status === "open" && it.stage === "doing" ? " is-doing" : "") + '"><div class="desk-item__in">' +
+    if (until && until - Date.now() < 2 * 86400000 && !cls) cls = " is-soon";
+    return '<p class="desk-item__when' + cls + '"><span class="desk-item__whenlbl">' + bdi(label) + "</span>" +
+      (until ? (g === 1 ? " · " : "") + esc(pre) + "<b " + (exp ? "data-expires" : "data-left") + '="' + until + '">' + leftHtml(until - Date.now()) + "</b>" + esc(post) : "") + "</p>";
+  }
+
+  /** How many paying customers are behind it, as a chip; on a waiting feature, against the number that promotes it. */
+  function asksChip(it, g) {
+    var n = +it.requests || 0;
+    if (!n && !(g === 3 && it.status === "open")) return "";
+    var txt = it.kind === "bug" ? T(n + " reported", n + " بلّغوا")
+      : g === 3 && it.status === "open" ? T(n + " / " + S.settings.promoteAt + " asked", n + " / " + S.settings.promoteAt + " طلبوها") : T(n + " asked", n + " طلبوها");
+    return '<span class="chip chip--asks" title="' + esc(T("Paying customers behind this", "عدد الدافعين اللي وراها")) + '"><span aria-hidden="true">👥</span> ' + bdi(txt) + "</span>";
+  }
+
+  /** The card's ⋯ menu: everything but its one main button. */
+  function cardMenu(it, g) {
+    var id = esc(it.id);
+    var mi = function (act, ic, label, extra) {
+      return '<button type="button" role="menuitem" class="more__item" data-act="' + act + '" data-id="' + id + '"' + (extra || "") + '><span aria-hidden="true">' + ic + "</span><span>" + esc(label) + "</span></button>";
+    };
+    var h = "";
+    if (it.status === "open") {
+      h += mi("ticket", "🎫", T("Ticket", "التذكرة")) + mi("edit", "✏️", T("Edit answers", "عدّل الإجابات")) + mi("sharpen", "🎯", T("Sharpen the score", "ظبّط النقط"));
+      if (g === 2) h += mi("why", "🧮", T("Why this score?", "النقط دي جت منين؟"));
+      h += '<hr class="more__sep">' +
+        mi("more", "＋", it.kind === "bug" ? T("One more reported it", "واحد كمان بلّغ") : T("One more asked", "واحد كمان طلبها")) +
+        mi("less", "－", T("One fewer", "واحد أقل"), +it.requests > 0 ? "" : " disabled") + '<hr class="more__sep">';
+      h += it.stage === "doing" ? mi("stage", "↩", T("Back to To do", "رجّعها لـ هتتعمل"), ' data-stage="todo"') : mi("done", "✓", T("Mark done", "خلصت"));
+      h += mi("drop", "🗑️", T("Drop", "شيلها"), ' data-tone="bad"');
+    } else {
+      h += mi("reopen", "↩", T("Bring back", "رجّعها")) + '<hr class="more__sep">' + mi("delete", "🗑️", T("Delete for good", "امسحها نهائي"), ' data-tone="bad"');
+    }
+    return '<div class="more__menu desk-menu" role="menu" aria-label="' + esc(T("More for “" + it.title + "”", "خيارات «" + it.title + "»")) + '" hidden>' + h + "</div>";
+  }
+
+  /**
+   * One item as a ticket: the grade on a coloured stub, then the title, one countdown line, its chips,
+   * why it is where it is, and one main button (Start, or Done once started). The rest is in its ⋯ menu.
+   */
+  function itemRow(it, now, p, opts) {
+    opts = opts || {};
+    var g = grade(it), pr = product(it.product), open = it.status === "open", id = esc(it.id);
+    var chips = '<span class="chip chip--prod">' + logo(pr, "desk-logo--xs") + esc(pr.name) + "</span>" +
+      '<span class="chip">' + esc(KIND[it.kind] || it.kind) + "</span>" +
+      '<span class="chip">' + bdi(hours(+it.effort || 1)) + "</span>" + asksChip(it, g);
+    // a grade 1 item is due the day it was logged, so a date picked in the form is not shown on it; a grade 2 item's due date is on its line
+    if (it.due && g === 3) chips += '<span class="chip' + (daysBetween(now, it.due) <= 7 ? " chip--due" : "") + '">' + bdi(T("due ", "مطلوبة ") + nice(it.due)) + "</span>";
+    if (open && g === 2 && it.due && p.when[it.id] && !missesDue(it, p)) chips += '<span class="chip">' + bdi(T("fix day ", "يوم التصليح ") + nice(p.when[it.id])) + "</span>";
+    if (open && g === 2 && missesDue(it, p)) chips += '<span class="chip chip--due">' + bdi(T("misses its date " + nice(it.due), "هتفوّت ميعادها " + nice(it.due))) + "</span>";
+    if (open && g === 2 && tooBigForMaint(it)) chips += '<span class="chip chip--due">' + bdi(T("bigger than the monthly " + hours(S.settings.maintHours) + " — split it", "أكبر من الـ " + hours(S.settings.maintHours) + " بتوع الشهر — قسّمها")) + "</span>";
+    if ((it.clients || []).length) chips += '<span class="chip" title="' + esc((it.clients || []).map(clientLabel).join(", ")) + '">👤 ' + esc(it.clients.slice(0, 2).map(clientLabel).join(T(", ", "، ")) + (it.clients.length > 2 ? " +" + (it.clients.length - 2) : "")) + "</span>";
+    if (shotCount(it, "before") + shotCount(it, "after")) chips += '<button type="button" class="chip chip--shots" data-act="ticket" data-id="' + id + '" title="' + esc(T("Open the pictures", "افتح الصور")) + '">📷 ' + bdi(shotCount(it, "before") + T(" before", " قبل") + " · " + shotCount(it, "after") + T(" after", " بعد")) + "</button>";
+    if (it.churn) chips += '<span class="chip chip--due">' + esc(T("customers may leave", "ممكن عملاء يمشوا")) + "</span>";
+    if (it.proof === "guess") chips += '<span class="chip">' + esc(T("a guess", "تخمين")) + "</span>";
+
+    var main = !open ? '<button type="button" class="btn btn--ghost btn--sm" data-act="ticket" data-id="' + id + '">' + esc(T("Ticket and pictures", "التذكرة والصور")) + "</button>"
+      : it.stage === "doing" ? '<button type="button" class="btn btn--primary btn--sm desk-go desk-go--done" data-act="done" data-id="' + id + '"><span aria-hidden="true">✓</span> ' + esc(T("Done", "خلصت")) + "</button>"
+      : '<button type="button" class="btn btn--primary btn--sm desk-go" data-act="stage" data-stage="doing" data-id="' + id + '"><span aria-hidden="true">▶</span> ' + esc(T("Start", "ابدأ")) + "</button>";
+    var scoreBtn = open && g === 2 ? '<button type="button" class="desk-score" data-act="why" data-id="' + id + '" title="' + esc(T("See how this number is worked out", "شوف الرقم ده جه منين")) + '"><small>' + esc(T("Score", "النقط")) + "</small><b>" + bdi(String(Math.round(score(it, now) * 10) / 10)) + "</b></button>" : "";
+
+    return '<article class="desk-item desk-item--g' + g + (open && it.stage === "doing" ? " is-doing" : "") + (open ? "" : " is-closed") + '"><div class="desk-item__in">' +
       '<div class="desk-item__stub">' + ico(KICO[it.kind] || "🎫", "desk-ico--lg") + "<b>P" + g + "</b><small>" + esc(PW[g]) + "</small></div>" +
       '<div class="desk-item__main">' +
-      (g === 3 && it.status === "open" ? timerRow(it) : "") +
-      '<div class="desk-item__top">' +
-        (opts.rank ? '<span class="desk-item__rank">' + opts.rank + "</span>" : "") +
-        '<span class="desk-item__title">' + esc(it.title) + "</span>" +
-      "</div>" +
-      '<div class="desk-item__meta">' +
-        '<span class="chip chip--prod">' + logo(pr, "desk-logo--xs") + esc(pr.name) + "</span>" +
-        '<span class="chip">' + esc(KIND[it.kind] || it.kind) + "</span>" +
-        '<span class="chip">' + esc(hours(+it.effort || 1)) + "</span>" +
-        dueChip +
-        ((it.clients || []).length ? '<span class="chip" title="' + esc((it.clients || []).map(clientLabel).join(", ")) + '">👤 ' + esc(it.clients.slice(0, 2).map(clientLabel).join(T(", ", "، ")) + (it.clients.length > 2 ? " +" + (it.clients.length - 2) : "")) + "</span>" : "") +
-        (shotCount(it, "before") + shotCount(it, "after") ? '<button type="button" class="chip chip--shots" data-act="ticket" data-id="' + it.id + '" title="' + esc(T("Open the pictures", "افتح الصور")) + '">📷 ' + shotCount(it, "before") + T(" before", " قبل") + " · " + shotCount(it, "after") + T(" after", " بعد") + "</button>" : "") +
-        (it.churn ? '<span class="chip chip--due">' + esc(T("customers may leave", "ممكن عملاء يمشوا")) + "</span>" : "") +
-        (it.proof === "guess" ? '<span class="chip">' + esc(T("a guess", "تخمين")) + "</span>" : "") +
-        (it.status === "open" ? stepper(it) : it.requests ? '<span class="chip">' + esc(T(it.requests + " asked", it.requests + " طلبوها")) + "</span>" : "") +
-      "</div>" +
-      (it.note ? '<p class="desk-item__note">' + esc(it.note) + "</p>" : "") +
-      (it.done ? '<p class="desk-item__done"><b>' + esc(T("Done when: ", "تخلص لما: ")) + "</b>" + esc(it.done) + "</p>" : "") +
-      (it.status === "open" ? '<p class="desk-item__why">' + esc(reason(it, now, p)) + "</p>" : "") +
-      '<div class="desk-item__acts">' + acts + "</div>" +
-      "</div>" + side + "</div></article>";
+        '<div class="desk-item__top">' + (opts.rank ? '<span class="desk-item__rank">' + (+opts.rank || "") + "</span>" : "") +
+          '<h3 class="desk-item__title">' + esc(it.title) + "</h3>" + (open && it.stage === "doing" ? '<span class="desk-item__doing">' + esc(T("In progress", "شغال عليها")) + "</span>" : "") + "</div>" +
+        whenLine(it, now, p) +
+        '<div class="desk-item__meta">' + chips + "</div>" +
+        (it.note ? '<p class="desk-item__note">' + esc(it.note) + "</p>" : "") +
+        (it.done ? '<p class="desk-item__done"><b>' + esc(T("Done when: ", "تخلص لما: ")) + "</b>" + esc(it.done) + "</p>" : "") +
+        (open ? '<p class="desk-item__why">' + esc(reason(it, now, p)) + "</p>" : "") +
+        '<div class="desk-item__acts">' + main + scoreBtn +
+          '<button type="button" class="desk-more" data-menu="' + id + '" aria-haspopup="menu" aria-expanded="false" aria-label="' + esc(T("More for “" + it.title + "”", "خيارات «" + it.title + "»")) + '">⋯</button></div>' +
+      "</div></div>" + cardMenu(it, g) + "</article>";
   }
 
   function empty(msg) { return '<p class="muted center desk-empty">' + esc(msg) + "</p>"; }
 
+  /** Today, and nothing else: what must be fixed now (in progress or not), what is in progress, then the next fix day as a short list. */
   function paintToday(now, p) {
-    var urgent = S.items.filter(function (it) { return it.status === "open" && grade(it) === 1; });
-    var dow = parse(now).getDay();
-    var clock = new Date(), hm = pad(clock.getHours()) + ":" + pad(clock.getMinutes());
-    var blocks = S.blocks.filter(function (b) { return b.days.indexOf(dow) !== -1 && blockOn(b, now); })
-      .sort(function (a, b) { return a.from < b.from ? -1 : 1; });
-    var isFix = dow === S.settings.fixDay;
-    var next = p.days[0];
-    var html = captureBanner() + (dueInfo(now).state === "soon" ? "" : dueBanner(now, true));
+    var urgent = S.items.filter(function (it) { return it.status === "open" && grade(it) === 1; })
+      .sort(function (a, b) { return (a.stage === "doing" ? 0 : 1) - (b.stage === "doing" ? 0 : 1) || (a.created < b.created ? -1 : 1); });
     var doing = S.items.filter(function (it) { return it.status === "open" && it.stage === "doing" && grade(it) !== 1; });
-    if (doing.length) {
-      html += '<div class="card"><div class="card__head"><h2>' + ico("⚡") + esc(T("In progress", "شغال عليها")) + '</h2><span class="count">' + doing.length + "</span></div>" +
-        doing.map(function (it) { return itemRow(it, now, p); }).join("") + "</div>";
-    }
-
-    html += '<div class="card"><div class="card__head"><h2>' + ico("🔥") + esc(T("Fix now", "صلّح دلوقتي")) + '</h2><span class="count">' + urgent.length + "</span></div>";
-    html += urgent.length ? urgent.map(function (it) { return itemRow(it, now, p); }).join("")
-      : empty(T("Nothing is stopping payments, sign-in or data. Do not open the code for anything else today.", "مفيش حاجة موقفة الدفع أو الدخول أو البيانات. ماتفتحش الكود لأي حاجة تانية النهارده."));
-    html += "</div>";
-
-    // the weekly routine moved to /time (js/tools/week.js): it is the owner's whole week, not one product's
-    html += '<p class="muted desk-moved">' + esc(T("Your weekly schedule now lives in Time.", "جدول الأسبوع بقى في صفحة الوقت.")) + ' <a href="/time">' + esc(T("Open Time", "افتح الوقت")) + "</a></p>";
-
-    html += '<div class="card"><div class="card__head"><h2>' + ico("🛠️") + esc(isFix ? T("Today is fix day", "النهارده يوم التصليح") : T("Next fix day", "يوم التصليح الجاي")) + "</h2>";
-    if (next) html += '<span class="muted">' + esc(nice(next.date) + " · " + next.items.length + T(" items · ", " حاجة · ") + hours(next.hours) + T(" of ", " من ") + hours(S.settings.fixHours)) + "</span>";
-    html += "</div>";
+    var isFix = parse(now).getDay() === S.settings.fixDay, next = p.days[0];
+    var html = '<section class="card desk-sec desk-sec--now"><div class="card__head"><h2>' + ico("🔥") + esc(T("Fix now", "صلّح دلوقتي")) + '</h2><span class="count">' + urgent.length + "</span></div>" +
+      (urgent.length ? urgent.map(function (it) { return itemRow(it, now, p); }).join("")
+        : empty(T("Nothing is stopping payments, sign-in or data. Do not open the code for anything else today.", "مفيش حاجة موقفة الدفع أو الدخول أو البيانات. ماتفتحش الكود لأي حاجة تانية النهارده."))) + "</section>";
+    if (doing.length) html += '<section class="card desk-sec"><div class="card__head"><h2>' + ico("⚡") + esc(T("In progress", "شغال عليها")) + '</h2><span class="count">' + doing.length + "</span></div>" +
+      doing.map(function (it) { return itemRow(it, now, p); }).join("") + "</section>";
+    html += '<section class="card desk-sec"><div class="card__head"><h2>' + ico("🛠️") + esc(next && isFix && next.date === now ? T("Today is fix day", "النهارده يوم التصليح") : T("Next fix day", "يوم التصليح الجاي")) + "</h2>" +
+      (next ? '<span class="muted desk-sec__sub">' + bdi(nice(next.date) + " · " + next.items.length + T(" items · ", " حاجة · ") + hours(next.hours) + T(" of ", " من ") + hours(S.settings.fixHours)) + "</span>" : "") + "</div>";
     if (!next) html += empty(T("The queue is empty.", "الطابور فاضي."));
-    else if (isFix && next.date === now) html += next.items.map(function (it, i) { return itemRow(it, now, p, { rank: i + 1 }); }).join("");
-    else html += '<ol class="desk-queue">' + next.items.map(function (it) { return "<li>" + esc(it.title) + ' <span class="muted">· ' + esc(product(it.product).name) + " · " + esc(hours(+it.effort || 1)) + "</span></li>"; }).join("") + "</ol>" +
-      '<p class="muted">' + esc(T("These wait until then, even the five-minute ones.", "دول يستنوا لحد اليوم ده، حتى اللي ياخد 5 دقايق.")) + "</p>";
-    html += "</div>";
-    return html;
+    else {
+      var live = isFix && next.date === now;
+      html += '<ol class="desk-queue">' + next.items.map(function (it) {
+        var go = !live ? "" : it.stage === "doing" ? '<button type="button" class="btn btn--primary btn--sm desk-go desk-go--done" data-act="done" data-id="' + esc(it.id) + '">' + esc(T("Done", "خلصت")) + "</button>"
+          : '<button type="button" class="btn btn--primary btn--sm desk-go" data-act="stage" data-stage="doing" data-id="' + esc(it.id) + '">' + esc(T("Start", "ابدأ")) + "</button>";
+        return '<li><button type="button" class="desk-qrow" data-act="ticket" data-id="' + esc(it.id) + '"><b>' + esc(it.title) + "</b><small>" + esc(product(it.product).name) + " · " + bdi(hours(+it.effort || 1)) +
+          (it.stage === "doing" ? " · " + esc(T("in progress", "شغال عليها")) : "") + "</small></button>" + go + "</li>";
+      }).join("") + "</ol>" +
+        (live ? "" : '<p class="muted desk-sec__note">' + esc(T("These wait until then, even the five-minute ones.", "دول يستنوا لحد اليوم ده، حتى اللي ياخد 5 دقايق.")) + "</p>") +
+        '<button type="button" class="linklike desk-sec__more" data-tabgo="fix">' + esc(T("The whole fix day →", "يوم التصليح كله ←")) + "</button>";
+    }
+    return html + "</section>";
   }
 
   function paintFix(now, p) {
     if (!p.days.length) return '<div class="card">' + empty(T("No grade 2 work is waiting.", "مفيش شغل درجة 2 مستني.")) + "</div>";
     return p.days.map(function (d) {
-      return '<div class="card"><div class="card__head"><h2>' + esc(nice(d.date)) + '</h2><span class="muted">' + esc(hours(d.hours) + T(" of ", " من ") + hours(S.settings.fixHours)) + "</span></div>" +
+      return '<div class="card"><div class="card__head"><h2>' + bdi(nice(d.date)) + '</h2><span class="muted">' + bdi(hours(d.hours) + T(" of ", " من ") + hours(S.settings.fixHours)) + "</span></div>" +
         (d.hours > S.settings.fixHours ? '<p class="form__note form__note--warn">' + esc(T("This job is longer than one fix day. Split it into smaller items.", "الشغلانة دي أطول من يوم تصليح. قسّمها لحاجات أصغر.")) + "</p>" : "") +
         d.items.map(function (it, i) { return itemRow(it, now, p, { rank: i + 1 }); }).join("") + "</div>";
     }).join("") + (p.unplaced.length ? '<div class="card"><div class="card__head"><h2>' + esc(T("Not placed", "مالهاش مكان")) + "</h2></div>" + p.unplaced.map(function (it) { return itemRow(it, now, p); }).join("") + "</div>" : "");
@@ -615,7 +782,7 @@
       .sort(function (a, b) { return (b.requests || 0) - (a.requests || 0) || (a.created < b.created ? -1 : 1); });
     var soon = later.slice().sort(function (a, b) { return expiresAt(a) - expiresAt(b); })[0];
     return '<div class="card"><div class="card__head"><h2>' + esc(T("Later", "بعدين")) + '</h2><span class="count">' + later.length + "</span></div>" +
-      (soon ? '<p class="desk-next-drop">' + esc(T("Next to be dropped: ", "أول واحدة هتتشال: ")) + "<b>" + esc(soon.title) + "</b> · " + '<b dir="ltr" data-expires="' + expiresAt(soon) + '">' + fmtLeft(expiresAt(soon) - Date.now()) + "</b></p>" : "") +
+      (soon ? '<p class="desk-next-drop">' + esc(T("Next to be dropped: ", "أول واحدة هتتشال: ")) + "<b>" + esc(soon.title) + "</b> · " + esc(T("in ", "بعد ")) + "<b data-expires=\"" + expiresAt(soon) + '">' + leftHtml(expiresAt(soon) - Date.now()) + "</b></p>" : "") +
       '<p class="muted">' + esc(T("Features and ideas wait here until " + S.settings.promoteAt + " paying customers ask. Untouched for " + S.settings.laterDays + " days, they are dropped.",
         "الخواص والأفكار بتستنى هنا لحد ما " + S.settings.promoteAt + " دافعين يطلبوها. لو فضلت " + S.settings.laterDays + " يوم من غير طلب، بتتشال.")) + "</p>" +
       (later.length ? later.map(function (it) { return itemRow(it, now, p); }).join("") : empty(T("Nothing parked.", "مفيش حاجة مركونة."))) + "</div>";
@@ -633,6 +800,9 @@
      they cannot share an axis as they are. The overview chart therefore plots
      each one against its own first recorded number (that week = 100); the
      actual figures live on the product cards and in the table. */
+
+  /** A product's colour slot, 0–8, as a number whatever the saved document holds: it goes into style attributes. */
+  function slotOf(q) { var n = Math.floor(+q.slot); return n >= 0 && n <= 8 ? n : 0; }
 
   /** A fixed chart colour per product, kept for good so hiding or deleting one never repaints the rest. */
   function assignSlots() {
@@ -652,13 +822,16 @@
   function dueInfo(now) {
     var dow = parse(now).getDay(), wk = weekOf(now), state = "soon";
     if (dow === 4) state = "today";
-    else if (dow === 5 || dow === 6) { // Thursday has passed: last Thursday's are still owed if any are missing
+    else { // last Thursday's are still owed, any day of the week, until every one is written
       var last = addDays(wk, -7);
       if (S.products.some(function (q) { return q.mode === "active" && !q.statsUrl && (S.numbers[last] || {})[q.id] == null; })) { wk = last; state = "late"; }
     }
     var missing = S.products.filter(function (q) { return q.mode === "active" && !q.statsUrl && (S.numbers[wk] || {})[q.id] == null; }); // connected products are taken by the weekly capture
     return { week: wk, state: state, missing: missing, days: daysBetween(now, wk) };
   }
+
+  /** The Thursday whose figures a reading taken now belongs to: today on a Thursday, else the last one that has passed (never the coming one). */
+  function pullWeek(now) { return parse(now).getDay() === 4 ? now : addDays(weekOf(now), -7); }
 
   /** The weekly capture runs on the site's clock, with the desk closed. This says it has, until dismissed. */
   function captureBanner() {
@@ -703,37 +876,38 @@
   /* Automatic numbers. A product can name an address that answers
        { "users": 512, "paying": 41 }
      and the desk reads it instead of waiting to be told: once for the week
-     that is due, whenever the desk is opened, or on demand. Run from a local
-     folder the browser asks the address itself (so that address must allow
-     it); on the site the request goes through the desk's own function, which
-     keeps the key off the page and is not bound by the browser's cross-site rules. */
+     that is due, whenever the desk is opened, or on demand. The request always
+     goes through the desk's own function (?desk=pull, ?desk=users), which holds
+     the product's key: the page never has it. A copy served from a local
+     folder has no such function, so it shows no live numbers. */
   function statsOf(w, id) { return ((S.stats || {})[w] || {})[id] || null; }
   function convPct(st) { return st && st.users > 0 ? Math.round(st.paying / st.users * 1000) / 10 : null; }
 
-  /** From a local folder the browser must ask the product itself, which only works with a key of its own
-      or a local address; the products' real addresses answer the site's server, not a page. */
-  function reachable(q) { return !LOCAL || !!q.statsKey || /^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(q.statsUrl || ""); }
+  /** Numbers and users are read by the site's server, which holds the keys; a copy served from a local folder has no server to ask. */
+  function reachable() { return !LOCAL; }
+
+  // what the server's answer means when it is not a reading
+  var PULL_ERR = { 400: T("not connected, or its address is not allowed", "مش متوصّل، أو عنوانه مش مسموح"), 404: T("no such product on the server yet", "المنتج ده مش على السيرفر لسه"), 502: T("it sent no numbers", "مابعتش أرقام") };
 
   function pullStats(q, done) {
     if (!reachable(q)) return done(new Error(T("it is read from the site, not from this local copy", "بيتقري من الموقع، مش من النسخة المحلية دي")));
-    var req = LOCAL
-      ? fetch(q.statsUrl, { cache: "no-store", headers: q.statsKey ? { Authorization: "Bearer " + q.statsKey } : {} })
-      : fetch("/api/ideas?desk=pull&id=" + encodeURIComponent(q.id), { cache: "no-store" });
-    req.then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.json(); })
+    fetch("/api/ideas?desk=pull&id=" + encodeURIComponent(q.id), { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error(PULL_ERR[r.status] || "status " + r.status); return r.json(); })
       .then(function (j) {
-        var users = +j.users, paying = +j.paying;
-        if (!isFinite(users) && !isFinite(paying)) throw new Error("no users or paying in the answer");
-        done(null, { users: isFinite(users) ? users : null, paying: isFinite(paying) ? paying : null, at: Date.now() });
+        // a missing figure stays missing: null is not a zero
+        var users = j && num(j.users), paying = j && num(j.paying);
+        if (users == null && paying == null) throw new Error("no users or paying in the answer");
+        done(null, { users: users, paying: paying, at: Date.now() });
       })
       .catch(function (err) { done(err); });
   }
 
-  /** Reads one product's figures into the week that is due, and repaints. */
+  /** Reads one product's figures into this Thursday's week (or the last one's), and repaints. */
   function pullInto(q, quiet) {
-    var wk = dueInfo(today()).week;
+    var wk = pullWeek(today());
     pullStats(q, function (err, st) {
       if (err) { if (!quiet) toast(T(q.name + ": could not read its numbers (" + err.message + ").", q.name + ": أرقامه ما اتقرتش (" + err.message + ")."), true); return; }
-      S.stats = S.stats || {}; S.stats[wk] = S.stats[wk] || {}; S.stats[wk][q.id] = st;
+      S.stats = S.stats || {}; S.stats[wk] = S.stats[wk] || {}; S.stats[wk][q.id] = { users: st.users, paying: st.paying }; // the moment is not kept
       var v = q.statsUse === "users" ? st.users : st.paying;
       if (v != null) { S.numbers[wk] = S.numbers[wk] || {}; S.numbers[wk][q.id] = v; }
       save(); render();
@@ -741,9 +915,9 @@
     });
   }
 
-  /** On opening the desk: fetch for every connected product that has nothing yet for the week that is due. */
+  /** On opening the desk: fetch for every connected product that has nothing yet for this (or the last) Thursday's week. */
   function autoPull() {
-    var wk = dueInfo(today()).week;
+    var wk = pullWeek(today());
     S.products.forEach(function (q) { if (q.statsUrl && reachable(q) && !statsOf(wk, q.id)) pullInto(q, true); });
   }
 
@@ -757,7 +931,7 @@
 
   function voice(q) {
     if (muted) return;
-    var root = VOICE[q.slot || 0] || 523;
+    var root = VOICE[slotOf(q)] || 523;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       var t = audio.currentTime;
@@ -823,7 +997,7 @@
     var n = Math.min(st.users, CROWD_MAX), per = st.users / n;
     var pay = Math.min(n, st.paying > 0 ? Math.max(1, Math.round(st.paying / per)) : 0), was = crowds[q.id];
     // the same crowd keeps standing; a changed one walks in again
-    if (!was || was.n !== n || was.pay !== pay) crowds[q.id] = { n: n, pay: pay, slot: q.slot || 0, seed: hashOf(q.id), t0: performance.now() };
+    if (!was || was.n !== n || was.pay !== pay) crowds[q.id] = { n: n, pay: pay, slot: slotOf(q), seed: hashOf(q.id), t0: performance.now() };
     var each = per > 1 ? T("each figure is about " + (Math.round(per * 10) / 10) + " users", "كل شكل حوالي " + (Math.round(per * 10) / 10) + " مستخدم") : T("one figure for every user", "شكل لكل مستخدم");
     return '<canvas class="desk-crowd3" data-crowd="' + esc(q.id) + '" role="img" aria-label="' + esc(T(st.paying + " of " + st.users + " users pay", st.paying + " من " + st.users + " بيدفعوا")) + '"></canvas>' +
       '<p class="desk-crowd__key"><span><i class="desk-man is-pay"></i>' + esc(T("paying", "بيدفع")) + '</span><span><i class="desk-man"></i>' + esc(T("not yet", "لسه")) + "</span><small>" + esc(each) + "</small></p>";
@@ -926,7 +1100,7 @@
     var door = function (filter, inner, label) {
       return q.statsUrl ? '<button type="button" class="desk-live2__n" data-users="' + esc(q.id) + '" data-uf="' + filter + '" title="' + esc(label) + '">' + inner + "</button>" : "<div>" + inner + "</div>";
     };
-    return '<article class="desk-live2" data-live="' + esc(q.id) + '" style="--sc:var(--s' + (q.slot || 0) + ')">' +
+    return '<article class="desk-live2" data-live="' + esc(q.id) + '" style="--sc:var(--s' + slotOf(q) + ')">' +
       '<div class="desk-live2__top">' + logo(q, "desk-logo--sm") + "<b>" + esc(q.name) + '</b><i class="desk-live2__dot' + ((now && now.err) || !q.statsUrl || !reachable(q) ? " is-off" : "") + '" aria-hidden="true"></i></div>' +
       '<div class="desk-live2__nums">' + door("all", num("users", st ? st.users : null) + "<small>" + esc(T("users", "مستخدمين")) + "</small>", T("See every user", "شوف كل المستخدمين")) +
         door("paying", num("paying", st ? st.paying : null) + "<small>" + esc(T("paying", "دافعين")) + "</small>", T("See who pays", "شوف مين بيدفع")) +
@@ -994,7 +1168,9 @@
       (n < g.items.length ? ' <small class="muted">(' + esc(T(n + " of " + g.items.length + " products", n + " من " + g.items.length + " منتجات")) + ")</small>" : "");
   }
   function paintGroupSums() {
-    groups().forEach(function (g) { var el = document.querySelector('[data-grpsum="' + g.key + '"]'); if (el) el.innerHTML = groupSum(g); });
+    var els = document.querySelectorAll("[data-grpsum]"), by = {}, i;
+    for (i = 0; i < els.length; i++) by[els[i].getAttribute("data-grpsum")] = els[i]; // matched by value: the key holds a saved country code
+    groups().forEach(function (g) { if (by[g.key]) by[g.key].innerHTML = groupSum(g); });
   }
 
   function liveCard() {
@@ -1003,12 +1179,13 @@
       (can ? '<button class="btn btn--ghost btn--sm" type="button" id="btnLive">' + esc(T("↻ Now", "↻ دلوقتي")) + "</button>" : "") + "</span></div>" +
       (can ? "" : '<p class="muted">' + esc(T("Live numbers are read by the site, not by this local copy. Open ahmedtarek.tech/desk to see them.", "الأرقام الحية بيقراها الموقع، مش النسخة المحلية دي. افتح ahmedtarek.tech/desk عشان تشوفها.")) + "</p>") +
       groups().map(function (g) {
-        return '<section class="desk-grp"><header><h3><span class="desk-flag">' + g.flag + "</span>" + esc(g.label) + '</h3><p data-grpsum="' + g.key + '">' + groupSum(g) + "</p></header>" +
+        return '<section class="desk-grp"><header><h3><span class="desk-flag">' + g.flag + "</span>" + esc(g.label) + '</h3><p data-grpsum="' + esc(g.key) + '">' + groupSum(g) + "</p></header>" +
           '<div class="desk-live2s">' + g.items.map(liveTile).join("") + "</div></section>";
       }).join("") + "</div>";
   }
 
   var numHidden = {}, numAvg = true, chartModel = null, numMeasure = "index";
+  var remindOpen = false, tableOpen = false; // the reminder's ⓘ and the table stay as they were left while the page repaints
   try { numHidden = JSON.parse(localStorage.getItem("desk.numHidden") || "{}") || {}; } catch (e) {}
   function keepHidden() { try { localStorage.setItem("desk.numHidden", JSON.stringify(numHidden)); } catch (e) {} }
 
@@ -1039,7 +1216,7 @@
   function chart(weeks) {
     var W = 720, H = 290, L = 46, R = 122, Tp = 16, B = 34, n = weeks.length;
     var series = S.products.filter(function (q) { return !numHidden[q.id]; }).map(function (q) {
-      return { id: q.id, name: q.name, slot: q.slot || 0, raw: valuesOf(q, weeks), unit: T(q.metric || "", q.metricAr || q.metric || "") };
+      return { id: q.id, name: q.name, slot: slotOf(q), raw: valuesOf(q, weeks), unit: T(q.metric || "", q.metricAr || q.metric || "") };
     });
     var conv = numMeasure === "conv"; // conversion is already one unit for every product, so it is drawn as it is
     series.forEach(function (sr) {
@@ -1093,21 +1270,29 @@
     return out + '<div class="desk-chart__tip" id="chartTip" hidden></div>';
   }
 
+  /** The weekly capture's time (Thursday 06:00 UTC, 10:00 in Dubai) on Cairo's clock that Thursday: 08:00 in winter, 09:00 in summer. */
+  function captureCairo(thu) {
+    var p = thu.split("-");
+    try { return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 6, 0)).toLocaleTimeString("en-GB", { timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit", hour12: false }); }
+    catch (e) { return "08:00"; }
+  }
+
   function paintNumbers(now) {
     if (assignSlots()) save();
     var due = dueInfo(now), wk = due.week, weeks = weeksBack(weekOf(now), 12);
     var canNotify = "Notification" in window, perm = canNotify ? Notification.permission : "denied";
+    var cairo = captureCairo(weekOf(now));
     var legend = S.products.map(function (q) {
-      return '<button type="button" class="desk-leg' + (numHidden[q.id] ? "" : " is-on") + '" data-leg="' + esc(q.id) + '" aria-pressed="' + !numHidden[q.id] + '"><i style="background:var(--s' + (q.slot || 0) + ')"></i>' + esc(q.name) + "</button>";
+      return '<button type="button" class="desk-leg' + (numHidden[q.id] ? "" : " is-on") + '" data-leg="' + esc(q.id) + '" aria-pressed="' + !numHidden[q.id] + '"><i style="background:var(--s' + slotOf(q) + ')"></i>' + esc(q.name) + "</button>";
     }).join("") + '<button type="button" class="desk-leg desk-leg--avg' + (numAvg ? " is-on" : "") + '" data-leg="__avg" aria-pressed="' + numAvg + '"><i></i>' + esc(T("Average", "المتوسط")) + "</button>" +
       '<button type="button" class="linklike desk-leg__all" data-leg="__all">' + esc(T("Show all", "ورّي الكل")) + "</button>";
 
     var cards = S.products.filter(function (q) { return !q.statsUrl; }).map(function (q) {
       var v = (S.numbers[wk] || {})[q.id], prev = (S.numbers[addDays(wk, -7)] || {})[q.id], delta = v != null && prev != null ? v - prev : null;
       return '<article class="desk-numcard' + (v == null && q.mode === "active" ? " is-missing" : "") + '">' +
-        '<div class="desk-numcard__top">' + logo(q, "desk-logo--sm") + "<div><b>" + esc(q.name) + "</b><small>" + esc(T(q.metric || "—", q.metricAr || q.metric || "—")) + "</small></div>" + spark(valuesOf(q, weeks), q.slot || 0) + "</div>" +
+        '<div class="desk-numcard__top">' + logo(q, "desk-logo--sm") + "<div><b>" + esc(q.name) + "</b><small>" + esc(T(q.metric || "—", q.metricAr || q.metric || "—")) + "</small></div>" + spark(valuesOf(q, weeks), slotOf(q)) + "</div>" +
         '<div class="desk-dial" dir="ltr"><button type="button" class="desk-wiz__pm desk-wiz__pm--sm" data-numstep="' + esc(q.id) + '" data-d="-1" aria-label="' + esc(T("One fewer", "واحد أقل")) + '"' + (v ? "" : " disabled") + ">−</button>" +
-          '<span class="desk-dial__face"><input class="desk-num desk-num--big" type="number" inputmode="decimal" min="0" data-week="' + wk + '" data-product="' + esc(q.id) + '" value="' + (v == null ? "" : v) + '" placeholder="—" aria-label="' + esc(q.name + ": " + (q.metric || "")) + '"></span>' +
+          '<span class="desk-dial__face"><input class="desk-num desk-num--big" type="number" inputmode="decimal" min="0" data-week="' + wk + '" data-product="' + esc(q.id) + '" value="' + (num(v) == null ? "" : num(v)) + '" placeholder="—" aria-label="' + esc(q.name + ": " + (q.metric || "")) + '"></span>' +
           '<button type="button" class="desk-wiz__pm desk-wiz__pm--sm" data-numstep="' + esc(q.id) + '" data-d="1" aria-label="' + esc(T("One more", "واحد كمان")) + '">+</button></div>' +
         '<p class="desk-numcard__delta">' + (delta == null ? '<span class="muted">' + esc(v == null ? T("not written yet", "لسه ماتكتبش") : T("first week recorded", "أول أسبوع يتسجل")) + "</span>"
           : '<span class="' + (delta > 0 ? "desk-up" : delta < 0 ? "desk-down" : "muted") + '">' + (delta > 0 ? "▲ +" : delta < 0 ? "▼ " : "● ") + delta + "</span> " + esc(T("since last week", "عن الأسبوع اللي فات"))) + "</p>" +
@@ -1124,12 +1309,12 @@
     var rows = weeks.slice().reverse().map(function (w) {
       return "<tr" + (w === wk ? ' class="is-now"' : "") + "><td>" + esc(nice(w)) + "</td>" + S.products.map(function (q) {
         var v = (S.numbers[w] || {})[q.id];
-        return '<td><input class="desk-num" type="number" inputmode="decimal" min="0" data-week="' + w + '" data-product="' + esc(q.id) + '" value="' + (v == null ? "" : v) + '" aria-label="' + esc(q.name + ", " + nice(w)) + '"></td>';
+        return '<td><input class="desk-num" type="number" inputmode="decimal" min="0" data-week="' + w + '" data-product="' + esc(q.id) + '" value="' + (num(v) == null ? "" : num(v)) + '" aria-label="' + esc(q.name + ", " + nice(w)) + '"></td>';
       }).join("") + "</tr>";
     }).join("");
     var flat = S.products.filter(function (q) {
       var a1 = (S.numbers[wk] || {})[q.id], b1 = (S.numbers[addDays(wk, -7)] || {})[q.id], c1 = (S.numbers[addDays(wk, -14)] || {})[q.id];
-      return q.mode === "active" && a1 != null && b1 != null && c1 != null && a1 <= b1 && b1 <= c1;
+      return q.mode === "active" && a1 != null && a1 === b1 && b1 === c1; // the same three weeks running; a fall is not "flat"
     });
 
     return captureBanner() + dueBanner(now, false) + liveCard() +
@@ -1140,14 +1325,16 @@
         '<div class="desk-legend" role="group" aria-label="' + esc(T("Show or hide a product", "ورّي أو خبّي منتج")) + '">' + legend + "</div>" +
         '<div class="desk-chart" id="chartBox">' + chart(weeks) + "</div>" +
         '<p class="muted desk-chart__note">' + esc(numMeasure === "conv" ? T("Conversion is paying customers as a share of all users. It is the same unit for every product, so the lines share one scale as they are. Only connected products have it.", "نسبة التحويل هي الدافعين من كل المستخدمين. وحدة واحدة لكل المنتجات، فالخطوط على مقياس واحد زي ما هي. موجودة للمنتجات المتوصّلة بس.") : T("Growth: each line starts at 100, its first recorded week. Products are counted in different units, so each is drawn against its own start instead of sharing one scale of raw numbers. The actual figures are on the cards above and in the table below.", "النمو: كل خط بيبدأ من 100، أول أسبوع اتسجل. كل منتج بيتعدّ بوحدة مختلفة، فكل واحد مرسوم قصاد بدايته هو بدل ما يتحطوا على مقياس واحد. الأرقام الحقيقية على الكروت فوق وفي الجدول تحت.")) + "</p></div>" +
-      '<div class="card"><div class="card__head"><h2>' + ico("🔔") + esc(T("Weekly reminder", "تذكير أسبوعي")) + "</h2></div>" +
-        '<p class="muted">' + esc(T("Connected products are read automatically every Thursday at 10:00 Dubai time (08:00 Cairo), even with the desk closed, and that week's point is added to the graph. The next time the desk is opened a notice says so. Products written by hand get a reminder banner from Thursday until their number is in. A system notification can be added for both; it only fires while this page is open.",
-          "المنتجات المتوصّلة بتتقري تلقائي كل خميس الساعة 10:00 بتوقيت دبي (8:00 القاهرة)، حتى والمكتب مقفول، ونقطة الأسبوع بتتحط على الرسم. أول ما تفتح المكتب بعدها بيطلعلك تنبيه. المنتجات اللي بتتكتب بالإيد بيطلعلها شريط تذكير من الخميس لحد ما رقمها يتكتب. تقدر تضيف إشعار من النظام للاتنين؛ بيشتغل بس والصفحة دي مفتوحة.")) + "</p>" +
+      '<div class="card desk-remind"><div class="desk-remind__line">' + ico("🔔") + '<p><b>' + esc(T("Weekly reminder", "تذكير أسبوعي")) + "</b> · " +
+          bdi(T("Thursdays, 10:00 Dubai time (" + cairo + " Cairo)", "كل خميس، 10:00 بتوقيت دبي (" + cairo + " القاهرة)")) + "</p>" +
+          '<button type="button" class="desk-info" id="btnRemindInfo" aria-expanded="' + remindOpen + '" aria-controls="remindMore" aria-label="' + esc(T("About the weekly reminder", "عن التذكير الأسبوعي")) + '" title="' + esc(T("More", "أكتر")) + '">ⓘ</button></div>' +
+        '<div class="desk-remind__more" id="remindMore"' + (remindOpen ? "" : " hidden") + '><p class="muted">' + esc(T("Connected products are read automatically every Thursday at 10:00 Dubai time (" + cairo + " Cairo), even with the desk closed, and that week's point is added to the graph. The next time the desk is opened a notice says so. Products written by hand get a reminder banner from Thursday until their number is in. A system notification can be added for both; it only fires while this page is open.",
+          "المنتجات المتوصّلة بتتقري تلقائي كل خميس الساعة 10:00 بتوقيت دبي (" + cairo + " القاهرة)، حتى والمكتب مقفول، ونقطة الأسبوع بتتحط على الرسم. أول ما تفتح المكتب بعدها بيطلعلك تنبيه. المنتجات اللي بتتكتب بالإيد بيطلعلها شريط تذكير من الخميس لحد ما رقمها يتكتب. تقدر تضيف إشعار من النظام للاتنين؛ بيشتغل بس والصفحة دي مفتوحة.")) + "</p>" +
         '<div class="form__actions">' + (!canNotify ? '<span class="muted">' + esc(T("This browser has no notifications.", "المتصفح ده مفيهوش إشعارات.")) + "</span>"
           : perm === "granted" ? '<span class="form__note form__note--ok">' + esc(T("System notification is on for this browser.", "إشعار النظام شغال على المتصفح ده.")) + "</span>"
           : perm === "denied" ? '<span class="form__note form__note--warn">' + esc(T("Notifications are blocked for this page in the browser's settings.", "الإشعارات مقفولة للصفحة دي من إعدادات المتصفح.")) + "</span>"
-          : '<button class="btn btn--ghost btn--sm" type="button" id="btnNotify">' + esc(T("Turn on the system notification", "شغّل إشعار النظام")) + "</button>") + "</div></div>" +
-      '<details class="card desk-tablecard"><summary class="btnish">' + esc(T("Table: every week, every product (you can fill in past weeks)", "الجدول: كل أسبوع وكل منتج (تقدر تملا الأسابيع اللي فاتت)")) + "</summary>" +
+          : '<button class="btn btn--ghost btn--sm" type="button" id="btnNotify">' + esc(T("Turn on the system notification", "شغّل إشعار النظام")) + "</button>") + "</div></div></div>" +
+      '<details class="card desk-tablecard"' + (tableOpen ? " open" : "") + ' id="numTable"><summary class="desk-disc">' + esc(T("Table: every week, every product (you can fill in past weeks)", "الجدول: كل أسبوع وكل منتج (تقدر تملا الأسابيع اللي فاتت)")) + "</summary>" +
         '<div class="table-scroll"><table class="table desk-table">' + head + rows + "</table></div></details>";
   }
 
@@ -1155,9 +1342,9 @@
     var closed = S.items.filter(function (it) { return it.status !== "open"; })
       .sort(function (a, b) { return (b.closed || "") < (a.closed || "") ? -1 : 1; });
     var doneN = closed.filter(function (it) { return it.status === "done"; }).length;
-    return '<div class="card"><div class="card__head"><h2>' + esc(T("Closed", "اتقفلت")) + '</h2><span class="muted">' + esc(doneN + T(" done · ", " خلصت · ") + (closed.length - doneN) + T(" dropped", " اتشالت")) + "</span></div>" +
+    return '<div class="card"><div class="card__head"><h2>' + esc(T("Closed", "اتقفلت")) + '</h2><span class="muted">' + bdi(doneN + T(" done · ", " خلصت · ") + (closed.length - doneN) + T(" dropped", " اتشالت")) + "</span></div>" +
       (closed.length ? closed.map(function (it) {
-        return '<div class="desk-closed"><span class="badge' + (it.status === "done" ? "" : " badge--warn") + '">' + esc(it.status === "done" ? T("done", "خلصت") : it.why === "expired" ? T("expired", "انتهت") : T("dropped", "اتشالت")) + "</span>" + itemRow(it, now, p) + "</div>";
+        return itemRow(it, now, p);
       }).join("") : empty(T("Nothing closed yet.", "مفيش حاجة اتقفلت لسه."))) + "</div>";
   }
 
@@ -1178,36 +1365,19 @@
       "<li>" + esc(T("A feature or idea waits until enough paying customers ask.", "الخاصية أو الفكرة تستنى لحد ما عدد كافي من الدافعين يطلبوها.")) + "</li>" +
       "<li>" + esc(T("On fix day the order is value per hour: many people, paying customers, no way round it, quick to do.", "في يوم التصليح الترتيب بالقيمة لكل ساعة: ناس كتير، دافعين، مفيش حل بديل، وسريعة.")) + "</li>" +
       "<li>" + esc(T("What does not fit in the day moves to the next one.", "اللي مايكفيش في اليوم يتنقل لليوم اللي بعده.")) + "</li>" +
-      "<li>" + esc(T("Products in maintenance get one hour, on the first fix day of the month.", "المنتجات اللي في وضع صيانة ليها ساعة واحدة في أول يوم تصليح في الشهر.")) + "</li>" +
+      "<li>" + esc(T("Products in maintenance get " + hours(s.maintHours) + ", on the first fix day of the month. A job bigger than that is planned alone and should be split.", "المنتجات اللي في وضع صيانة ليها " + hours(s.maintHours) + " في أول يوم تصليح في الشهر. الشغلانة الأكبر من كده بتتخطط لوحدها ولازم تتقسم.")) + "</li>" +
       "</ol>" +
       '<div class="desk-set">' +
         '<div class="desk-set__row desk-set__row--wide"><span class="desk-set__label">' + esc(T("Fix day", "يوم التصليح")) + '</span><div class="desk-week" role="group" aria-label="' + esc(T("Fix day", "يوم التصليح")) + '">' +
-          days.map(function (d, i) {
-            // each leaf shows the next date that weekday falls on, like a page of a desk calendar
-            var next = today(), k = 0;
-            while (parse(next).getDay() !== i && k++ < 7) next = addDays(next, 1);
-            var dt = parse(next);
-            return '<button type="button" class="desk-leaf' + (i === s.fixDay ? " is-on" : "") + '" data-fixday="' + i + '" aria-pressed="' + (i === s.fixDay) + '"><small>' + esc(d.slice(0, I18N.ar ? 12 : 3)) + "</small><b>" + dt.getDate() + "</b><i>" + esc(dt.toLocaleDateString(I18N.loc("en-GB"), { month: "short" })) + "</i></button>";
+          [0, 1, 2, 3, 4, 5, 6].map(function (k) {
+            // the next seven days in order, starting today: each leaf is the next date its weekday falls on
+            var next = addDays(today(), k), dt = parse(next), i = dt.getDay(), d = days[i];
+            return '<button type="button" class="desk-leaf' + (i === s.fixDay ? " is-on" : "") + (k === 0 ? " is-today" : "") + '" data-fixday="' + i + '" aria-pressed="' + (i === s.fixDay) + '" aria-label="' + esc(d + (k === 0 ? T(", today", "، النهارده") : "")) + '"><small>' + esc(d.slice(0, I18N.ar ? 12 : 3)) + "</small><b>" + dt.getDate() + "</b><i>" + esc(dt.toLocaleDateString(I18N.loc("en-GB"), { month: "short" })) + "</i></button>";
           }).join("") + "</div></div>" +
         dial(T("Hours in a fix day", "ساعات يوم التصليح"), "fixHours", s.fixHours, T("hours", "ساعات"), 1, 12, 1) +
         dial(T("Paying customers needed for a feature", "عدد الدافعين المطلوب للخاصية"), "promoteAt", s.promoteAt, T("customers", "عملاء"), 1, 20, 1) +
         dial(T("Days before an idea is dropped", "أيام قبل ما الفكرة تتشال"), "laterDays", s.laterDays, T("days", "يوم"), 7, 180, 1) +
       "</div></div>" +
-      '<div class="card" hidden><div class="card__head"><h2>' + esc(T("Weekly schedule", "جدول الأسبوع")) + '</h2><button class="btn btn--ghost btn--sm" type="button" id="btnAddBlock">' + esc(T("+ Add a block", "+ ضيف خانة")) + "</button></div>" +
-      '<p class="muted">' + esc(T("These are the blocks the Today tab shows. Pick the days, set the hours, name the work, and say if it comes round every week or every few. The suggested week gives each kind of work its own day: selling, scripts (every 3 weeks), shooting, montage, company pages, and the fix day. It assumes 3 videos a week in each language: English on LinkedIn and Instagram, Arabic on TikTok.",
-          "دي الخانات اللي بتظهر في تبويب النهارده. اختار الأيام، حدد الساعات، سمّي الشغل، وقول هي كل أسبوع ولا كل كام أسبوع. الأسبوع المقترح بيدّي كل نوع شغل يومه: البيع، السكريبتات (كل 3 أسابيع)، التصوير، المونتاج، صفحات الشركات، ويوم التصليح. مبني على 3 فيديوهات في الأسبوع لكل لغة: إنجليزي على LinkedIn وInstagram، وعربي على TikTok.")) + "</p>" +
-      S.blocks.map(function (b, i) {
-        var short = I18N.ar ? ["ح", "ن", "ث", "ر", "خ", "ج", "س"] : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-        return '<div class="desk-block" data-bi="' + i + '">' +
-          '<div class="desk-days" role="group" aria-label="' + esc(T("Days", "الأيام")) + '">' + short.map(function (d, n) {
-            var on = b.days.indexOf(n) !== -1;
-            return '<button type="button" data-day="' + n + '" class="' + (on ? "is-on" : "") + '" aria-pressed="' + on + '" title="' + esc(days[n]) + '">' + d + "</button>";
-          }).join("") + "</div>" +
-          '<div class="desk-block__time" dir="ltr"><input type="time" data-bf="from" value="' + esc(b.from) + '" aria-label="' + esc(T("From", "من")) + '"><span>–</span><input type="time" data-bf="to" value="' + esc(b.to) + '" aria-label="' + esc(T("To", "لحد")) + '">' +
-            '<select data-bf="every" aria-label="' + esc(T("How often", "كل قد إيه")) + '">' + [1, 2, 3, 4].map(function (n) { return '<option value="' + n + '"' + ((b.every || 1) === n ? " selected" : "") + ">" + esc(n === 1 ? T("every week", "كل أسبوع") : T("every " + n + " weeks", "كل " + n + " أسابيع")) + "</option>"; }).join("") + "</select></div>" +
-          '<input type="text" data-bf="text" maxlength="90" value="' + esc(T(b.en, b.ar)) + '" aria-label="' + esc(T("What the block is for", "الخانة دي لإيه")) + '">' +
-          '<button type="button" class="iconbtn" data-bdel aria-label="' + esc(T("Delete this block", "امسح الخانة")) + '">✕</button></div>';
-      }).join("") + "</div>" +
       '<div class="card"><div class="card__head"><h2>' + esc(T("Backup", "نسخة احتياطية")) + "</h2></div>" +
       '<p class="muted">' + esc(LOCAL ? T("On this computer the desk is kept in this browser only. Download a copy now and then.", "على الجهاز ده المكتب محفوظ في المتصفح ده بس. نزّل نسخة كل فترة.") : T("The desk is saved on the site, behind your passkey.", "المكتب محفوظ على الموقع ورا مفتاح الدخول.")) + "</p>" +
       '<div class="form__actions"><button class="btn btn--ghost" type="button" id="btnExport">' + esc(T("Download a copy", "نزّل نسخة")) + '</button><label class="btn btn--ghost desk-import">' + esc(T("Load a copy", "حمّل نسخة")) + '<input type="file" id="importFile" accept="application/json,.json" hidden></label></div></div>';
@@ -1272,7 +1442,7 @@
       { key: "statsUrl", text: true, q: T("Where can the desk read its numbers? (optional)", "المكتب يقرا أرقامه منين؟ (اختياري)"), ph: "https://…/api/desk-stats" },
       { key: "statsKey", text: true, secret: true, q: T("Does that address need a key? (optional)", "العنوان ده محتاج مفتاح؟ (اختياري)"), ph: T("leave empty if it is open", "سيبه فاضي لو مفتوح") },
       { key: "statsUse", opts: [["paying", "💳", "Paying customers", "عدد الدافعين"], ["users", "👥", "All users", "كل المستخدمين"]], q: T("Which figure is this product's weekly number?", "أنهي رقم هو رقم الأسبوع للمنتج ده؟") },
-      { key: "mode", opts: [["active", "🟢", "Active: a place in every fix day", "شغال: ليه مكان في كل يوم تصليح"], ["maintenance", "🟡", "Maintenance: one hour a month", "صيانة: ساعة في الشهر"]], q: T("Is it being worked on now?", "شغال عليه دلوقتي؟") }
+      { key: "mode", opts: [["active", "🟢", "Active: a place in every fix day", "شغال: ليه مكان في كل يوم تصليح"], ["maintenance", "🟡", "Maintenance: " + hours(S.settings.maintHours) + " a month", "صيانة: " + hours(S.settings.maintHours) + " في الشهر"]], q: T("Is it being worked on now?", "شغال عليه دلوقتي؟") }
     ];
   }
 
@@ -1292,9 +1462,9 @@
       case "channels": return T("This is where the selling block in your day should be spent.", "ده المكان اللي خانة البيع في يومك المفروض تتصرف فيه.");
       case "metric": return T("You will be asked for this number every Thursday.", "هتتسأل عن الرقم ده كل خميس.");
       case "statsUrl": return val ? T("The desk will read { users, paying } from there each week, so this number no longer has to be typed.", "المكتب هيقرا { users, paying } من هناك كل أسبوع، فالرقم ما يتكتبش بالإيد.") : T("Not connected: this number is written by hand.", "مش متوصّل: الرقم بيتكتب بالإيد.");
-      case "statsKey": return val ? T("Sent as “Authorization: Bearer …”. It is saved with the desk and never shown on the card.", "بيتبعت كـ «Authorization: Bearer …». بيتحفظ مع المكتب ومش بيظهر على الكارت.") : T("No key: the address must be readable without one.", "من غير مفتاح: العنوان لازم يتقري من غيره.");
+      case "statsKey": return val ? T("Sent as “Authorization: Bearer …”. It is kept on the server and never shown again.", "بيتبعت كـ «Authorization: Bearer …». بيتحفظ على السيرفر ومش بيظهر تاني.") : T("No key: the address must be readable without one.", "من غير مفتاح: العنوان لازم يتقري من غيره.");
       case "statsUse": return T("Both figures are kept either way, so conversion is always worked out.", "الرقمين بيتحفظوا في الحالتين، فنسبة التحويل دايمًا بتتحسب.");
-      case "mode": return val === "maintenance" ? T("Only a grade 1 is fixed right away; the rest gets one hour a month.", "درجة 1 بس اللي بتتصلح فورًا؛ الباقي ليه ساعة في الشهر.") : T("It gets a place in every fix day.", "ليه مكان في كل يوم تصليح.");
+      case "mode": return val === "maintenance" ? T("Only a grade 1 is fixed right away; the rest gets " + hours(S.settings.maintHours) + " a month.", "درجة 1 بس اللي بتتصلح فورًا؛ الباقي ليه " + hours(S.settings.maintHours) + " في الشهر.") : T("It gets a place in every fix day.", "ليه مكان في كل يوم تصليح.");
     }
     return "";
   }
@@ -1302,8 +1472,11 @@
   function openProductForm(q) {
     prodDraft = q ? JSON.parse(JSON.stringify(q)) : { id: null, name: "", category: "", country: "", model: "", who: "", age: "", cares: [], channels: [], metric: "", mode: "active", logo: "" };
     prodDraft.cares = prodDraft.cares || []; prodDraft.channels = prodDraft.channels || [];
+    // the key itself is never put back on the page: only whether there is one, a new one typed, or "remove it"
+    prodDraft.hasKey = !!(prodDraft.hasKey || prodDraft.statsKey); delete prodDraft.statsKey;
+    prodDraft.newKey = ""; prodDraft.dropKey = false;
     pstep = 0; pfb = ""; pPct = 0;
-    $("wizard").hidden = false;
+    showWizard();
     paintProdStep();
   }
 
@@ -1322,7 +1495,11 @@
         html += '<form id="prodText" class="form" data-key="' + s.key + '">' +
           (s.logo ? '<div class="desk-logo-pick"><label class="btn btn--ghost btn--sm desk-import">' + esc(T("Choose a logo", "اختار لوجو")) + '<input type="file" id="prodLogo" accept="image/*" hidden></label>' +
             (prodDraft.logo ? '<button class="linklike" type="button" id="prodLogoClear">' + esc(T("Remove logo", "شيل اللوجو")) + "</button>" : "") + "</div>" : "") +
-          '<input id="prodIn" type="' + (s.secret ? "password" : "text") + '" maxlength="' + (s.key === "statsUrl" || s.secret ? 300 : 90) + '"' + (s.secret ? ' autocomplete="off"' : "") + (s.key === "statsUrl" ? ' dir="ltr" inputmode="url"' : "") + ' value="' + esc(prodDraft[s.key] || "") + '" placeholder="' + esc(s.ph || "") + '"' + (s.key === "name" ? " required" : "") + ">" +
+          (s.secret && prodDraft.hasKey && !prodDraft.dropKey ? '<p class="form__note form__note--ok">' + esc(T("Key saved ✓", "المفتاح متسجّل ✓")) + ' <button class="linklike" type="button" id="prodKeyDrop">' + esc(T("Remove key", "شيل المفتاح")) + "</button></p>" : "") +
+          (s.secret && prodDraft.dropKey ? '<p class="form__note form__note--warn">' + esc(T("The saved key will be removed when you save.", "المفتاح المتسجّل هيتشال لما تحفظ.")) + "</p>" : "") +
+          '<input id="prodIn" type="' + (s.secret ? "password" : "text") + '" maxlength="' + (s.key === "statsUrl" || s.secret ? 300 : 90) + '"' + (s.secret ? ' autocomplete="off"' : "") + (s.key === "statsUrl" ? ' dir="ltr" inputmode="url"' : "") +
+            ' value="' + esc(s.secret ? prodDraft.newKey : prodDraft[s.key] || "") + '" placeholder="' + esc(s.secret && prodDraft.hasKey && !prodDraft.dropKey ? T("Type a new key to replace it (optional)", "اكتب مفتاح جديد لو عايز تبدّله (اختياري)") : s.ph || "") + '"' + (s.key === "name" ? " required" : "") + ">" +
+          (s.key === "statsUrl" && prodDraft.statsUrl ? '<p class="muted"><button class="linklike" type="button" id="prodDisconnect">' + esc(T("Disconnect: write its number by hand", "افصله: رقمه يتكتب بالإيد")) + "</button></p>" : "") +
           '<div class="form__actions"><button class="btn btn--primary" type="submit">' + esc(T("Next", "التالي")) + "</button></div></form>";
       } else {
         var multi = !!s.multi, opts = s.opts || s.multi, cur = prodDraft[s.key];
@@ -1347,14 +1524,17 @@
     var name = String(prodDraft.name || "").trim();
     if (!name) { pstep = 0; pfb = T("It needs a name first.", "محتاج اسم الأول."); return paintProdStep(); }
     var rec = prodDraft.id ? product(prodDraft.id) : { id: "p" + uid() };
-    ["category", "country", "model", "who", "age", "mode", "logo", "statsUrl", "statsKey"].forEach(function (k) { rec[k] = prodDraft[k] || ""; });
+    ["category", "country", "model", "who", "age", "mode", "logo", "statsUrl"].forEach(function (k) { rec[k] = prodDraft[k] || ""; }); // statsUrl "" = disconnected
+    // a key goes to the server only when one was typed or removed; otherwise the saved one stays where it is
+    if (prodDraft.newKey) { rec.statsKey = prodDraft.newKey; rec.hasKey = true; }
+    else if (prodDraft.dropKey) { rec.statsKey = ""; rec.hasKey = false; }
     rec.statsUse = prodDraft.statsUse === "users" ? "users" : "paying";
     rec.name = name; rec.mode = rec.mode || "active";
     rec.cares = prodDraft.cares.slice(); rec.channels = prodDraft.channels.slice();
     var metric = String(prodDraft.metric || "").trim();
     if (metric !== (rec.metric || "")) { rec.metric = metric; delete rec.metricAr; } // the Arabic label belonged to the old one
     if (!prodDraft.id) S.products.push(rec);
-    save(); closeWizard(); tab = "products"; render();
+    save(); closeWizard(); setTab("products");
     sfx("good");
     toast(T("Product saved.", "المنتج اتحفظ."));
   }
@@ -1376,6 +1556,8 @@
     reader.readAsDataURL(file);
   }
 
+  var VIEW_NAME = { done: [T("Closed", "اتقفلت"), "✅"], products: [T("Products", "المنتجات"), "📦"], rules: [T("Rules", "القواعد"), "⚙️"] };
+
   function render() {
     var now = today();
     expire(now);
@@ -1386,24 +1568,43 @@
       later: S.items.filter(function (it) { return it.status === "open" && grade(it) === 3; }).length,
       numbers: dueInfo(now).state === "soon" ? 0 : dueInfo(now).missing.length
     };
-    var tabs = document.querySelectorAll("#tabbar .tab");
+    var tabs = document.querySelectorAll("#tabbar .tab"), onTab = TABS.indexOf(tab) !== -1;
     for (var i = 0; i < tabs.length; i++) {
-      var name = tabs[i].getAttribute("data-tab");
-      tabs[i].classList.toggle("tab--active", name === tab);
+      var name = tabs[i].getAttribute("data-tab"), on = name === tab;
+      tabs[i].classList.toggle("tab--active", on);
+      tabs[i].setAttribute("aria-selected", String(on));
+      tabs[i].tabIndex = on || (!onTab && name === "today") ? 0 : -1; // one stop in the tab order; arrows move along
       var c = tabs[i].querySelector(".tab__count");
       if (c) { c.textContent = counts[name] || ""; c.hidden = !counts[name]; }
     }
     var out = $("panel");
+    out.setAttribute("aria-labelledby", onTab ? "tab-" + tab : "viewHead");
+    var menus = document.querySelectorAll("#moreMenu [data-tab]");
+    for (i = 0; i < menus.length; i++) { if (menus[i].getAttribute("data-tab") === tab) menus[i].setAttribute("aria-current", "page"); else menus[i].removeAttribute("aria-current"); }
+    if (openMenu && out.contains(openMenu.menu)) openMenu = null; // a card's menu goes with the repaint
     if (tab === "numbers") setTimeout(function () { refreshLive(false); }, 0); // after the tiles exist
+    // a view from the ⋯ menu says what it is and has a way back
+    var head = onTab ? "" : '<div class="desk-viewhead"><button type="button" class="btn btn--ghost btn--sm" data-tabgo="today">' + esc(T("← Today", "→ النهارده")) + '</button><h2 id="viewHead">' + ico(VIEW_NAME[tab][1]) + esc(VIEW_NAME[tab][0]) + "</h2></div>";
     if (tab === "today") out.innerHTML = paintToday(now, p);
     else if (tab === "fix") out.innerHTML = paintFix(now, p);
     else if (tab === "later") out.innerHTML = paintLater(now, p);
     else if (tab === "numbers") out.innerHTML = paintNumbers(now);
-    else if (tab === "done") out.innerHTML = paintDone(now, p);
-    else if (tab === "products") out.innerHTML = paintProducts();
-    else out.innerHTML = paintRules();
+    else if (tab === "done") out.innerHTML = head + paintDone(now, p);
+    else if (tab === "products") out.innerHTML = head + paintProducts();
+    else out.innerHTML = head + paintRules();
     kickCrowds(); // any crowd just put on the page needs drawing
   }
+
+  /** Shows a tab or a view, keeps it in the address so a refresh stays there, and brings its tab into sight on a phone. */
+  function setTab(name, focusIt) {
+    tab = TABS.indexOf(name) !== -1 || VIEWS.indexOf(name) !== -1 ? name : "today";
+    if (location.hash.slice(1) !== tab) { try { history.replaceState(null, "", "#" + tab); } catch (e) { location.hash = tab; } }
+    render();
+    var bar = $("tabbar"), on = bar.querySelector(".tab--active");
+    if (on && bar.scrollWidth > bar.clientWidth + 1) on.scrollIntoView({ block: "nearest", inline: "nearest", behavior: calm ? "auto" : "smooth" });
+    if (focusIt && on) on.focus({ preventScroll: true });
+  }
+  window.addEventListener("hashchange", function () { var n = tabFromHash(); if (n !== tab) setTab(n); });
 
   /* ---------- the capture wizard: one question at a time ---------- */
 
@@ -1457,7 +1658,7 @@
     switch (key) {
       case "product":
         return product(val).mode === "maintenance"
-          ? T("In maintenance: only a grade 1 is fixed right away. Anything else gets one hour, on the first fix day of the month.", "في وضع صيانة: درجة 1 بس اللي بتتصلح فورًا. أي حاجة تانية ليها ساعة في أول يوم تصليح في الشهر.")
+          ? T("In maintenance: only a grade 1 is fixed right away. Anything else gets " + hours(S.settings.maintHours) + ", on the first fix day of the month.", "في وضع صيانة: درجة 1 بس اللي بتتصلح فورًا. أي حاجة تانية ليها " + hours(S.settings.maintHours) + " في أول يوم تصليح في الشهر.")
           : T("An active product: it gets a place in every fix day.", "منتج شغال: ليه مكان في كل يوم تصليح.");
       case "kind":
         return val === "bug" ? T("A defect gets fixed. The next answers decide when.", "العطل بيتصلح. الإجابات الجاية بتحدد إمتى.")
@@ -1526,20 +1727,230 @@
     return '<span class="desk-sofar desk-sofar--g' + g + '">' + esc(T("So far: ", "لحد دلوقتي: ") + GRADE[g]) + "</span>";
   }
 
-  function openWizard(existing) {
-    draft = existing ? JSON.parse(JSON.stringify(existing)) : { id: null, requests: null, note: "" };
-    if (existing) {
-      draft.workaround = existing.workaround ? "yes" : "no";
-      draft.churn = existing.churn ? "yes" : "no";
-      draft.effort = String(existing.effort);
-      draft.requests = existing.requests || 0;
-    }
-    step = 0; wizPct = 0; calView = "";
-    liveLast = {};
+  /*
+   * Three ways in. "+ Log" opens one short sheet: product (the last one used), a title, its kind and,
+   * for something broken, the one question that makes it grade 1. Saved there, the rest of the answers
+   * take neutral defaults. "More questions" (or "Sharpen the score" later, from the card or the ticket)
+   * walks the full set; "Edit answers" opens a summary where a row jumps to its question.
+   * wizMode: "quick" | "full" | "summary". While editing, every step has a Save.
+   */
+  var wizMode = null;
+  var LAST_PROD = "desk.lastProduct", DRAFT_KEY = "desk.draft";
+  var kept = null; // a new item closed with its title typed: kept to resume next time { draft, step, mode }
+  try { kept = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); if (!kept || !plainObj(kept.draft)) kept = null; } catch (e) { kept = null; }
+
+  function lastProduct() {
+    var id = ""; try { id = localStorage.getItem(LAST_PROD) || ""; } catch (e) {}
+    for (var i = 0; i < S.products.length; i++) if (S.products[i].id === id) return id;
+    return S.products[0] ? S.products[0].id : "";
+  }
+  function keepDraft() {
+    kept = { draft: draft, step: step, mode: wizMode };
+    try { // pictures stay in memory only: they would not fit
+      var copy = clone(draft); delete copy.shots; delete copy.dup;
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ draft: copy, step: step, mode: wizMode }));
+    } catch (e) {}
+  }
+  function forgetDraft() { kept = null; try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
+
+  /** The answers a quick save leaves open, filled with the middle of each scale so the score still works out. */
+  function fillDefaults(d) {
+    var bug = d.kind === "bug";
+    if (!d.source) d.source = d.kind === "idea" ? "me" : "user";
+    if (bug) {
+      if (!d.blocks) d.blocks = "none";
+      if (d.workaround == null || d.workaround === "") d.workaround = "yes";
+      if (!d.freq) d.freq = "always";
+      if (d.churn == null || d.churn === "") d.churn = "no";
+    } else if (!d.outcome) d.outcome = "keep";
+    if (!d.reach) d.reach = "few";
+    if (!d.proof) d.proof = "message";
+    if (d.effort == null || d.effort === "") d.effort = "1";
+    if (d.due == null) d.due = "";
+    if (d.requests == null) d.requests = 0;
+  }
+
+  var retWiz = null; // what had focus before the dialog opened, to give it back on close
+  function showWizard() {
+    if ($("wizard").hidden) retWiz = document.activeElement;
     $("wizard").hidden = false;
+  }
+
+  /** "+ Log": the one short sheet. */
+  function openLog() {
+    draft = { id: null, requests: null, note: "", product: lastProduct() };
+    wizMode = "quick"; step = 0; wizPct = 0; calView = ""; liveLast = {};
+    showWizard();
+    paintQuick();
+    focusIn($("wizTitle"));
+  }
+
+  /** An existing item: "summary" (Edit answers) or "sharpen" (the full set, from who raised it on). */
+  function openWizard(existing, how) {
+    draft = JSON.parse(JSON.stringify(existing));
+    draft.workaround = existing.workaround ? "yes" : "no";
+    draft.churn = existing.churn ? "yes" : "no";
+    draft.effort = String(existing.effort);
+    draft.requests = existing.requests || 0;
+    draft.editing = true;
+    step = 0; wizPct = 0; calView = ""; liveLast = {};
+    showWizard();
+    if (how === "sharpen") {
+      wizMode = "full";
+      var list = steps();
+      for (var i = 0; i < list.length; i++) if (list[i].key === "source") { step = i; break; }
+      return paintStep();
+    }
+    wizMode = "summary";
+    paintSummary();
+  }
+
+  function closeWizard() {
+    usersView = null; wizMode = null;
+    $("wizardBody").classList.remove("desk-wiz__card--wide", "desk-wiz__card--split", "desk-wiz__card--quick");
+    if (shotCtx && !shotCtx.saved) shotCtx = null;
+    $("wizard").hidden = true; draft = null; prodDraft = null; clearInterval(liveTimer);
+    giveFocusBack(retWiz); retWiz = null;
+  }
+
+  /** Esc, the backdrop or ✕: a new item with a title typed is kept, to resume from "+ Log". */
+  function leaveWizard() {
+    var keep = draft && !draft.id && String(draft.title || "").trim();
+    if (keep) keepDraft();
+    closeWizard();
+    if (keep) toast(T("Draft kept. “+ Log” to pick it up again.", "المسودة اتحفظت. «+ سجّل» عشان تكمّلها."));
+  }
+
+  /** Saves the item the answers describe. A new one notes its grade, and one that starts on the fix-day queue waits from today. */
+  function commitDraft(then) {
+    var it = build(), isNew = !find(it.id), was = isNew ? 0 : grade(find(it.id)), i;
+    if (isNew) {
+      it.lastGrade = grade(it);
+      if (it.lastGrade === 2) it.queuedAt = today();
+    }
+    for (i = 0; i < S.items.length; i++) if (S.items[i].id === it.id) break;
+    S.items[i] = it;
+    try { if (it.product) localStorage.setItem(LAST_PROD, it.product); } catch (e) {}
+    save(); sfx("good");
+    var g = grade(it), where = "P" + g + " · " + PW[g];
+    if (then === "keep") { render(); return it; } // an answer changed from the summary: saved, the dialog stays
+    closeWizard();
+    if (then === "ticket") { setTab(g === 1 ? "today" : g === 2 ? "fix" : "later"); openTicket(it); return it; }
+    render();
+    if (isNew) toast(T("Logged as " + where + ".", "اتسجلت " + where + "."), false, { label: T("Sharpen", "ظبّطها"), fn: function () { var x = find(it.id); if (x) openWizard(x, "sharpen"); } });
+    else toast(g !== was ? T("Saved · now " + where + ".", "اتحفظت · بقت " + where + ".") : T("Saved.", "اتحفظت."));
+    return it;
+  }
+
+  /** After an answer: on to the next question, or, when it was reached from the summary, saved and back there. */
+  function advance() {
+    if (draft && draft.fromSummary) { draft.fromSummary = false; commitDraft("keep"); wizMode = "summary"; return paintSummary(true); }
+    step++; paintStep();
+  }
+
+  /** The short sheet behind "+ Log". */
+  var quickNote = "";
+  function paintQuick() {
+    var body = $("wizardBody"), d = draft;
+    body.classList.remove("desk-wiz__card--split", "desk-wiz__card--wide");
+    body.classList.add("desk-wiz__card--quick");
+    var chip = function (key, val, inner, on) {
+      return '<button type="button" class="desk-opt desk-chipopt' + (key === "product" ? " desk-opt--prod" : "") + (on ? " desk-opt--on" : "") + '" data-key="' + key + '" data-val="' + esc(val) + '" aria-pressed="' + on + '">' + inner + "</button>";
+    };
+    var kinds = [["bug", "🐞", T("Broken", "عطل")], ["feature", "✨", T("Feature", "خاصية")], ["idea", "💡", T("Idea", "فكرة")]];
+    var stops = [["none", T("No", "لأ")], ["money", T("Paying", "الدفع")], ["login", T("Sign-in", "الدخول")], ["data", T("Data", "البيانات")]];
+    var dupIt = d.dup ? find(d.dup) : null;
+    var html = '<div class="desk-quick"><div class="desk-quick__head"><h2 id="wizHead">' + esc(T("Log something", "سجّل حاجة")) + "</h2>" +
+      '<button type="button" class="desk-x" id="wizCancel" aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>';
+    if (kept && kept.draft && kept.draft.title) html += '<div class="desk-resume" id="wizResume"><p>' + esc(T("Not saved: “" + kept.draft.title + "”", "ماتحفظتش: «" + kept.draft.title + "»")) + "</p>" +
+      '<button type="button" class="btn btn--primary btn--sm" id="wizResumeGo">' + esc(T("Resume", "كمّل")) + '</button><button type="button" class="btn btn--ghost btn--sm" id="wizResumeDrop">' + esc(T("Discard", "امسحها")) + "</button></div>";
+    html += '<p class="desk-quick__label" id="qProd">' + esc(T("Product", "المنتج")) + '</p><div class="desk-chips" role="group" aria-labelledby="qProd">' +
+      S.products.map(function (q) { return chip("product", q.id, logo(q, "desk-logo--xs") + "<span>" + esc(q.name) + "</span>", d.product === q.id); }).join("") + "</div>";
+    if (dupIt) html += '<div class="form__note form__note--warn desk-dup" id="wizDup" role="alert"><p>' + esc(T("Looks like “" + dupIt.title + "” — add +1 ask there instead?", "شكلها «" + dupIt.title + "» — تزوّد طلب +1 هناك بدالها؟")) + "</p>" +
+      '<div class="form__actions"><button class="btn btn--primary btn--sm" type="button" id="wizDupAdd">' + esc(T("Add +1 there", "زوّد +1 هناك")) + '</button><button class="btn btn--ghost btn--sm" type="button" id="wizDupNo">' + esc(T("No, this is new", "لأ، دي جديدة")) + "</button></div></div>";
+    html += '<form id="wizText" class="form desk-quick__form" novalidate>' +
+      '<label class="desk-quick__label" for="wizTitle">' + esc(T("What is it, in one line?", "إيه هي، في سطر واحد؟")) + "</label>" +
+      '<input id="wizTitle" type="text" maxlength="140" required autocomplete="off" enterkeyhint="done" value="' + esc(d.title || "") + '" placeholder="' + esc(T("e.g. Vodafone Cash payment fails", "مثال: الدفع بـ Vodafone Cash مش شغال")) + '">' +
+      '<p class="desk-quick__label" id="qKind">' + esc(T("Kind", "النوع")) + '</p><div class="desk-chips desk-chips--kind" role="group" aria-labelledby="qKind">' +
+        kinds.map(function (k) { return chip("kind", k[0], '<span aria-hidden="true">' + k[1] + "</span><span>" + esc(k[2]) + "</span>", d.kind === k[0]); }).join("") + "</div>" +
+      (quickNote === "kind" && !d.kind ? '<p class="form__note form__note--warn" role="alert">' + esc(T("Pick what kind it is.", "اختار نوعها.")) + "</p>" : "") +
+      (d.kind === "bug" ? '<p class="desk-quick__label" id="qStop">' + esc(T("Does it stop paying, sign-in or data?", "بيوقف الدفع أو الدخول أو البيانات؟")) + '</p><div class="desk-chips desk-chips--stop" role="group" aria-labelledby="qStop">' +
+        stops.map(function (k) { return chip("blocks", k[0], esc(k[1]), (d.blocks || "none") === k[0]); }).join("") + "</div>" +
+        (d.blocks && d.blocks !== "none" ? '<p class="desk-quick__p1">' + esc(T("Grade 1: fix it today, before anything else.", "درجة 1: تتصلح النهارده قبل أي حاجة.")) + "</p>" : "") : "") +
+      '<div class="form__actions desk-quick__acts"><button class="btn btn--primary" type="submit" id="wizQuickSave">' + esc(T("Save", "احفظ")) + '</button>' +
+        '<button class="btn btn--ghost" type="button" id="wizFull">' + esc(T("More questions", "أسئلة أكتر")) + "</button></div></form></div>";
+    body.innerHTML = html;
+    quickNote = "";
+  }
+
+  /** Saves the short sheet, or says what is missing. */
+  function quickSave() {
+    var tt = $("wizTitle");
+    if (tt) draft.title = tt.value;
+    if (!String(draft.title || "").trim()) { if (tt) tt.focus(); return; }
+    var dup = !draft.id && draft.dupOk !== draft.title ? dupOf(draft) : null;
+    draft.dup = dup ? dup.id : null;
+    if (dup) { sfx("warn"); paintQuick(); return focusIn($("wizDupAdd")); }
+    if (!draft.kind) { quickNote = "kind"; paintQuick(); return focusIn(document.querySelector('#wizardBody [data-key="kind"]')); }
+    fillDefaults(draft);
+    commitDraft("toast");
+  }
+
+  /** From the short sheet to the full set of questions, picking up after the ones already answered. */
+  function goFull() {
+    var tt = $("wizTitle");
+    if (tt) draft.title = tt.value;
+    if (!String(draft.title || "").trim()) { if (tt) tt.focus(); return; }
+    var dup = !draft.id && draft.dupOk !== draft.title ? dupOf(draft) : null;
+    draft.dup = dup ? dup.id : null;
+    if (dup) { sfx("warn"); paintQuick(); return focusIn($("wizDupAdd")); }
+    wizMode = "full";
+    var list = steps(), i;
+    for (i = 0; i < list.length; i++) if (list[i].key === (draft.kind ? "source" : "kind")) { step = i; break; }
+    $("wizardBody").classList.remove("desk-wiz__card--quick");
     paintStep();
   }
-  function closeWizard() { usersView = null; $("wizardBody").classList.remove("desk-wiz__card--wide"); if (shotCtx && !shotCtx.saved) shotCtx = null; $("wizard").hidden = true; draft = null; prodDraft = null; clearInterval(liveTimer); $("wizardBody").classList.remove("desk-wiz__card--split"); }
+
+  /** What an answer reads as, for the summary. */
+  function answerOf(s) {
+    var v = draft[s.key], k;
+    if (s.shots) return shotCount(draft, "before") ? T(shotCount(draft, "before") + " picture(s)", shotCount(draft, "before") + " صورة") : "—";
+    if (s.date) return v ? nice(v) : T("No date", "مفيش ميعاد");
+    if (v == null || v === "") return "—";
+    if (s.clock) return hours(+v);
+    if (s.key === "product") return product(v).name;
+    if (s.opts) for (k = 0; k < s.opts.length; k++) if (s.opts[k][0] === String(v)) return s.opts[k][1];
+    return String(v);
+  }
+
+  /** "Edit answers": every answer on one screen; a row opens its question, and an answer picked there is saved at once. */
+  function paintSummary(justSaved) {
+    var body = $("wizardBody"), list = steps(), g = grade(build());
+    body.classList.remove("desk-wiz__card--split", "desk-wiz__card--quick");
+    body.innerHTML = '<div class="desk-quick"><div class="desk-quick__head"><h2 id="wizHead">' + esc(T("Edit answers", "عدّل الإجابات")) + "</h2>" +
+      '<button type="button" class="desk-x" id="wizCancel" aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
+      '<p class="desk-sum__item"><span class="desk-sofar desk-sofar--g' + g + '">' + esc(GRADE[g]) + "</span> " + esc(draft.title || "") + "</p>" +
+      (justSaved ? '<p class="form__note form__note--ok" role="status">' + esc(T("Saved.", "اتحفظت.")) + "</p>" : "") +
+      '<ul class="desk-sum">' + list.map(function (s, i) {
+        return '<li><button type="button" class="desk-sum__row" data-goto="' + i + '"><small>' + esc(s.tag || "") + "</small><b>" + esc(answerOf(s)) + '</b><span class="desk-sum__go" aria-hidden="true">' + (I18N.ar ? "‹" : "›") + "</span></button></li>";
+      }).join("") + "</ul>" +
+      '<div class="form__actions"><button class="btn btn--primary" type="button" id="wizSave">' + esc(T("Save", "احفظ")) + '</button><button class="btn btn--ghost" type="button" id="wizSharpen">' + esc(T("Walk all the questions", "امشي على كل الأسئلة")) + "</button></div></div>";
+    focusIn(body.querySelector(".desk-sum__row"));
+  }
+
+  /** Keyboard shortcuts, from the ⋯ menu. */
+  function openKeys() {
+    draft = null; wizMode = null;
+    showWizard();
+    var k = function (key, what) { return "<li><kbd>" + esc(key) + "</kbd><span>" + esc(what) + "</span></li>"; };
+    $("wizardBody").classList.remove("desk-wiz__card--split", "desk-wiz__card--quick");
+    $("wizardBody").innerHTML = '<div class="desk-quick"><div class="desk-quick__head"><h2 id="wizHead">' + esc(T("Keys", "الاختصارات")) + "</h2>" +
+      '<button type="button" class="desk-x" id="wizCancel" aria-label="' + esc(T("Close", "قفل")) + '">✕</button></div>' +
+      '<ul class="desk-keys">' + k("N", T("Log something", "سجّل حاجة")) + k("1 – 4", T("Today · Fix day · Later · Numbers", "النهارده · يوم التصليح · بعدين · الأرقام")) +
+      k("Esc", T("Close what is open (a typed new item is kept)", "اقفل اللي مفتوح (الحاجة الجديدة المكتوبة بتتحفظ)")) + k("← →", T("Move along the tabs", "اتنقّل بين التابات")) + "</ul>" +
+      '<p class="muted">' + esc(T("Not while typing in a box.", "مش وإنت بتكتب في خانة.")) + "</p></div>";
+    focusIn($("wizCancel"));
+  }
 
   function paintStep() {
     var list = steps(), body = $("wizardBody");
@@ -1551,14 +1962,17 @@
       '<div class="desk-wiz__step' + (sameStep ? " is-same" : "") + '"><p class="desk-wiz__count">' + (step + 1) + " / " + list.length + soFar(list) + "</p>" +
       (s.tag ? '<p class="desk-wiz__tag">' + esc(T("This writes: ", "ده بيكتب: ")) + "<b>" + esc(s.tag) + "</b></p>" : "") + "<h2>" + esc(s.q) + "</h2>";
     if (s.text) {
+      var dupIt = draft.dup ? find(draft.dup) : null;
+      if (dupIt) html += '<div class="form__note form__note--warn" id="wizDup"><p>' + esc(T("Looks like “" + dupIt.title + "” — add +1 ask there instead?", "شكلها «" + dupIt.title + "» — تزوّد طلب +1 هناك بدالها؟")) + "</p>" +
+        '<div class="form__actions"><button class="btn btn--primary btn--sm" type="button" id="wizDupAdd">' + esc(T("Add +1 there", "زوّد +1 هناك")) + '</button><button class="btn btn--ghost btn--sm" type="button" id="wizDupNo">' + esc(T("No, this is new", "لأ، دي جديدة")) + "</button></div></div>";
       html += '<form id="wizText" class="form"><input id="wizTitle" type="text" maxlength="140" required value="' + esc(draft.title || "") + '" placeholder="' + esc(T("e.g. Vodafone Cash payment fails", "مثال: الدفع بـ Vodafone Cash مش شغال")) + '">' +
         '<textarea id="wizNote" rows="3" maxlength="600" placeholder="' + esc(T("Details, who said it, a link (optional)", "تفاصيل، مين قالها، لينك (اختياري)")) + '">' + esc(draft.note || "") + "</textarea>" +
         '<div class="form__actions"><button class="btn btn--primary" type="submit">' + esc(T("Next", "التالي")) + "</button></div></form>";
     } else if (s.num) {
-      if (draft.requests == null) draft.requests = draft.source === "payer" ? 1 : 0;
+      if (draft.requests == null) draft.requests = 0; // not 1 for a paying source: who raised it already multiplies the value
       shotCtx = { target: draft, saved: false, repaint: function () { sameStep = true; paintStep(); } };
       html += '<div class="desk-wiz__num"><button type="button" class="desk-wiz__pm" id="wizMinus" aria-label="' + esc(T("One fewer", "واحد أقل")) + '"' + (draft.requests ? "" : " disabled") + '>−</button>' +
-        '<b id="wizCount">' + draft.requests + '</b><button type="button" class="desk-wiz__pm" id="wizPlus" aria-label="' + esc(T("One more", "واحد كمان")) + '">+</button></div>' +
+        '<b id="wizCount">' + (+draft.requests || 0) + '</b><button type="button" class="desk-wiz__pm" id="wizPlus" aria-label="' + esc(T("One more", "واحد كمان")) + '">+</button></div>' +
         '<p class="muted center">' + esc(T("You can change this later on the item itself.", "تقدر تغيّره بعدين من على الحاجة نفسها.")) + "</p>" +
         clientsBlock(draft, true) +
         '<div class="form__actions"><button class="btn btn--primary" type="button" id="wizNext">' + esc(T("Next", "التالي")) + "</button></div>";
@@ -1615,15 +2029,37 @@
       }).join("") + "</div>";
     }
     wizPct = pct; sameStep = false;
-    html += '</div><div class="desk-wiz__nav">' + (step > 0 ? '<button type="button" class="linklike" id="wizBack">' + esc(T("Back", "رجوع")) + "</button>" : "<span></span>") +
+    // editing: Save on every step; a new item: "Save now" once it has a product, a title and a kind (the rest take defaults)
+    var canSave = draft.editing || (draft.kind && draft.product && String(draft.title || "").trim() && step >= 2);
+    html += '</div><div class="desk-wiz__nav">' +
+      (draft.fromSummary ? '<button type="button" class="linklike" id="wizToSum">' + esc(T("← All answers", "→ كل الإجابات")) + "</button>"
+        : step > 0 ? '<button type="button" class="linklike" id="wizBack">' + esc(T("Back", "رجوع")) + "</button>" : "<span></span>") +
+      (canSave ? '<button type="button" class="btn btn--ghost btn--sm desk-savenow" id="wizSaveNow">' + esc(draft.editing ? T("Save", "احفظ") : T("Save now", "احفظ دلوقتي")) + "</button>" : "") +
       '<button type="button" class="linklike" id="wizCancel">' + esc(T("Cancel", "إلغاء")) + "</button></div>";
     body.innerHTML = '<div class="desk-wiz__q">' + html + '</div><aside class="desk-wiz__live" id="wizLive"></aside>';
+    body.classList.remove("desk-wiz__card--quick");
     body.classList.add("desk-wiz__card--split");
     paintLive(s.key);
     var t = $("wizTitle") || $("wizDone");
     if (t) t.focus();
+    else if (!body.contains(document.activeElement)) focusIn(body.querySelector(".desk-opt--on") || body.querySelector(".desk-wiz__step button:not([disabled]), .desk-wiz__step input"));
     var tr = $("wizTrail");
     if (tr) tr.scrollTop = tr.scrollHeight; // the newest feedback is at the bottom
+  }
+
+  /** The item the answers describe. Re-answering keeps everything the questions do not ask (stage, number, queue date…). */
+  /** A title reduced to its words: case, spaces and punctuation do not count. */
+  function normTitle(t) { return String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); }
+
+  /** An open item on the same product whose title is the same, or contains (or is contained in) this one. */
+  function dupOf(d) {
+    var n = normTitle(d.title);
+    if (n.length < 4) return null; // too short to say
+    return S.items.filter(function (x) {
+      if (x.status !== "open" || x.product !== d.product || x.id === d.id) return false;
+      var m = normTitle(x.title);
+      return m.length >= 4 && (m === n || m.indexOf(n) !== -1 || n.indexOf(m) !== -1);
+    })[0] || null;
   }
 
   function build() {
@@ -1631,7 +2067,7 @@
     var req = Math.max(0, parseInt(draft.requests, 10) || 0);
     // only a new customer asking restarts the countdown; re-answering does not
     var grew = !old || req > (old.requests || 0);
-    return {
+    return Object.assign({}, old, {
       id: draft.id || uid(),
       product: draft.product, title: String(draft.title || "").trim(), note: String(draft.note || "").trim(),
       kind: draft.kind, source: draft.source,
@@ -1641,19 +2077,17 @@
       churn: bug && draft.churn === "yes",
       outcome: bug ? undefined : draft.outcome,
       reach: draft.reach, effort: Math.max(0.25, parseFloat(draft.effort) || 1),
-      due: draft.due || "", deadline: "none", proof: draft.proof || "message",
+      due: draft.due || "", proof: draft.proof || "message",
       done: String(draft.done || "").trim(),
       shots: draft.shots,
       clients: draft.clients,
       goal: String(draft.goal || "").trim(),
       benefit: String(draft.benefit || "").trim(),
-      no: old ? old.no : undefined,
       requests: req,
       created: old ? old.created : now,
-      touched: grew ? now : old.touched,
-      touchedAt: grew ? Date.now() : (old.touchedAt || parse(old.touched || old.created).getTime()),
+      touchedAt: grew ? Date.now() : (+old.touchedAt || parse(old.created).getTime()),
       status: "open"
-    };
+    });
   }
 
   function paintVerdict() {
@@ -1667,7 +2101,7 @@
     S.items = keep;
     $("wizardBody").innerHTML = trail(steps()) + '<p class="desk-wiz__count">' + esc(T("Verdict", "الحكم")) + '</p><div class="desk-verdict desk-verdict--g' + g + '"><b>' + esc(GRADE[g]) + "</b><h2>" + esc(it.title) + "</h2><p>" + esc(why) + "</p>" +
       (g === 2 ? "<p>" + esc(T("Score ", "النقط ")) + (Math.round(score(it, now) * 10) / 10) + esc(T(" (value ", " (القيمة ")) + (Math.round(value(it, now) * 10) / 10) + " ÷ " + esc(hours(it.effort)) + ")</p>" : "") +
-      (it.effort > S.settings.fixHours ? '<p class="form__note form__note--warn">' + esc(T("Longer than one fix day. Split it into smaller items before Saturday.", "أطول من يوم تصليح. قسّمها لحاجات أصغر قبل السبت.")) + "</p>" : "") +
+      (it.effort > S.settings.fixHours ? '<p class="form__note form__note--warn">' + esc(T("Longer than one fix day. Split it into smaller items before the fix day.", "أطول من يوم تصليح. قسّمها لحاجات أصغر قبل يوم التصليح.")) + "</p>" : "") +
       (pos ? "<p>" + esc(T("Position " + pos + " in that day's queue.", "ترتيبها " + pos + " في طابور اليوم ده.")) + "</p>" : "") +
       (g !== 1 ? '<p class="muted">' + esc(T("Close this and go back to what you were doing.", "اقفل ده وارجع للي كنت بتعمله.")) + "</p>" : "") + "</div>" +
       '<div class="form__actions"><button class="btn btn--primary" type="button" id="wizSave">' + esc(T("Save", "احفظ")) + '</button><button class="btn btn--ghost" type="button" id="wizBack">' + esc(T("Change answers", "غيّر الإجابات")) + "</button></div>";
@@ -1820,8 +2254,10 @@
         '<button class="btn btn--ghost btn--sm" type="button" id="shotClose">' + esc(T("Close", "قفل")) + "</button></div>";
     }
     box.innerHTML = html;
+    if ($("shotView").hidden) retView = document.activeElement;
     $("shotView").hidden = false;
     setCompare(50);
+    if (!box.contains(document.activeElement)) focusIn($("shotClose"));
   }
   function setCompare(pct) {
     var box = $("cmpBox");
@@ -1831,7 +2267,7 @@
     $("cmpBefore").firstChild.style.width = box.clientWidth + "px";
     $("cmpLine").style.left = pct + "%";
   }
-  function closeView() { $("shotView").hidden = true; view = null; }
+  function closeView() { $("shotView").hidden = true; view = null; giveFocusBack(retView); retView = null; }
 
   /* ---------- who the users are ----------
      A product's users, read live from the product each time the window is
@@ -1853,8 +2289,7 @@
 
   function usersUrl(q, v) {
     var qs = "filter=" + v.filter + "&page=" + v.page + "&limit=50" + (v.q ? "&q=" + encodeURIComponent(v.q) : "");
-    if (!LOCAL) return "/api/ideas?desk=users&id=" + encodeURIComponent(q.id) + "&" + qs;
-    return String(q.statsUrl).replace(/stats(?=[^/]*$)/, "users") + (/\?/.test(q.statsUrl) ? "&" : "?") + qs; // a local stand-in only
+    return "/api/ideas?desk=users&id=" + encodeURIComponent(q.id) + "&" + qs;
   }
 
   function loadUsers(reset) {
@@ -1864,7 +2299,7 @@
     v.loading = true; v.err = ""; paintUsers();
     if (!reachable(q)) { v.loading = false; v.err = T("The list is read by the site, not by this local copy. Open ahmedtarek.tech/desk.", "القايمة بيقراها الموقع، مش النسخة المحلية دي. افتح ahmedtarek.tech/desk."); return paintUsers(); }
     var stamp = v.stamp = Date.now();
-    fetch(usersUrl(q, v), { cache: "no-store", headers: LOCAL && q.statsKey ? { Authorization: "Bearer " + q.statsKey } : {} })
+    fetch(usersUrl(q, v), { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.json(); })
       .then(function (j) {
         if (usersView !== v || v.stamp !== stamp) return; // an older answer arriving late
@@ -1911,7 +2346,7 @@
         : !v.err && !v.list.length ? '<p class="muted center desk-empty">' + esc(T("Nobody matches.", "مفيش حد مطابق.")) + "</p>"
         : v.list.length ? '<p class="desk-users__foot"><span class="muted">' + esc(T("Showing " + v.list.length + " of " + v.total, "ظاهر " + v.list.length + " من " + v.total)) + "</span>" +
             (v.page < v.pages ? '<button type="button" class="btn btn--ghost btn--sm" id="usersMore">' + esc(T("Show more", "ورّي كمان")) + "</button>" : "") + "</p>" : "");
-    $("wizard").hidden = false;
+    showWizard();
     if (keep) { var inp = $("usersQ"); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
   }
 
@@ -1938,10 +2373,10 @@
     if (it.churn) times(T("A customer could leave", "ممكن عميل يمشي"), T("yes", "أيوه"), 1.5);
     times(T("Evidence", "الدليل"), it.proof === "guess" ? T("a guess", "تخمين") : T("real", "حقيقي"), PROOF[it.proof] || 1);
     rows.push({ total: T("Subtotal", "المجموع الجزئي"), n: r1(sub) });
-    var asked = Math.min(it.requests || 0, 5), due = dueBonus(it, now), wait = Math.floor(Math.max(0, daysBetween(it.created, now)) / 7);
+    var asked = Math.min(it.requests || 0, 5), due = dueBonus(it, now), wait = waitWeeks(it, now);
     rows.push([T("Paying customers behind it", "دافعين وراها"), (it.requests || 0) + T(" (counted up to 5)", " (بحد أقصى 5)"), "+ " + asked]);
     rows.push([T("Date it must be ready by", "الميعاد"), it.due ? nice(it.due) : T("none", "مفيش"), "+ " + due]);
-    rows.push([T("Weeks it has waited", "أسابيع الانتظار"), String(wait), "+ " + wait]);
+    rows.push([T("Weeks it has waited in the queue", "أسابيع الانتظار في الطابور"), String(wait), "+ " + wait]);
     var val = value(it, now), eff = Math.max(0.25, +it.effort || 1);
     rows.push({ total: T("Value", "القيمة"), n: r1(val) });
     rows.push([T("Hours of work", "ساعات الشغل"), hours(eff), "÷ " + r1(eff)]);
@@ -1953,8 +2388,9 @@
           : "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + '</td><td dir="ltr">' + esc(r[2]) + "</td></tr>";
       }).join("") + "</table>" +
       '<p class="muted">' + esc(T("Higher scores go first on fix day. To raise this one: make the job smaller, or wait for more customers to ask.", "النقط الأعلى بتتعمل الأول يوم التصليح. عشان ترفعها: صغّر الشغلانة، أو استنى دافعين أكتر يطلبوها.")) + "</p>" +
-      '<div class="form__actions"><button class="btn btn--primary" type="button" id="wizCancel">' + esc(T("Got it", "تمام")) + '</button><button class="btn btn--ghost" type="button" data-act="edit" data-id="' + it.id + '">' + esc(T("Change the answers", "غيّر الإجابات")) + "</button></div>";
-    $("wizard").hidden = false;
+      '<div class="form__actions"><button class="btn btn--primary" type="button" id="wizCancel">' + esc(T("Got it", "تمام")) + '</button><button class="btn btn--ghost" type="button" data-act="edit" data-id="' + esc(it.id) + '">' + esc(T("Change the answers", "غيّر الإجابات")) + "</button></div>";
+    showWizard();
+    focusIn($("wizCancel"));
   }
 
   /* ---------- the ticket: the answers written up as a user story ---------- */
@@ -2013,7 +2449,7 @@
     else ac.push(T("At least one customer who asked confirms it meets the need.", "عميل واحد على الأقل من اللي طلبوها يأكد إنها كفاية."));
     ac.push(T("Sign-in, payment and the main screen still work after the change.", "الدخول والدفع والشاشة الرئيسية لسه شغالين بعد التعديل."));
 
-    var when = g === 1 ? T("Today", "النهارده") : g === 2 ? (p.when[it.id] ? nice(p.when[it.id]) : T("Not placed yet", "لسه مالهاش مكان"))
+    var when = g === 1 ? (p1Late(it, now) ? T("Late since ", "متأخرة من ") + nice(it.created) : T("Today", "النهارده")) : g === 2 ? (p.when[it.id] ? nice(p.when[it.id]) : T("Not placed yet", "لسه مالهاش مكان"))
       : T("After " + Math.max(0, S.settings.promoteAt - (it.requests || 0)) + " more ask", "بعد " + Math.max(0, S.settings.promoteAt - (it.requests || 0)) + " طلبات كمان");
     // the prefix comes from the product's name, so a product added later still reads sensibly
     var id = (String(pr.name || "").replace(/[^a-z]/gi, "").slice(0, 3).toUpperCase() || "TKT") + "-" + ("00" + no).slice(-3);
@@ -2165,14 +2601,18 @@
     ticketItem = it;
     shotCtx = { target: it, saved: true, repaint: function () { paintTicketShots(); render(); } };
     paintTicketShots();
+    $("ticketSharpen").hidden = it.status !== "open";
+    if ($("ticket").hidden) retTix = document.activeElement;
     $("ticket").hidden = false;
+    $("ticket").scrollTop = 0;
+    focusIn($("ticketX"));
     $("ticketTilt").style.transform = "";
     var wrap = $("ticketIn");
     wrap.classList.remove("is-in"); void wrap.offsetWidth; wrap.classList.add("is-in"); // replay the arrival
     typeIn($("ticketCard").querySelectorAll("[data-type]"), fast);
   }
 
-  function closeTicket() { clearInterval(typing); $("ticket").hidden = true; ticketNow = null; ticketItem = null; shotCtx = null; }
+  function closeTicket() { clearInterval(typing); $("ticket").hidden = true; ticketNow = null; ticketItem = null; shotCtx = null; giveFocusBack(retTix); retTix = null; }
 
   // the card leans toward the pointer, and a highlight follows it
   // the chart's hover layer: a crosshair on the nearest week and every visible line's value there
@@ -2186,7 +2626,7 @@
     var cx = m.x(i), cross = $("chartCross");
     cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
     var rows = m.series.filter(function (sr) { return sr.idx[i] != null; }).map(function (sr) {
-      return '<li><i style="background:var(--s' + sr.slot + ')"></i><span>' + esc(sr.name) + "</span><b>" + (m.conv ? sr.idx[i] + "%" : sr.raw[i]) + "</b><small>" + esc(m.conv ? T(sr.pairs[i].paying + " paying of " + sr.pairs[i].users, sr.pairs[i].paying + " دافع من " + sr.pairs[i].users) : sr.unit + " · " + sr.idx[i]) + "</small></li>";
+      return '<li><i style="background:var(--s' + sr.slot + ')"></i><span>' + esc(sr.name) + "</span><b>" + esc(m.conv ? sr.idx[i] + "%" : sr.raw[i]) + "</b><small>" + esc(m.conv ? T(sr.pairs[i].paying + " paying of " + sr.pairs[i].users, sr.pairs[i].paying + " دافع من " + sr.pairs[i].users) : sr.unit + " · " + sr.idx[i]) + "</small></li>";
     }).join("");
     if (m.avg && m.avg[i] != null) rows += '<li class="is-avg"><i></i><span>' + esc(T("Average", "المتوسط")) + "</span><b>" + m.avg[i] + (m.conv ? "%" : "") + "</b><small>" + esc(m.conv ? T("across the products shown", "للمنتجات الظاهرة") : T("of their starts", "من بداياتهم")) + "</small></li>";
     tip.innerHTML = "<p>" + esc(T("Week ending ", "أسبوع ") + nice(m.weeks[i])) + "</p>" + (rows ? "<ul>" + rows + "</ul>" : '<span class="muted">' + esc(T("Nothing written", "مفيش حاجة مكتوبة")) + "</span>");
@@ -2206,13 +2646,81 @@
     $("ticketCard").style.setProperty("--my", (y * 100).toFixed(1) + "%");
   });
 
+  /* ---------- menus: the header's ⋯ and each card's ⋯ ---------- */
+
+  var openMenu = null; // { btn, menu }
+  function menuItems(menu) { return Array.prototype.filter.call(menu.querySelectorAll(".more__item"), function (x) { return !x.hidden && !x.disabled; }); }
+  /** The header menu's language, sound and theme lines say what is on now. */
+  function syncMore() {
+    var m = $("moreMenu"), lang = m.querySelector(".more__lang"), si = m.querySelector('[data-more="sound"]'), ti = m.querySelector('[data-more="theme"]');
+    if (lang) lang.textContent = I18N.ar ? "English" : "عربي";
+    si.querySelector(".more__ico").textContent = muted ? "🔇" : "🔊";
+    si.querySelector(".more__txt").textContent = muted ? T("Sound: off", "الصوت: مقفول") : T("Sound: on", "الصوت: شغال");
+    var light = document.documentElement.getAttribute("data-theme") === "light";
+    ti.querySelector(".more__ico").textContent = light ? "☀️" : "🌙";
+    ti.querySelector(".more__txt").textContent = light ? T("Theme: light", "الثيم: فاتح") : T("Theme: dark", "الثيم: غامق");
+  }
+  function showMenu(btn, menu) {
+    hideMenu(false);
+    if (menu.id === "moreMenu") syncMore();
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    openMenu = { btn: btn, menu: menu };
+    var card = btn.closest(".desk-item"), sec = btn.closest(".card");
+    if (card) card.classList.add("is-menu");
+    if (sec) sec.classList.add("has-menu"); // the section it sits in is lifted too, or the next one covers the menu
+    focusIn(menuItems(menu)[0]);
+    if (card && menu.getBoundingClientRect().bottom > window.innerHeight) menu.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+  }
+  function hideMenu(refocus) {
+    if (!openMenu) return;
+    var m = openMenu; openMenu = null;
+    m.menu.hidden = true;
+    m.btn.setAttribute("aria-expanded", "false");
+    var card = m.btn.closest(".desk-item"), sec = m.btn.closest(".card");
+    if (card) card.classList.remove("is-menu");
+    if (sec) sec.classList.remove("has-menu");
+    if (refocus) focusIn(m.btn);
+  }
+  // a tap anywhere else shuts it
+  document.addEventListener("pointerdown", function (e) {
+    if (openMenu && !openMenu.menu.contains(e.target) && !openMenu.btn.contains(e.target)) hideMenu(false);
+  });
+
+  // i18n.js adds its language switch as a floating pill on every tools page; here it moves out of
+  // sight into the header (on a phone it sat over the cards) and the ⋯ menu presses it, as on /time
+  function placeLangSwitch() {
+    var sw = $("langSwitch"), bar = $("topActions");
+    if (!sw || !bar || sw.parentNode === bar) return;
+    sw.style.cssText = "";
+    sw.className = "btn btn--ghost btn--sm lang-switch";
+    bar.appendChild(sw);
+  }
+  document.addEventListener("DOMContentLoaded", placeLangSwitch);
+
   /* ---------- events ---------- */
 
   document.addEventListener("click", function (e) {
     var t = e.target, el;
     if (!t.closest) return;
 
-    if ((el = t.closest("#tabbar .tab"))) { tab = el.getAttribute("data-tab"); render(); return; }
+    if (t.closest("#toastAct")) return toastGo();
+    if (t.closest("#btnMore")) { if (openMenu && openMenu.menu.id === "moreMenu") hideMenu(false); else showMenu($("btnMore"), $("moreMenu")); return; }
+    if ((el = t.closest("[data-menu]"))) {
+      var cm = el.closest(".desk-item").querySelector(".desk-menu");
+      if (openMenu && openMenu.menu === cm) hideMenu(false); else showMenu(el, cm);
+      return;
+    }
+    if ((el = t.closest("[data-more]"))) {
+      var what = el.getAttribute("data-more");
+      if (what === "lang") { var sw = $("langSwitch"); if (sw) sw.click(); else I18N.set(I18N.ar ? "en" : "ar"); return; }
+      if (what === "sound") { $("btnSound").click(); syncMore(); return; }
+      if (what === "theme") { $("btnTheme").click(); syncMore(); return; }
+      if (what === "keys") { hideMenu(false); return openKeys(); }
+      return;
+    }
+    if ((el = t.closest("[data-tab]"))) { hideMenu(false); setTab(el.getAttribute("data-tab"), !!el.closest("#tabbar")); return; }
+    if (t.closest("#moreMenu a")) { hideMenu(false); return; }
     // pictures: these come first because a click inside the open ticket is otherwise swallowed
     if (view) {
       if (t.id === "shotView" || t.closest("#shotClose")) return closeView();
@@ -2248,8 +2756,9 @@
     }
     if (t.closest("#shotCompare") && ticketItem) { view = { it: ticketItem, cmp: 0 }; return paintView(); }
     if (t.closest("#ticketShots")) return; // the add tile and the strip itself: leave them to the browser
-    if (t.closest("#btnAdd")) return openWizard(null);
-    if (t.id === "ticket" || t.closest("#ticketClose")) return closeTicket();
+    if (t.closest("#btnAdd")) return openLog();
+    if (t.id === "ticket" || t.closest("#ticketClose") || t.closest("#ticketX")) return closeTicket();
+    if (t.closest("#ticketSharpen")) { var sh = ticketItem; closeTicket(); if (sh && find(sh.id)) openWizard(find(sh.id), "sharpen"); return; }
     if (t.closest("#ticketCopy")) {
       var text = ticketNow ? ticketText(ticketNow) : "";
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(T("Ticket copied.", "التذكرة اتنسخت.")); }, function () { toast(T("Could not copy.", "ما اتنسختش."), true); });
@@ -2257,8 +2766,44 @@
       return;
     }
     if (t.closest("#ticketCard")) { if (typing) typeIn($("ticketCard").querySelectorAll("[data-type]"), true); return; } // a click finishes the writing
-    if (t.id === "wizard" || t.closest("#wizCancel")) return closeWizard();
+    if (t.id === "wizard" || t.closest("#wizCancel")) return leaveWizard();
+    if (draft && t.closest("#wizDupAdd")) {
+      var twin = find(draft.dup);
+      if (!twin) return;
+      twin.requests = (+twin.requests || 0) + 1; twin.touchedAt = Date.now(); // a new ask, like "+" on the item
+      save(); closeWizard(); render(); sfx("good");
+      return toast(T("Counted one more ask on “" + twin.title + "”.", "اتحسب طلب كمان على «" + twin.title + "»."));
+    }
+    if (draft && t.closest("#wizDupNo")) {
+      draft.dupOk = draft.title; draft.dup = null;
+      if (wizMode !== "quick") { step++; return paintStep(); }
+      return draft.kind ? quickSave() : (paintQuick(), focusIn(document.querySelector('#wizardBody [data-key="kind"]')));
+    }
+    if (t.closest("#wizResumeGo") && kept) {
+      draft = kept.draft; step = kept.step || 0; wizMode = kept.mode === "full" ? "full" : "quick"; forgetDraft();
+      return wizMode === "full" ? paintStep() : (paintQuick(), focusIn($("wizTitle")));
+    }
+    if (t.closest("#wizResumeDrop")) { forgetDraft(); paintQuick(); return focusIn($("wizTitle")); }
+    if (draft && t.closest("#wizFull")) return goFull();
+    if (draft && t.closest("#wizSaveNow")) {
+      if (!draft.editing) { fillDefaults(draft); return commitDraft("ticket"); }
+      if (draft.fromSummary) { draft.fromSummary = false; commitDraft("keep"); wizMode = "summary"; return paintSummary(true); }
+      return commitDraft("toast");
+    }
+    if (draft && (el = t.closest("[data-goto]"))) { step = +el.getAttribute("data-goto"); draft.fromSummary = true; wizMode = "full"; sfx("tap"); return paintStep(); }
+    if (draft && t.closest("#wizToSum")) { draft.fromSummary = false; wizMode = "summary"; return paintSummary(); }
+    if (draft && t.closest("#wizSharpen")) {
+      wizMode = "full"; draft.fromSummary = false;
+      var sl = steps(); for (step = 0; step < sl.length; step++) if (sl[step].key === "source") break;
+      return paintStep();
+    }
     if (t.closest("#wizBack")) { step = Math.max(0, Math.min(step, steps().length) - 1); return paintStep(); }
+    if (t.closest("#btnRemindInfo")) {
+      remindOpen = !remindOpen;
+      t.closest("#btnRemindInfo").setAttribute("aria-expanded", String(remindOpen));
+      $("remindMore").hidden = !remindOpen;
+      return;
+    }
     if (t.closest("#btnSound")) {
       muted = !muted;
       try { localStorage.setItem(SOUND_KEY, muted ? "off" : "on"); } catch (err) {}
@@ -2279,25 +2824,33 @@
       if (t.closest("#prodBack")) { pstep = Math.max(0, pstep - 1); pfb = ""; return paintProdStep(); }
       if (t.closest("#prodSave")) return saveProduct();
       if (t.closest("#prodLogoClear")) { prodDraft.logo = ""; return paintProdStep(); }
+      if (t.closest("#prodKeyDrop")) { prodDraft.dropKey = true; prodDraft.newKey = ""; return paintProdStep(); }
+      if (t.closest("#prodDisconnect")) { prodDraft.statsUrl = ""; pfb = pfeed("statsUrl", ""); pstep++; sfx("tap"); return paintProdStep(); }
     }
     if ((el = t.closest(".desk-opt")) && draft) {
-      draft[el.getAttribute("data-key")] = el.getAttribute("data-val");
-      step++;
-      sfx(el.getAttribute("data-key") === "blocks" && el.getAttribute("data-val") !== "none" ? "warn" : "tap");
-      return paintStep();
+      var ok0 = el.getAttribute("data-key"), ov = el.getAttribute("data-val");
+      draft[ok0] = ov;
+      sfx(ok0 === "blocks" && ov !== "none" ? "warn" : "tap");
+      if (wizMode === "quick") { // the short sheet: a choice is marked, nothing moves on
+        if ($("wizTitle")) draft.title = $("wizTitle").value;
+        if (ok0 === "kind" && ov === "bug" && !draft.blocks) draft.blocks = "none";
+        paintQuick();
+        return focusIn(document.querySelector('#wizardBody [data-key="' + ok0 + '"][data-val="' + (ID_OK.test(ov) ? ov : "") + '"]'));
+      }
+      return advance();
     }
     if (t.closest("#wizMinus") || t.closest("#wizPlus")) {
       draft.requests = Math.max(0, (draft.requests || 0) + (t.closest("#wizPlus") ? 1 : -1));
       sameStep = true; sfx("tap");
       return paintStep();
     }
-    if (t.closest("#wizNext")) { step++; return paintStep(); }
+    if (t.closest("#wizNext")) return advance();
     if (draft && (el = t.closest("#wizLive [data-go]"))) {
       var goKey = el.getAttribute("data-go"), all = steps(), gi;
       for (gi = 0; gi < all.length; gi++) if (all[gi].key === goKey) { step = gi; sfx("tap"); return paintStep(); }
       return;
     }
-    if (t.closest("#wizNoDate")) { draft.due = ""; step++; return paintStep(); }
+    if (t.closest("#wizNoDate")) { draft.due = ""; return advance(); }
     if (draft && (el = t.closest("[data-cal]"))) {
       if (el.disabled) return;
       draft.due = el.getAttribute("data-cal"); calView = draft.due.slice(0, 7);
@@ -2319,7 +2872,7 @@
       return paintStep();
     }
     if (t.closest("#btnAddProduct")) return openProductForm(null);
-    if ((el = t.closest("[data-tabgo]"))) { tab = el.getAttribute("data-tabgo"); return render(); }
+    if ((el = t.closest("[data-tabgo]"))) { setTab(el.getAttribute("data-tabgo")); var st0 = $("tabbar"); if (st0.getBoundingClientRect().top < 0) st0.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" }); return; }
     if ((el = t.closest("[data-leg]"))) {
       var lg = el.getAttribute("data-leg");
       if (lg === "__all") { numHidden = {}; numAvg = true; }
@@ -2351,8 +2904,6 @@
     if (t.closest("#btnNotify")) { Notification.requestPermission().then(function () { maybeNotify(); render(); }); return; }
     if ((el = t.closest("[data-fixday]"))) {
       S.settings.fixDay = +el.getAttribute("data-fixday");
-      // the fix-day block in the daily schedule follows the chosen day
-      S.blocks.forEach(function (b) { if (b.fix || /^Fix day/.test(b.en)) b.days = [S.settings.fixDay]; });
       save(); render(); sfx("tap"); return;
     }
     if ((el = t.closest("[data-set]"))) {
@@ -2360,22 +2911,6 @@
       var sk = el.getAttribute("data-set");
       S.settings[sk] = Math.min(+el.getAttribute("data-max"), Math.max(+el.getAttribute("data-min"), (+S.settings[sk] || 0) + (+el.getAttribute("data-d"))));
       save(); render(); sfx("tap"); return;
-    }
-    if (t.closest("#btnAddBlock")) {
-      S.blocks.push({ days: [new Date().getDay()], from: "09:00", to: "10:00", en: "New block", ar: "خانة جديدة" });
-      save(); render(); return;
-    }
-    if ((el = t.closest(".desk-block [data-day], .desk-block [data-bdel]"))) {
-      var bi = +el.closest(".desk-block").getAttribute("data-bi"), blk = S.blocks[bi];
-      if (!blk) return;
-      if (el.hasAttribute("data-bdel")) {
-        if (!confirm(T("Delete this block from the weekly schedule?", "تمسح الخانة دي من جدول الأسبوع؟"))) return;
-        S.blocks.splice(bi, 1);
-      } else {
-        var dn = +el.getAttribute("data-day"), at = blk.days.indexOf(dn);
-        if (at === -1) blk.days.push(dn); else blk.days.splice(at, 1);
-      }
-      save(); render(); return;
     }
     if ((el = t.closest("[data-pact]"))) {
       var q = product(el.getAttribute("data-pid"));
@@ -2388,15 +2923,7 @@
       save(); render();
       return toast(T("Product deleted.", "المنتج اتمسح."));
     }
-    if (t.closest("#wizSave")) {
-      var it = build(), i;
-      for (i = 0; i < S.items.length; i++) if (S.items[i].id === it.id) break;
-      S.items[i] = it;
-      save(); closeWizard(); sfx("good");
-      tab = grade(it) === 1 ? "today" : grade(it) === 2 ? "fix" : "later";
-      render();
-      return openTicket(it); // the answers, written up as a ticket
-    }
+    if (draft && t.closest("#wizSave")) return commitDraft(wizMode === "summary" ? "toast" : "ticket");
     if (t.closest("#btnExport")) {
       var a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: "application/json" }));
@@ -2408,25 +2935,41 @@
     if ((el = t.closest("[data-act]"))) {
       var item = find(el.getAttribute("data-id")), act = el.getAttribute("data-act"), now = today();
       if (!item) return;
-      if (act === "done") {
-        item.status = "done"; item.closed = now; sfx("good");
-        if (shotCount(item, "before") && !shotCount(item, "after")) toast(T("Done. Add an “after” picture from Closed → Ticket and pictures to compare.", "خلصت. ضيف صورة «بعد» من اتقفلت ← التذكرة والصور عشان تقارن."));
+      var fromMenu = !!el.closest(".desk-menu");
+      hideMenu(false);
+      if (act === "done" || act === "drop") { // closed with a way back for 5 s
+        var prior = clone(item), iid = item.id, hint = "";
+        item.status = act === "done" ? "done" : "dropped"; item.closed = now;
+        if (act === "drop") item.why = "dropped";
+        if (act === "done" && shotCount(item, "before") && !shotCount(item, "after")) hint = T(" Add an “after” picture from its ticket.", " ضيف صورة «بعد» من التذكرة.");
+        sfx(act === "done" ? "good" : "tap");
+        save(); render();
+        if (fromMenu || el.classList.contains("desk-go")) focusIn($("btnAdd"));
+        return toast((act === "done" ? T("Marked done.", "اتعلّمت خلصت.") : T("Dropped.", "اتشالت.")) + hint, false, { label: T("↺ Undo", "↺ رجّع"), fn: function () {
+          var cur = find(iid);
+          if (!cur) return;
+          Object.keys(cur).forEach(function (k) { delete cur[k]; });
+          Object.assign(cur, prior);
+          save(); render(); sfx("tap");
+          focusIn(document.querySelector('[data-menu="' + iid + '"]'));
+        } });
       }
       else if (act === "stage") {
         var to = el.getAttribute("data-stage");
         if (to === "doing" && item.stage !== "doing") {
           var busy = S.items.filter(function (x) { return x.status === "open" && x.stage === "doing" && x.id !== item.id; }).length;
-          item.startedAt = Date.now();
           // one thing at a time is the point of the desk, so say so; it is still allowed
           if (busy) toast(T("You already have " + busy + " in progress. Finishing one before starting another is faster.", "عندك " + busy + " شغال عليها بالفعل. إنك تخلّص واحدة قبل ما تبدأ التانية أسرع."), true);
         }
         item.stage = to; sfx("tap");
       }
-      else if (act === "drop") { item.status = "dropped"; item.closed = now; item.why = "dropped"; }
-      else if (act === "reopen") { item.status = "open"; item.stage = "todo"; item.touched = now; item.touchedAt = Date.now(); delete item.closed; delete item.why; }
+      else if (act === "reopen") { // back with a fresh shelf life, and in the queue from today
+        item.status = "open"; item.stage = "todo"; item.touchedAt = Date.now(); item.queuedAt = now; item.lastGrade = grade(item);
+        delete item.closed; delete item.why;
+      }
       else if (act === "more") {
         // a new customer asking restarts the countdown
-        item.requests = (item.requests || 0) + 1; item.touched = now; item.touchedAt = Date.now();
+        item.requests = (item.requests || 0) + 1; item.touchedAt = Date.now();
         if (item.kind !== "bug" && item.requests === S.settings.promoteAt) toast(T("Enough customers asked. Moved to the fix day queue.", "عدد كافي طلبوها. اتنقلت لطابور يوم التصليح."));
       }
       else if (act === "less") {
@@ -2434,7 +2977,8 @@
         item.requests -= 1;
         if (item.kind !== "bug" && item.requests === S.settings.promoteAt - 1) toast(T("Below the bar again. Back to Later.", "بقت أقل من المطلوب. رجعت لبعدين."));
       }
-      else if (act === "edit") return openWizard(item);
+      else if (act === "edit") return openWizard(item, "summary");
+      else if (act === "sharpen") return openWizard(item, "sharpen");
       else if (act === "ticket") return openTicket(item, true);
       else if (act === "why") { sfx("tap"); return openWhy(item); }
       else if (act === "delete") {
@@ -2442,8 +2986,12 @@
         S.items = S.items.filter(function (x) { return x.id !== item.id; });
       }
       save(); render();
+      if (fromMenu) focusIn(document.querySelector('[data-menu="' + item.id + '"]') || $("btnAdd"));
     }
   });
+
+  // the table on Numbers stays open or shut across repaints
+  document.addEventListener("toggle", function (e) { if (e.target && e.target.id === "numTable") tableOpen = e.target.open; }, true);
 
   document.addEventListener("submit", function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute("data-clientform")) {
@@ -2456,18 +3004,30 @@
       all.push(rec);
       // the count never lags behind the people actually named
       shotCtx.target.requests = Math.max(+shotCtx.target.requests || 0, all.length);
-      if (shotCtx.saved) { shotCtx.target.touched = today(); shotCtx.target.touchedAt = Date.now(); save(); }
+      if (shotCtx.saved) { shotCtx.target.touchedAt = Date.now(); save(); }
       sfx("tap");
       return shotCtx.repaint();
     }
     if (e.target.id === "wizText") {
       e.preventDefault();
-      draft.title = $("wizTitle").value; draft.note = $("wizNote").value;
+      if (!draft) return;
+      if (wizMode === "quick") return quickSave();
+      draft.title = $("wizTitle").value; if ($("wizNote")) draft.note = $("wizNote").value;
       if (!String(draft.title).trim()) return;
-      step++; paintStep();
+      // the same thing already open on this product: offer to count one more ask there instead
+      var dup = !draft.id && draft.dupOk !== draft.title ? dupOf(draft) : null;
+      draft.dup = dup ? dup.id : null;
+      if (dup) { sameStep = true; sfx("warn"); return paintStep(); }
+      advance();
     } else if (e.target.id === "prodText") {
       e.preventDefault();
       var pk = e.target.getAttribute("data-key");
+      if (pk === "statsKey") { // typed: replaces the saved key; left empty: the saved key (if any) stays
+        var typed = $("prodIn").value.trim();
+        if (typed) { prodDraft.newKey = typed; prodDraft.dropKey = false; }
+        pfb = pfeed(pk, typed || (prodDraft.hasKey && !prodDraft.dropKey));
+        pstep++; sfx("tap"); return paintProdStep();
+      }
       prodDraft[pk] = $("prodIn").value.trim();
       if (pk === "statsUrl" && prodDraft[pk] && !(/^https:\/\//i.test(prodDraft[pk]) || (LOCAL && /^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(prodDraft[pk])))) {
         pfb = T("That address has to start with https://", "العنوان لازم يبدأ بـ https://"); prodDraft[pk] = ""; return paintProdStep();
@@ -2477,17 +3037,7 @@
     } else if (e.target.id === "wizLine") {
       e.preventDefault();
       draft[e.target.getAttribute("data-key")] = $("wizDone").value;
-      step++; paintStep();
-    } else if (e.target.id === "rulesForm") {
-      e.preventDefault();
-      var f = e.target, s = S.settings;
-      s.fixDay = +f.fixDay.value;
-      s.fixHours = Math.min(12, Math.max(1, +f.fixHours.value || 6));
-      s.promoteAt = Math.min(20, Math.max(1, Math.round(+f.promoteAt.value) || 3));
-      s.laterDays = Math.min(180, Math.max(7, Math.round(+f.laterDays.value) || 30));
-      // the fix-day block in the daily schedule follows the chosen day
-      S.blocks.forEach(function (b) { if (b.fix || /^Fix day/.test(b.en)) b.days = [s.fixDay]; });
-      save(); render(); toast(T("Rules saved.", "القواعد اتحفظت."));
+      advance();
     }
   });
 
@@ -2511,14 +3061,6 @@
       save(); render();
     } else if (t.getAttribute && t.getAttribute("data-mode")) {
       product(t.getAttribute("data-mode")).mode = t.value;
-      save(); render();
-    } else if (t.getAttribute && t.getAttribute("data-bf")) {
-      var row = S.blocks[+t.closest(".desk-block").getAttribute("data-bi")], what = t.getAttribute("data-bf");
-      if (!row) return;
-      if (what === "every") { row.every = +t.value || 1; if (row.every > 1 && !row.from0) row.from0 = today(); if (row.every === 1) delete row.from0; save(); return render(); } // counted from the day it was set
-      if (what === "text") { if (t.value.trim()) row.en = row.ar = t.value.trim(); } // one text now serves both languages
-      else if (t.value && (what === "from" ? t.value < row.to : t.value > row.from)) row[what] = t.value;
-      else toast(T("A block has to end after it starts.", "الخانة لازم تخلص بعد ما تبدأ."), true);
       save(); render();
     } else if (t.id === "prodLogo" && t.files[0]) {
       readLogo(t.files[0], function (url) { if (!prodDraft) return; prodDraft.logo = url; prodDraft.name = $("prodIn") ? $("prodIn").value : prodDraft.name; paintProdStep(); });
@@ -2560,6 +3102,7 @@
     }
     if ($("wizard").hidden) return;
     if (prodDraft && t.id === "prodIn") {
+      if (t.form.getAttribute("data-key") === "statsKey") { prodDraft.newKey = t.value.trim(); return; }
       prodDraft[t.form.getAttribute("data-key")] = t.value;
       $("prodLive").innerHTML = productCard(prodDraft, true);
       return;
@@ -2582,7 +3125,22 @@
     if (t.parentNode) t.parentNode.replaceChild(sp, t);
   }, true);
 
+  function typingIn(t) { return !!(t && t.closest && (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') || t.isContentEditable)); }
+
   document.addEventListener("keydown", function (e) {
+    // Tab stays inside the dialog on top (and inside an open menu, which it then shuts)
+    if (e.key === "Tab") {
+      if (openMenu) { hideMenu(false); return; }
+      var dlg = topDialog();
+      if (!dlg) return;
+      var f = focusables(dlg);
+      if (!f.length) { e.preventDefault(); return; }
+      var first = f[0], last = f[f.length - 1], at = document.activeElement;
+      if (!dlg.contains(at)) { e.preventDefault(); return focusIn(e.shiftKey ? last : first); }
+      if (e.shiftKey && at === first) { e.preventDefault(); focusIn(last); }
+      else if (!e.shiftKey && at === last) { e.preventDefault(); focusIn(first); }
+      return;
+    }
     if (view) {
       if (e.key === "Escape") return closeView();
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -2592,8 +3150,33 @@
       }
       return;
     }
-    if (e.key === "Escape" && !$("ticket").hidden) return closeTicket();
-    if (e.key === "Escape" && !$("wizard").hidden) closeWizard();
+    if (openMenu) {
+      var items = menuItems(openMenu.menu), i = items.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") { e.preventDefault(); focusIn(items[(i + 1) % items.length]); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); focusIn(items[(i - 1 + items.length) % items.length]); }
+      else if (e.key === "Home") { e.preventDefault(); focusIn(items[0]); }
+      else if (e.key === "End") { e.preventDefault(); focusIn(items[items.length - 1]); }
+      else if (e.key === "Escape") { e.preventDefault(); hideMenu(true); }
+      return;
+    }
+    if (e.key === "Escape") {
+      if (!$("ticket").hidden) return closeTicket();
+      if (!$("wizard").hidden) return leaveWizard();
+      return;
+    }
+    // ← → Home End along the tabs
+    if (e.target && e.target.closest && e.target.closest("#tabbar") && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) {
+      var n0 = TABS.indexOf(tab), fwd = (e.key === "ArrowRight") !== I18N.ar;
+      var to = e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : n0 === -1 ? 0 : (n0 + (fwd ? 1 : -1) + TABS.length) % TABS.length;
+      e.preventDefault();
+      return setTab(TABS[to], true);
+    }
+    // N, 1–4: never while typing, with a modifier, or under a dialog
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if ($("view-app").hidden || typingIn(e.target) || topDialog()) return;
+    var digit = /^(Digit|Numpad)([1-4])$/.exec(e.code || ""), n = digit ? +digit[2] : /^[1-4]$/.test(e.key) ? +e.key : 0;
+    if (n) { e.preventDefault(); return setTab(TABS[n - 1], true); }
+    if (e.code === "KeyN" || e.key === "n" || e.key === "N") { e.preventDefault(); openLog(); }
   });
 
   // exposed for checking the rules from the console, nothing depends on it
@@ -2601,14 +3184,16 @@
 
   load(function () {
     paintSound();
+    placeLangSwitch();
+    if (location.hash.slice(1) !== tab) { try { history.replaceState(null, "", "#" + tab); } catch (e) {} } // an old or unknown address shows Today
     $("view-loading").hidden = true;
     $("view-app").hidden = false;
     render();
-    // the "now" marker on today's blocks moves with the clock
+    // once a minute: the reminder, the live numbers, and Today repainted so grades and late marks stay current
     setInterval(function () {
       maybeNotify();
       if (tab === "numbers" && !document.hidden) refreshLive(false);
-      if (tab === "today" && $("wizard").hidden && $("ticket").hidden) render();
+      if (tab === "today" && $("wizard").hidden && $("ticket").hidden && !openMenu) render();
     }, 60000);
     maybeNotify();
     autoPull();
