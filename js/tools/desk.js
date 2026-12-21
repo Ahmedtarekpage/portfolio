@@ -1365,10 +1365,34 @@
       '<span class="desk-dial__face"><b>' + pad(val) + "</b><small>" + esc(unit) + "</small></span>" + b("+", stepBy, val + stepBy > max) + "</div></div>";
   }
 
+  /** The whole path of an item as a picture (owner, 2026-12-22: "add this flow so I can see"); numbers come from the live settings. */
+  function flowHtml(s, days) {
+    var li = function (en, ar) { return "<li>" + esc(T(en, ar)) + "</li>"; };
+    var box = function (cls, title, body) { return '<div class="desk-flow__box' + (cls ? " desk-flow__box--" + cls : "") + '"><b>' + esc(title) + "</b>" + body + "</div>"; };
+    var arrow = '<div class="desk-flow__arrow" aria-hidden="true">↓</div>';
+    var day = days[s.fixDay], st = startFrom();
+    return '<details class="card desk-flow" open><summary class="card__head"><h2>' + esc(T("How the desk works", "الصفحة بتشتغل إزاي")) + "</h2></summary>" +
+      box("in", T("➕ You log something", "➕ تسجّل حاجة جديدة"), '<p class="muted">' + esc(T("A bug, a feature or an idea · which product · who raised it (paying or free) · how many hours", "عطل أو خاصية أو فكرة · أنهي منتج · مين اشتكى (دافع ولا مجاني) · بتاخد كام ساعة")) + "</p>") +
+      arrow +
+      '<div class="desk-flow__q">' + esc(T("❓ Does it stop payment or sign-in, or lose data?", "❓ بيوقف الدفع أو الدخول أو بيضيّع بيانات؟")) + "</div>" +
+      arrow +
+      '<div class="desk-flow__row">' +
+        box("g1", T("🔴 Grade 1: emergency", "🔴 درجة 1: طوارئ"), "<ul>" + li("Fixed today, on any product", "تتصلح النهارده في أي منتج") + li("A countdown to the end of the day", "عدّاد لآخر اليوم") + li("Not fixed by tonight: marked late", "لو ما اتصلحتش النهارده: متأخرة") + "</ul>") +
+        box("g2", T("🟡 Grade 2: other defect", "🟡 درجة 2: عطل عادي"), "<ul>" + li("Waits for fix day (" + day + ")", "تستنى يوم التصليح (" + day + ")") + li("Ordered by value per hour", "الترتيب بالقيمة لكل ساعة") + li("Each week waiting adds a point", "كل أسبوع انتظار بنقطة زيادة") + li("What doesn't fit in " + hours(s.fixHours) + " moves to the next one", "اللي مايكفيش في " + hours(s.fixHours) + " يتنقل للي بعده") + "</ul>") +
+        box("g3", T("🟢 Grade 3: feature or idea", "🟢 درجة 3: خاصية أو فكرة"), "<ul>" + li("Waits until " + s.promoteAt + " paying customers ask", "تستنى لحد ما " + s.promoteAt + " دافعين يطلبوها") + li("Then it becomes grade 2", "ساعتها تطلع درجة 2") + li("Untouched for " + s.laterDays + " days: dropped", "لو فضلت " + s.laterDays + " يوم من غير طلب: تتشال") + "</ul>") +
+      "</div>" + arrow +
+      box("in", T("📅 Fix day plan", "📅 خطة يوم التصليح"), '<p class="muted">' + esc(T("Grade 2 work is laid over the next 12 fix days. A product in maintenance gets " + hours(s.maintHours) + ", on the first fix day of the month.", "شغل درجة 2 بيتوزّع على الـ 12 يوم تصليح الجايين. المنتج اللي في وضع صيانة ياخد " + hours(s.maintHours) + " في أول يوم تصليح في الشهر.")) + "</p>") +
+      arrow +
+      box("", T("✓ Done", "✓ خلصت"), '<p class="muted">' + esc(T("Its pictures are removed after 30 days and its customers' contact details after 90.", "صورها تتمسح بعد 30 يوم، وبيانات العملاء بعد 90 يوم.")) + "</p>") +
+      (st ? box("new", T("🎉 Fresh start: " + nice(st) + " " + st.slice(0, 4), "🎉 بداية جديدة: " + nice(st) + " " + st.slice(0, 4)), '<p class="muted">' + esc(T("Older items count from this day; their real dates are kept. Switch it off below.", "الحاجات الأقدم بتتحسب من اليوم ده، وتواريخها الحقيقية محفوظة. تقفلها من تحت.")) + "</p>") : "") +
+      "</details>";
+  }
+
   function paintRules() {
     var s = S.settings;
     var days = [T("Sunday", "الأحد"), T("Monday", "الاتنين"), T("Tuesday", "التلات"), T("Wednesday", "الأربع"), T("Thursday", "الخميس"), T("Friday", "الجمعة"), T("Saturday", "السبت")];
-    return '<div class="card"><div class="card__head"><h2>' + esc(T("The rules", "القواعد")) + "</h2></div>" +
+    return flowHtml(s, days) +
+      '<div class="card"><div class="card__head"><h2>' + esc(T("The rules", "القواعد")) + "</h2></div>" +
       '<ol class="desk-rules">' +
       "<li>" + esc(T("Stops payment, sign-in or loses data: fixed the same day, on any product.", "بيوقف الدفع أو الدخول أو بيضيّع بيانات: يتصلح نفس اليوم في أي منتج.")) + "</li>" +
       "<li>" + esc(T("Any other defect waits for fix day.", "أي عطل تاني يستنى يوم التصليح.")) + "</li>" +

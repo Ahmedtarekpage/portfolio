@@ -1314,3 +1314,25 @@ span.desk-ava { display: inline-grid; place-items: center; color: #fff; font: 80
 }
 #panel .card.has-menu { z-index: 25; }
 .desk-item .btn.desk-go--done, .desk-queue .btn.desk-go--done { background: linear-gradient(180deg, var(--good), var(--good)); color: #062a16; }
+
+/* the "how it works" picture at the top of the rules tab */
+.desk-flow > summary { cursor: pointer; list-style: none; }
+.desk-flow > summary::-webkit-details-marker { display: none; }
+.desk-flow > summary h2::after { content: " ▾"; color: var(--mt, #aab6cc); font-size: .8em; }
+.desk-flow:not([open]) > summary h2::after { content: " ▸"; }
+.desk-flow__box { border: 2px solid var(--ln, #31415f); border-radius: var(--r-ctl, 14px); padding: 10px 14px; background: var(--surf, #1b2741); line-height: 1.5; }
+.desk-flow__box b { display: block; margin-bottom: 2px; }
+.desk-flow__box p, .desk-flow__box ul { margin: 2px 0 0; }
+.desk-flow__box ul { padding-inline-start: 18px; }
+.desk-flow__box--in { border-color: var(--ac, #ffb62e); text-align: center; }
+.desk-flow__box--g1 { border-color: var(--bad, #ff8d7c); }
+.desk-flow__box--g1 b { color: var(--bad, #ff8d7c); }
+.desk-flow__box--g2 { border-color: var(--ac, #ffb62e); }
+.desk-flow__box--g2 b { color: var(--ac-tx, #ffb62e); }
+.desk-flow__box--g3 { border-color: var(--good, #5fd9a4); }
+.desk-flow__box--g3 b { color: var(--good, #5fd9a4); }
+.desk-flow__box--new { border-color: var(--ac, #ffb62e); border-style: dashed; margin-top: 12px; }
+.desk-flow__q { border: 2px dashed var(--ac, #ffb62e); border-radius: var(--r-ctl, 14px); padding: 10px 14px; text-align: center; background: var(--raise, #26355a); font-weight: 600; }
+.desk-flow__arrow { text-align: center; color: var(--ac, #ffb62e); font-size: 22px; line-height: 1; margin: 6px 0; }
+.desk-flow__row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 720px) { .desk-flow__row { grid-template-columns: 1fr; } }
