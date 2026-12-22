@@ -1118,3 +1118,8 @@ html.sheet-open #toast { z-index: 900; }
 .wkr__total th, .wkr__total td { font-weight: 700; }
 .wday__adj { display: inline-flex; gap: 2px; margin-inline-start: auto; font-style: normal; }
 .wday__adj .iconbtn { min-width: 26px; min-height: 26px; padding: 0; font-size: .9rem; }
+/* card hours in edit mode: name and hours on one line, − + under them, so narrow week cards never overflow */
+.wday li:has(.wday__adj) { flex-wrap: wrap; row-gap: 2px; }
+.wday li:has(.wday__adj) > span { order: 1; flex: 1 1 0; }
+.wday li:has(.wday__adj) > b { order: 2; }
+.wday li .wday__adj { order: 3; flex-basis: 100%; justify-content: flex-end; margin: 0; }

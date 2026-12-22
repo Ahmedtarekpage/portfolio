@@ -1444,12 +1444,9 @@
     /* owner, 2026-12-15: "in masjid times no work or anything, even client work". A block may hold a prayer whole
        (it pauses for it, and its hours already leave it out), but nothing may start or end inside one, and no meeting
        may touch one. Islamic, sleep and masjid blocks are the prayer's own. */
-    var PR = prayers(dow), OWN = /^(deen|sleep|bufSleep)$/;
-    rowsOf(dow).forEach(function (x) {
-      if (!x.from || !x.to || x._z || OWN.test(catOf(x)) || /masjid|mosque|مسجد|جامع/i.test((x.text || "") + (x.en || "") + (x.ar || ""))) return;
-      var a = mins(x.from), b = mins(x.to);
-      PR.forEach(function (p) { if (a < p.to && b > p.from && !(a < p.from && b > p.to)) out.push({ x: x, p: p, a: a, b: b, pa: p.from, pray: 1 }); });
-    });
+    var PR = prayers(dow);
+    /* owner, 2026-12-22: "no problem in part-time or anything: work, then pray, then continue". A block the prayer
+       cuts into just pauses for it, like one that holds it whole; only meetings may not touch a prayer (rules above). */
     M.forEach(function (m) { PR.forEach(function (p) { if (m.from < p.to && m.to > p.from) rules.push({ p: m, a: m.from, b: m.to, why: T("A meeting in prayer time (" + p.en + " " + ap(p.from) + ")", "ميعاد في وقت الصلاة (" + p.ar + " " + ap(p.from) + ")") }); }); });
     var two = [];
     M.forEach(function (p, i) { M.slice(i + 1).forEach(function (r) { if (p.from < r.to && r.from < p.to) two.push([p, r]); }); });
