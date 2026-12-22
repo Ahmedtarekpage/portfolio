@@ -29,6 +29,7 @@ import { computeClient } from "./hours.js";
 import { getSettings, adminZone, todayIn, dayIn, isZone, shape, clashesFor, busyBetween, zonedToUtc, tombstone, planSeries, creditFor, lessonDay, heldMeetings } from "./meetings.js";
 import { toBuf, ownerOf } from "./files.js";
 import { kickGoogle } from "./gcal.js";
+import { freeStarts, lostRace, NOTICE_H } from "./freetime.js";
 import { suggestFloosyAdd } from "./suggestions.js";
 import { mailConfig, renderEmail, renderText, sendBatch, parseFrom } from "./mail.js";
 import { push, savePush, pushKey } from "./push.js";
@@ -1010,6 +1011,58 @@ export async function clientPortal(req, res, sql, client) {
     return json(res, 200, { meeting: shape(m), charged_hours: charged });
     } catch (e) { await back(); throw e; }
     finally { if (b.accept) await unlockClient(sql, client.id); }
+  }
+  /* ----- booking straight from Ahmed's free time (owner, 2026-12-22; docs/time-booking-logic.md §3) ----- */
+  if (act === "free" && req.method === "GET") {
+    const ps = await portalSettings(sql);
+    const dur = Math.round(Number(req.query.dur) || 60);
+    if (!ps.lengths.includes(dur)) return json(res, 400, { error: "Pick one of the lesson lengths." });
+    const f = await freeStarts(sql, dur);
+    res.setHeader("Cache-Control", "no-store");
+    return json(res, 200, { ...f, dur, tz: adminZone(await getSettings(sql)), notice_h: NOTICE_H });
+  }
+  if (act === "book_free" && post) {
+    const ps = await portalSettings(sql);
+    const dur = Math.round(Number(b.duration_min) || 0);
+    if (!ps.lengths.includes(dur)) return json(res, 400, { error: "Pick one of the lesson lengths." });
+    const at = new Date(String(b.starts_at || ""));
+    if (isNaN(at)) return json(res, 400, { error: "Pick one of the free times." });
+    const startsAt = at.toISOString();
+    const tz = isZone(b.tz) ? b.tz : isZone(client.timezone) ? client.timezone : "UTC";
+    // one booking step at a time for this client (two taps, two tabs)
+    if (!(await lockClient(sql, client.id))) return json(res, 409, BUSY);
+    // refusals are answered after the lock is let go, so the client's next tap never meets a lock still held
+    const TAKEN = [409, { taken: true, error: "That time was just taken — here are the free times again." }];
+    let m = null, no = null;
+    try {
+      // still free? (another client may have taken it since the list was drawn)
+      const f = await freeStarts(sql, dur);
+      const bal = f.unpublished || !f.free.includes(startsAt) ? null : await balanceOf(sql, client.id);
+      if (!bal) no = TAKEN;
+      // the same hours rule as when Ahmed approves a request, but no "book anyway": nothing past the hours they have
+      else if (bal.room + 1e-9 < dur / 60) no = [400, { buy: true, error: `Your free balance is ${bal.free}h — not enough for a ${dur / 60}h lesson. Buy hours first.` }];
+      else if (!(await creditFor(sql, client.id, [{ date: dayIn(startsAt, tz) }], dur / 60)).covered[0]) {
+        no = [400, { buy: true, expiry: true, error: "Your hours don't cover that date (they run out or expire before it). Pick an earlier time, or buy hours first." }];
+      } else {
+        // made exactly as an approved request makes it
+        m = await settle(sql, { kind: "book", client_id: client.id, duration_min: dur, tz, note: null }, startsAt);
+        // two clients on one time at the same moment: the first one saved keeps it, the other is taken back
+        if (await lostRace(sql, m)) {
+          await tombstone(sql, [{ id: m.id }]);
+          await sql`DELETE FROM meetings WHERE id = ${m.id} AND client_id = ${client.id}`;
+          kickGoogle(sql);
+          no = TAKEN;
+        }
+      }
+    } finally { await unlockClient(sql, client.id); }
+    if (no) return json(res, no[0], no[1]);
+    kickGoogle(sql);
+    await log(sql, client.id, "book_free", { starts_at: startsAt, duration: dur });
+    await addMessage(sql, client.id, "client", `✅ Booked a free time: ${whenIn(startsAt, tz)} (my time), ${dur} min.`, null, "system");
+    const aTz = adminZone(await getSettings(sql));
+    await mailAdmin(sql, `✅ ${client.name} booked ${whenIn(startsAt, aTz)}`, `${dur} min, from your free time · ${whenIn(startsAt, tz)} their time (${tz})`, client.id, true);
+    await mailClient(client, "Your lesson is booked ✅", "See you then!", `${whenIn(startsAt, tz)} (your time), ${dur} min.`);
+    return json(res, 201, { meeting: shape(m) });
   }
   if (act === "withdraw" && post) {
     await sql`UPDATE portal_requests SET status = 'withdrawn', decided_at = now() WHERE id = ${Number(b.request_id) || 0} AND client_id = ${client.id} AND status IN ('pending', 'countered')`;

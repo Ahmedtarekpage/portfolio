@@ -773,3 +773,20 @@ body:has(#modal:not([hidden])) .qp { opacity: 0 !important; pointer-events: none
 .pack h3 .pack__h { margin-inline-start: 6px; padding: 2px 8px; border-radius: 99px; background: var(--raise); color: var(--mt); font-size: .8rem; font-weight: 700; vertical-align: 2px; }
 .pt-link { min-width: 44px; justify-content: center; }
 .mw__grid, .mw__wk { gap: 2px; } .mw__cal { padding: 10px 8px; }
+
+/* 📅 booking from Ahmed's free time (owner, 2026-12-22): days → time chips → a confirm box with both clocks */
+.ft-back { display: inline-flex; align-items: center; min-height: 44px; margin: -6px 0 2px; font-weight: 700; }
+.ft-tz > span { min-width: 0; overflow-wrap: anywhere; }
+.ft-ahm { color: var(--mt); font-weight: 600; }
+.ft-wait { display: flex; align-items: center; gap: 12px; padding: 26px 4px; color: var(--mt); }
+.ft-wait .pt-spin { width: 26px; height: 26px; margin: 0; }
+.ft-empty { margin: 16px 0 4px; }
+.ft-times .pt-time { color: var(--tx); }
+.ft-none { display: grid; gap: 6px; margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); text-align: center; }
+.ft-when { display: grid; gap: 2px; margin: 12px 0 0; padding: 14px 16px; border-radius: 14px; background: var(--pk-soft); border: 1.5px solid var(--ac); }
+.ft-when small { color: var(--mt); font-size: .78rem; font-weight: 700; }
+.ft-when b { font-size: 1rem; }
+.ft-big { font: 800 1.35rem/1.25 var(--font-ui); color: var(--ac-tx); }
+.ft-when--ahmed { background: var(--raise); border-color: var(--line); }
+.ft-when--ahmed span { font-weight: 700; }
+.ft-facts { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; color: var(--tx); }

@@ -1081,3 +1081,4 @@ html.sheet-open #toast { z-index: 900; }
 .tdy-planline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; padding: 8px 10px; background: var(--surf); border: 1px solid var(--ln); border-radius: 14px; font-size: .85rem; }
 .tdy-planline > b { width: 100%; }
 .tdy-planline span { border-inline-start: 3px solid var(--cat); padding: 2px 8px; background: var(--raise); border-radius: 8px; }
+.tdy-essonly { border-style: dashed; border-color: var(--ac); }

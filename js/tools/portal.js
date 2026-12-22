@@ -64,6 +64,8 @@
     document.body.insertBefore(pv, document.body.firstChild);
   }
   var D = null, tz = Meet.deviceZone(), tab = "home";
+  // is the zone really known? (the device's, the one saved on their profile, or one they picked) — else booking asks first
+  var tzSure = (function () { try { return Meet.isZone(Intl.DateTimeFormat().resolvedOptions().timeZone); } catch (e) { return false; } })();
 
   // installable on the phone (needed for notifications on iPhone), opening straight on this page
   var mf = document.createElement("link"); mf.rel = "manifest"; mf.href = base + "&do=manifest"; document.head.appendChild(mf);
@@ -161,8 +163,8 @@
     return fetch(base).then(function (r) { return r.json().then(function (d) { if (r.status === 401 && d.auth && !firstTime) { location.reload(); return new Promise(function () {}); } if (r.status === 401 && d.auth) { var ae = new Error("auth"); ae.auth = true; throw ae; } if (!r.ok) throw new Error(AR ? "اللينك ده مبقاش شغال. اطلب من أحمد لينك جديد." : d.error || "Invalid link"); return d; }); }).then(function (d) {
       D = d;
       var saved = null; try { saved = localStorage.getItem("pt-tz"); } catch (e) {}
-      if (d.profile && d.profile.timezone && Meet.isZone(d.profile.timezone)) tz = d.profile.timezone;
-      if (saved && Meet.isZone(saved) && !PREVIEW) tz = saved;   // the preview shows the client's own clock
+      if (d.profile && d.profile.timezone && Meet.isZone(d.profile.timezone)) { tz = d.profile.timezone; tzSure = true; }
+      if (saved && Meet.isZone(saved) && !PREVIEW) { tz = saved; tzSure = true; }   // the preview shows the client's own clock
       $("#view-loading").hidden = true; $("#view-app").hidden = false;
       render();
       if (!firstTime) setTimeout(checkDecisions, 300);
@@ -639,12 +641,113 @@
   /* ---------------- booking: the times THEY are free, in their zone ---------------- */
   function lenLabel(n) { return n < 60 ? minsN(n) : hrs(n / 60); }
   function addDaysIso(d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+  /* 📅 booking straight from Ahmed's free time (owner, 2026-12-22; docs/time-booking-logic.md §3): the free starts in
+     the client's zone, grouped by day; a tap → a confirm box with both clocks → booked at once. "None of these times
+     suit me" opens the request form below (Ahmed approves, offers another time or declines). Nothing published yet →
+     straight to the request form. A zone the device can't tell is asked for first. */
+  function bookWizard() {
+    var lengths = (D.portal && D.portal.lengths) || [30, 60, 90];
+    if (freeHours() < Math.min.apply(null, lengths) / 60) return requestForm();   // it says "buy hours first"
+    track("book_start");
+    if (!tzSure) return zoneFirst(function () { freeTimes(); });
+    freeTimes();
+  }
+  function zoneFirst(next) {
+    modal(X + "<h2>" + t("Which time zone are you in?", "إنت في أنهي منطقة زمنية؟") + '</h2><p class="pt-muted">' + t("Your device didn't tell us. Free times are shown in your zone.", "جهازك مقالناش. الأوقات الفاضية بتظهر بتوقيتك.") + "</p>" +
+      '<select id="ftTz" class="pt-input" aria-label="' + t("Time zone", "المنطقة الزمنية") + '"></select><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" id="ftTzOk">' + t("Continue", "كمّل") + "</button></div>");
+    Meet.fillZoneSelect($("#ftTz"), tz, [tz, "Africa/Cairo", "Asia/Dubai", "Asia/Riyadh"]);
+    $("#ftTzOk").onclick = function () {
+      tz = $("#ftTz").value; tzSure = true; try { localStorage.setItem("pt-tz", tz); } catch (e) {}
+      if (!PREVIEW) api("timezone", { timezone: tz }).catch(function () {});   // Ahmed sees their clock too
+      render(); next();
+    };
+  }
+  function freeTimes(len) {
+    var lengths = (D.portal && D.portal.lengths) || [30, 60, 90], free = freeHours();
+    var st = { tz: tz, len: len || (lengths.indexOf(60) >= 0 ? 60 : lengths[0]), list: null, admin: "", days: [], by: {}, day: null, picked: null, seq: 0 };
+    if (st.len / 60 > free) st.len = lengths.filter(function (n) { return n / 60 <= free + 1e-9; })[0] || st.len;
+    var dayName = function (d) { return new Date(d + "T12:00:00Z").toLocaleDateString(LOC, { weekday: "short", timeZone: "UTC" }); };
+    function group() {
+      st.by = {}; st.days = [];
+      (st.list || []).forEach(function (iso) { var d = Meet.localFields(new Date(iso), st.tz).date; if (!st.by[d]) { st.by[d] = []; st.days.push(d); } st.by[d].push(iso); });
+      if (st.days.indexOf(st.day) < 0) st.day = st.days[0] || null;
+    }
+    function fetchList() {
+      var my = ++st.seq; st.list = null; draw();
+      api("free&dur=" + st.len).then(function (r) {
+        if (my !== st.seq || !$("#ftRoot")) return;          // closed, or another length asked for since
+        if (r.unpublished) return requestForm(true);   // nothing published: only the request flow
+        st.list = r.free || []; st.admin = r.tz || ""; group(); draw();
+      }).catch(function () { if (my === st.seq && $("#ftRoot")) requestForm(true); });
+    }
+    function chip(on, attr, label) { return '<button type="button" class="bk-chip' + (on ? " is-on" : "") + '" ' + attr + ">" + label + "</button>"; }
+    function draw() {
+      var head = "<h2>" + t("Book a lesson", "احجز درس") + "</h2>" +
+        '<p class="bk-lead">' + t("Pick one of Ahmed's free times — it's booked straight away.", "اختار وقت من أوقات أحمد الفاضية — بيتحجز على طول.") + "</p>" +
+        '<p class="bk-tz ft-tz"><span>🕐 ' + t("Times are in your zone: ", "المواعيد بتوقيتك: ") + "<b>" + esc(st.tz) + "</b>" + (st.admin ? ' <span class="ft-ahm">(' + t("Ahmed: ", "أحمد: ") + esc(st.admin) + ")</span>" : "") + "</span>" +
+        ' <button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-ft-tz>' + t("Change", "غيّر") + '</button> <span class="bk-free">' + t(fmtH(free) + " free", hrs(free) + " متاحة") + "</span></p>";
+      var lenRow = '<div class="bk-row"><span class="bk-lbl">' + t("Length", "المدة") + "</span>" + lengths.map(function (n) { return chip(st.len === n, 'data-ft-len="' + n + '"' + (n / 60 > free + 1e-9 ? " disabled" : ""), lenLabel(n)); }).join("") + "</div>";
+      var body;
+      if (!st.list) body = '<div class="ft-wait" role="status"><div class="pt-spin"></div><span>' + t("Finding free times…", "بندوّر على الأوقات الفاضية…") + "</span></div>";
+      else if (!st.days.length) body = '<p class="pt-muted ft-empty">' + t("No free times for this length right now — ask Ahmed for your own times below.", "مفيش أوقات فاضية للمدة دي دلوقتي — اطلب من أحمد الأوقات اللي تناسبك تحت.") + "</p>";
+      else body = '<p class="bk-q">' + t("Day", "اليوم") + '</p><div class="pt-days">' + st.days.map(function (d) {
+          return '<button type="button" class="pt-day' + (st.day === d ? " is-on" : "") + '" data-ft-day="' + d + '"><small>' + dayName(d) + "</small><b>" + Number(d.slice(8)) + "</b></button>";
+        }).join("") + '</div><p class="bk-q">' + esc(Meet.fmt(new Date(st.by[st.day][0]), st.tz, { weekday: "long", day: "numeric", month: "long" })) + '</p><div class="pt-times bk-times ft-times">' +
+        st.by[st.day].map(function (iso) { return '<button type="button" class="pt-time" data-ft="' + iso + '">' + esc(clock12(new Date(iso), st.tz)) + "</button>"; }).join("") + "</div>";
+      var none = '<div class="ft-none"><button type="button" class="pt-btn pt-btn--ghost pt-btn--block" data-ft-none>' + t("None of these times suit me", "ولا وقت من دول مناسب ليا") + "</button>" +
+        '<small class="pt-muted">' + t("Tell Ahmed when you're free — he approves, offers another time, or declines.", "قول لأحمد إمتى إنت فاضي — يوافق، أو يقترح وقت تاني، أو يعتذر.") + "</small></div>";
+      modal(X + '<div id="ftRoot">' + head + lenRow + body + none + "</div>");
+      $("#modalBox").onclick = click;
+    }
+    function confirmBox(iso) {
+      var d = new Date(iso), e = new Date(d.getTime() + st.len * 60000), win = (D.portal && D.portal.cancel_hours) || 24, z2 = st.admin && st.admin !== st.tz;
+      modal(X + '<div id="ftRoot"><h2>' + t("Book this time?", "تحجز الوقت ده؟") + "</h2>" +
+        '<div class="ft-when"><small>' + t("Your time", "بتوقيتك") + " · " + esc(zl(st.tz, d)) + "</small><b>" + esc(Meet.fmt(d, st.tz, { weekday: "long", day: "numeric", month: "long" })) + '</b><span class="ft-big">' + esc(clock12(d, st.tz)) + " – " + esc(clock12(e, st.tz)) + "</span></div>" +
+        (z2 ? '<div class="ft-when ft-when--ahmed"><small>' + t("Ahmed's time", "بتوقيت أحمد") + " · " + esc(zl(st.admin, d)) + "</small><b>" + esc(Meet.fmt(d, st.admin, { weekday: "long", day: "numeric", month: "long" })) + "</b><span>" + esc(clock12(d, st.admin)) + " – " + esc(clock12(e, st.admin)) + "</span></div>" : "") +
+        '<ul class="ft-facts"><li>⏱ ' + esc(lenLabel(st.len)) + " · " + t("uses " + fmtH(st.len / 60) + " of your " + fmtH(freeHours()) + " free", "هيتخصم " + hrs(st.len / 60) + " من " + hrs(freeHours()) + " متاحة") + "</li>" +
+        "<li>✅ " + t("Confirmed at once — it goes in your calendar.", "بيتأكد على طول — وبيتحط في الكالندر بتاعك.") + "</li><li>↩️ " + t("Free to cancel up to " + win + "h before.", "الإلغاء مجاني لحد " + hrs(win) + " قبل الدرس.") + "</li></ul>" +
+        '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-ft-back>' + t("Back", "رجوع") + '</button><button type="button" class="pt-btn pt-btn--main" data-ft-book>' + t("Book ✓", "احجز ✓") + "</button></div></div>");
+      $("#modalBox").onclick = click;
+    }
+    function click(e) {
+      var b = e.target.closest("button"); if (!b || b.disabled) return;
+      if (b.hasAttribute("data-ft-len")) { st.len = Number(b.getAttribute("data-ft-len")); return fetchList(); }
+      if (b.hasAttribute("data-ft-day")) { st.day = b.getAttribute("data-ft-day"); return draw(); }
+      if (b.hasAttribute("data-ft")) { st.picked = b.getAttribute("data-ft"); return confirmBox(st.picked); }
+      if (b.hasAttribute("data-ft-back")) return draw();
+      if (b.hasAttribute("data-ft-none")) return requestForm(true, true);
+      if (b.hasAttribute("data-ft-tz")) {
+        var p = $(".ft-tz"); p.innerHTML = '🕐 <select id="ftTzSel" class="bk-until" aria-label="' + t("Time zone", "المنطقة الزمنية") + '"></select>';
+        Meet.fillZoneSelect($("#ftTzSel"), st.tz, [st.tz, tz, Meet.deviceZone()]);
+        $("#ftTzSel").onchange = function () { st.tz = this.value; group(); draw(); };
+        return;
+      }
+      if (b.hasAttribute("data-ft-book")) {
+        b.disabled = true; b.textContent = t("Booking…", "بيتحجز…");
+        var iso = st.picked;
+        api("book_free", { starts_at: iso, duration_min: st.len, tz: st.tz }).then(function () {
+          track("book_send", { free: 1 });
+          if (window.Motion) Motion.burst(b, 30);
+          var d = new Date(iso);
+          modal(scene("done", [[t("Booked! ✅", "اتحجز! ✅"), "sc__big sc__pop"], [Meet.fmt(d, st.tz, { weekday: "short", day: "numeric", month: "short" }) + " · " + clock12(d, st.tz), "sc__hl"], [t("see you then", "نشوفك ساعتها")]]) +
+            '<div class="pt-center"><h2>' + t("Your lesson is booked", "درسك اتحجز") + '</h2><p class="pt-muted">' + esc(when(iso, st.tz)) + " · " + esc(lenLabel(st.len)) + "<br>" + t("It's on your Lessons page and in your calendar.", "هتلاقيه في دروسك وفي الكالندر بتاعك.") + '</p><div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--main" data-close>' + t("Done", "تمام") + "</button></div></div>");
+          load();
+        }).catch(function (er) {
+          var dt = er.data || {};
+          if (dt.taken) { toast(t("That time was just taken — here are the free times again.", "الوقت ده لسه اتحجز — دي الأوقات الفاضية من جديد."), true); return fetchList(); }
+          if (dt.buy) return needHours(er.message);
+          b.disabled = false; b.textContent = t("Book ✓", "احجز ✓"); toast(er.message, true);
+        });
+      }
+    }
+    fetchList();
+  }
   /* 📅 booking on ONE screen (owner, 2026-12-02: "make booking much simpler"): length and how often at the top,
      a day strip and times, a one-line summary with the dates, send. The time zone is a small line you can change. */
-  function bookWizard() {   // a new lesson; moving one is moveWizard
+  function requestForm(tracked, fromFree) {   // asking Ahmed for times (he approves, offers another or declines); moving one is moveWizard
     var lengths = (D.portal && D.portal.lengths) || [30, 60, 90];
     var free = freeHours();
-    track("book_start");
+    if (!tracked) track("book_start");
     if (free < Math.min.apply(null, lengths) / 60) {
       modal('<div class="pt-center"><div class="pt-big">💳</div><h2>' + t("Not enough hours", "الساعات مش كفاية") + '</h2><p class="pt-muted">' + t("You have " + fmtH(free) + " free to book. Top up and pick your times right after.", "متاحلك " + hrs(free) + " للحجز. اشحن ساعات واختار مواعيدك بعدها على طول.") + "</p>" +
         '<div class="pt-modal__acts"><button type="button" class="pt-btn pt-btn--ghost" data-close>' + t("Later", "بعدين") + '</button><a class="pt-btn pt-btn--main" href="#buy" data-tab="buy" data-close>' + t("Buy hours", "اشتري ساعات") + "</a></div></div>");
@@ -673,7 +776,7 @@
       var rep = st.rep.interval, nowLocal = Meet.localFields(new Date(Date.now() + 60 * 60000), st.tz);
       // one screen, top to bottom (31): length → day → times → send. No video here (it lives in "Meet Ahmed").
       var win = (D.portal && D.portal.cancel_hours) || 24;
-      var head = "<h2>" + t("Book a lesson", "احجز درس") + "</h2>" +
+      var head = (fromFree ? '<button type="button" class="pt-link ft-back" data-bk-free>' + t("← Free times", "→ الأوقات الفاضية") + "</button>" : "") + "<h2>" + t("Book a lesson", "احجز درس") + "</h2>" +
         '<p class="bk-lead">' + t("Pick 2–3 times you're free — Ahmed confirms one. Free to cancel up to " + win + "h before.", "اختار 2–3 أوقات إنت فاضي فيها — أحمد يأكّد واحد. الإلغاء مجاني لحد " + hrs(win) + " قبل الدرس.") + "</p>" +
         '<p class="bk-tz">🕐 ' + t("Times in ", "المواعيد بتوقيت ") + "<b>" + esc(zl(st.tz)) + '</b> <button type="button" class="pt-btn pt-btn--ghost pt-btn--sm" data-bk-tz>' + t("Change", "غيّر") + "</button>" +
         ' <span class="bk-free">' + t(fmtH(free) + " free", hrs(free) + " متاحة") + "</span></p>";
@@ -725,6 +828,7 @@
         if (c) { st.rep.count = Math.max(1, Math.min(60, st.rep.count + Number(c.getAttribute("data-cnt")))); return draw(); }
         var b = e.target.closest("button"); if (!b) return;
         if (b.hasAttribute("data-bk-tz")) return tzInline();
+        if (b.hasAttribute("data-bk-free")) return freeTimes(st.len);
         if (b.hasAttribute("data-bk-dates")) { st.showDates = !st.showDates; return draw(); }
         if (b.hasAttribute("data-bk-note")) { st.showNote = true; draw(); var n2 = $("#bzNote"); if (n2) n2.focus(); return; }
         if (b.hasAttribute("data-rep")) { st.rep.interval = Number(b.getAttribute("data-rep")); if (st.rep.interval && st.picks.length > 3) st.picks = st.picks.slice(0, 3); return draw(); }

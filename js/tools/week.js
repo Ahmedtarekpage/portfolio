@@ -342,6 +342,10 @@
       var its = Array.isArray(x.items) ? x.items.map(function (y) { return "• " + T(y.en, y.ar); }).join("\n") : "";
       ev.push({ key: "r" + x.id, title: (done[x.id] ? "✓ " : "") + (x.text || T(x.en, x.ar)), from: x.from, to: x.to, desc: (its ? its + "\n\n" : "") + (CAT[catOf(x)] ? T(CAT[catOf(x)].en, CAT[catOf(x)].ar) : "") });
     });
+    // sleep (owner, 2026-12-22: "everything in my Google Calendar, praying, sleeping"): 6:30 ending at Fajr; the night
+    // part starts at bed on this day, from tomorrow's Fajr
+    var sl = sleepWins(key);
+    sl.forEach(function (w, i) { ev.push({ key: "s" + i, title: "😴 " + T("Sleep", "نوم"), from: hhmm(w[0]), to: w[1] >= 1440 ? "23:59" : hhmm(w[1]), desc: T("6:30 before Fajr", "6:30 قبل الفجر") }); });
     prayers(dow).forEach(function (p) {
       ev.push({ key: "p" + p.k, title: (done["pray:" + p.k] ? "✓ " : "") + "🕌 " + T(p.en, p.ar) + " · " + T("iqama ", "الإقامة ") + ap(p.iq), from: hhmm(p.from), to: hhmm(p.to), desc: T("Adhan ", "الأذان ") + ap(p.at) });
     });
@@ -364,7 +368,7 @@
     clearTimeout(gcTimer);
     gcTimer = setTimeout(function () {
       var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
-      fetch("/api/ideas?gcal=sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tz: tz, days: [0, 1].filter(function (off) { return !before(iso(dayAt(off))); }).map(dayEvents) }) })
+      fetch("/api/ideas?gcal=sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tz: tz, days: [0, 1, 2].filter(function (off) { return !before(iso(dayAt(off))); }).map(dayEvents) }) })
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
         .then(function (x) {
           if (x.ok) { var n = new Date(); GC.last = ap(n.getHours() * 60 + n.getMinutes()); GC.err = ""; }
@@ -896,6 +900,7 @@
   function bsave() { saveQuiet = true; try { save(); } finally { saveQuiet = false; } }   // the board: keep the data, skip the redraw
   function save() {
     doc.week = W;
+    if (!saveQuiet) setTimeout(syncEss, 2500); // the week changed: the essentials clients see may have too
     if (!saveQuiet) { gcSync(); if (nowHost) setTimeout(renderNow, 0); }
     try { window.dispatchEvent(new CustomEvent("myweek:change")); } catch (e) {}   // the page (sky, day %) follows the ticks
     if (LOCAL) { try { localStorage.setItem(KEY, JSON.stringify(doc)); status = T("Saved", "اتحفظ"); } catch (e) { status = T("Could not save in this browser.", "ما اتحفظش في المتصفح ده."); } return; }
@@ -1108,10 +1113,17 @@
     var best = "product"; for (var k in n) if (!n[best] || n[k] > n[best]) best = k;
     return best;
   }
+  /* owner, 2026-12-22: "schedule only the next 2 days; for the others I see only the essentials". In the Today tab a
+     day 3 or more days ahead shows only the essential blocks (prayers are drawn on their own); the week is untouched. */
+  var ESS_CATS = { deen: 1, food: 1, fitness: 1, sleep: 1, rest: 1, wife: 1, family: 1, friends: 1, me: 1, bufSleep: 1, bufSport: 1 };
+  var FULL_DAYS = 2;
+  function essOnly() { return mode === "today" && viewOff > FULL_DAYS; }
   function rowsOf(dow) {
-    var o = mode === "today" && dow === viewDow() ? curOv() : null;
-    if (o) return anchorRows(o.myday.concat(o.work), dow, todayKey());
-    return anchorRows(W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow);
+    var o = mode === "today" && dow === viewDow() ? curOv() : null, rows;
+    if (o) rows = anchorRows(o.myday.concat(o.work), dow, todayKey());
+    else rows = anchorRows(W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow);
+    if (essOnly() && dow === viewDow()) rows = rows.filter(function (x) { return ESS_CATS[catOf(x)]; });
+    return rows;
   }
   /* Anchored blocks (v36, 2026-12-21): a block next to a prayer carries anc (api/_lib/week-default.js) and
      its from / to are worked out here from that day's prayer windows, every time the day is drawn or
@@ -1158,7 +1170,7 @@
     var bed = ends.length ? Math.max.apply(null, ends) : 1350;
     var wake = Math.min(prayers(dow)[0].from, rows.reduce(function (n, x) { return x.from ? Math.min(n, mins(x.from)) : n; }, 1440));
     fill(0, wake, "sleep", false); fill(bed, 1440, "sleep", false);
-    var gapCat = tpl(dow) === 0 ? "rest" : dayFocus(dow), wEnd = workEnd(dow);
+    var gapCat = tpl(dow) === 0 || (essOnly() && dow === viewDow()) ? "free" : dayFocus(dow), wEnd = workEnd(dow);
     for (var m = 0; m < 1440; m++) { var c = map[m] || (m < 420 || m >= wEnd ? "rest" : gapCat); out[c] = (out[c] || 0) + 1; }
     return out;
   }
@@ -1856,14 +1868,49 @@
      doc.timePlan; the desk only shows it and changes its own fix-day hours when the owner taps "Use it". */
   function planToday() {
     if (!SHARED[modeOf()]) { try { restTable(); } catch (e) { return ""; } }
-    var S = SHARED[modeOf()], n = todayDow(); if (!S) return "";
+    if (essOnly()) return '<p class="tdy-planline tdy-essonly"><b>🧭 ' + esc(T("Only the essentials here: prayers, sleep, food, sport and free time. Plan this day when it is 2 days away.", "هنا الأساسيات بس: الصلاة والنوم والأكل والرياضة والوقت الحر. خطّط اليوم ده لما يبقى فاضل عليه يومين.")) + "</b></p>";
+    var S = SHARED[modeOf()], n = mode === "today" ? viewDow() : todayDow(); if (!S) return "";
     var md = MODES.filter(function (m) { return m.k === modeOf(); })[0], cat = { job: md.k === "full" ? "fulljob" : "office", biz: "bizall", brand: "content", learn: "learn" };
     var h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
     var d = S.by[n];
     if (!d) return '<p class="tdy-planline">🌴 ' + esc(T("Day off today: all free", "النهارده إجازة: كله حر")) + "</p>";
     var step = (d.steps || []).map(function (x) { return x[0] + " " + T(x[1], x[2]); }).join(" + ");
-    return '<p class="tdy-planline"><b>📊 ' + esc(T("Today's plan", "خطة النهارده")) + (step ? " · " + esc(step) : "") + "</b>" +
+    return '<p class="tdy-planline"><b>📊 ' + esc(viewOff === 0 ? T("Today's plan", "خطة النهارده") : viewOff === 1 ? T("Tomorrow's plan", "خطة بكرة") : T("This day's plan", "خطة اليوم ده")) + (step ? " · " + esc(step) : "") + "</b>" +
       ["job", "biz", "brand", "learn"].filter(function (k) { return d[k]; }).map(function (k) { var c = CAT[cat[k]]; return '<span style="--cat:' + c.c + '">' + c.ico + " " + esc(k === "biz" ? T("Business", "بيزنس") : k === "brand" ? T("Media", "ميديا") : T(c.en, c.ar).replace(/ ·.*| \(.*/, "")) + " <b>" + h(d[k]) + "</b></span>"; }).join("") + "</p>";
+  }
+  /* The essentials for client booking (docs/time-booking-logic.md §3): today + 27 days, local minutes of each day in
+     this device's zone, published beside the week as doc.timePlan.ess, only when they changed. */
+  var SLEEP_MIN = 390, FREE_AFTER_ISHA = 90, ESS_DAYS = 28;
+  function fajrOn(key) { var d = new Date(key + "T12:00:00"); return prayers(d.getDay(), key)[0].at; }
+  function sleepWins(key) {
+    var f = fajrOn(key), d = new Date(key + "T12:00:00"); d.setDate(d.getDate() + 1);
+    var fn = fajrOn(iso(d)), out = [[Math.max(0, f - SLEEP_MIN), f]];
+    if (fn - SLEEP_MIN < 0) out.push([1440 + fn - SLEEP_MIN, 1440]);
+    return out;
+  }
+  function essWins(key) {
+    var d = new Date(key + "T12:00:00"), dow = d.getDay();
+    if (dow === offDay()) return [[0, 1440, "off"]];
+    var out = [], P = prayers(dow, key);
+    sleepWins(key).forEach(function (w) { out.push([w[0], w[1], "sleep"]); });
+    // 30 minutes a prayer with the iqama (owner, 2026-12-22), or the page window when it is longer (Jumu'ah)
+    P.forEach(function (p) { out.push([Math.max(0, p.from), Math.min(1440, Math.max(p.to, p.from + 30)), "pray"]); });
+    anchorRows(W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow).forEach(function (x) {
+      if (!x.from || !x.to || x._z) return; var c = catOf(x);
+      if (c === "food" || c === "fitness") { var a = mins(x.from), b = mins(x.to); if (b > a) out.push([a, b, c]); }
+    });
+    var bed = out.filter(function (w) { return w[2] === "sleep" && w[1] === 1440; })[0], freeFrom = P[4].at + FREE_AFTER_ISHA;
+    var freeTo = bed ? bed[0] : 1440; if (freeTo > freeFrom) out.push([freeFrom, freeTo, "free"]);
+    return out.sort(function (a, b) { return a[0] - b[0]; });
+  }
+  function syncEss() {
+    if (!W || !doc || rev === "offline") return;
+    var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+    var days = {}, from = iso(dayAt(0));
+    for (var i = 0; i < ESS_DAYS; i++) { var k = iso(dayAt(i)); days[k] = essWins(k); }
+    var v = { v: 1, tz: tz || "Asia/Dubai", from: from, days: days }, o = (doc.timePlan || {}).ess;
+    if (o && o.from === v.from && o.tz === v.tz && JSON.stringify(o.days) === JSON.stringify(v.days)) return;
+    doc.timePlan = Object.assign({}, doc.timePlan || {}, { ess: v, essAt: Date.now() }); bsave();
   }
   function syncTimePlan() {
     var S = SHARED[modeOf()]; if (!S || !doc || rev === "offline") return;
@@ -1871,7 +1918,7 @@
     var v = { mode: modeOf(), fixDay: fx.fixDay, fixMin: d ? d.biz : 0 };
     var o = doc.timePlan || {};
     if (o.mode === v.mode && o.fixDay === v.fixDay && o.fixMin === v.fixMin) return;
-    v.at = Date.now(); doc.timePlan = v; bsave();
+    v.at = Date.now(); doc.timePlan = Object.assign({}, doc.timePlan || {}, v); bsave();
   }
   // Weekend: Auto (from where you are) · Friday · Sunday
   /* 🧭 Mode wizard (owner, 2026-12-15): picking a mode asks first, then builds the week step by step:
@@ -2314,7 +2361,7 @@
     var groups = { m: [], w: [], f: [] };
     var free = tpl(sel) === 0;
     anchorRows(mdRows(), sel, mode === "today" ? todayKey() : null); anchorRows(work(), sel, mode === "today" ? todayKey() : null);
-    var shown = function (x) { return onDay(x, sel) && !x._z; };
+    var shown = function (x) { return onDay(x, sel) && !x._z && (!essOnly() || ESS_CATS[catOf(x)]); };
     /* The three parts (owner, 2026-11-27): Morning routine and Free time never hold work. A block whose
        category is work (part-time, business, planning, job hunt, clients, learning) is always in Work,
        whatever part it was added to; the day off has no Work rows at all. */
@@ -2323,6 +2370,7 @@
     mdRows().filter(function (x) { return shown(x) && !(x.inbox && !x.from); }).forEach(function (x) { put(isWorkRow(x) || x.sec === "w" ? "w" : x.sec === "m" ? "m" : "f", x); });
     work().forEach(function (x) {
       if (x._z) return;
+      if (essOnly() && !ESS_CATS[catOf(x)]) return; // 3+ days ahead: the essentials only
       if (isWorkRow(x)) put("w", x);
       else if (x.sec === "m" || x.sec === "f") put(x.sec, x);
       else if (free) put(x.from && mins(x.from) < 570 ? "m" : "f", x);
@@ -2346,7 +2394,7 @@
     }); });
     have.sort(function (a, b) { return a[0] - b[0]; });
     var cur = have.length ? have[0][0] : 0, gaps = [];
-    have.forEach(function (h) { if (h[0] - cur >= 15) gaps.push({ kind: "gap", cat: free || secOf(cur) !== "w" ? "rest" : dayFocus(sel), from: cur, to: h[0] }); cur = Math.max(cur, h[1]); });
+    have.forEach(function (h) { if (h[0] - cur >= 15) gaps.push({ kind: "gap", cat: free || essOnly() || secOf(cur) !== "w" ? "rest" : dayFocus(sel), from: cur, to: h[0] }); cur = Math.max(cur, h[1]); });
     gaps.forEach(function (gp) {
       var fr = gp.cat === "rest"; // an empty stretch outside work time is free, never business
       gp.en = fr ? "Free: rest, family, an outing" : "Open time → " + CAT[gp.cat].en + ": the next task from the desk";
@@ -2412,7 +2460,7 @@
     var dayName = viewOff > 1 && viewOff === planOff() ? "🌙 " + T("Tomorrow · first day of the plan", "بكرة · أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
     var asD = asOf(vd), asTag = iso(vd) < PLAN_START && !before(iso(vd)) ? ' <b class="day-as">🧭 ' + esc(T("Planning only · the full plan starts " + firstDay.en + " " + firstDay.d, "تخطيط بس · الخطة كلها تبدأ " + firstDay.ar + " " + firstDay.d)) + "</b>" : asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
     // what the old "From My week…" bar said; it lives in ⋯ now, with Edit the week and the calendars
-    var barTxt = (viewOff < 0
+    var barTxt = essOnly() ? T("Only the essentials: plan this day when it is 2 days away", "الأساسيات بس: خطّط اليوم ده لما يبقى فاضل عليه يومين") : (viewOff < 0
         ? (ov ? T("✎ This day had its own changes · ✓ " + doneN + " done", "✎ اليوم ده كان متعدّل · ✓ " + doneN + " خلص") : T("This day as it was in My week (nothing ticked)", "اليوم ده زي ما كان في أسبوعي (مفيش حاجة متعلّم عليها)"))
         : viewOff > 1 ? (ov ? T("✎ This day is planned, the week is as it was", "✎ اليوم ده متخطط، والأسبوع زي ما هو") : T("From My week. Change anything: it changes this day only", "من أسبوعي. عدّل أي حاجة: بتتغير اليوم ده بس"))
         : viewOff
@@ -2481,7 +2529,7 @@
       return;
     }
     var secs = sec("m", T(SEC.m.en, SEC.m.ar)) +
-      sec("w", free ? T("🌿 " + DAY[sel].en + ": free day, no office, no business", "🌿 " + DAY[sel].ar + ": يوم حر، مفيش مكتب ولا بيزنس") : T(SEC.w.en, SEC.w.ar), free ? "" : officeSplit()) +
+      sec("w", free ? T("🌿 " + DAY[sel].en + ": free day, no office, no business", "🌿 " + DAY[sel].ar + ": يوم حر، مفيش مكتب ولا بيزنس") : essOnly() ? T("☀️ The day: only the essentials", "☀️ اليوم: الأساسيات بس") : T(SEC.w.en, SEC.w.ar), free || essOnly() ? "" : officeSplit()) +
       sec("f", T(SEC.f.en, SEC.f.ar));
     host.innerHTML = (tday
       // Today (2026-12-21): the day line, Now, quick add, one line of chips, then straight to the plan;
@@ -3259,6 +3307,7 @@
   load(function () {
     if (moved) { moved = false; save(); }
     render(); loadMeetings(); loadQWeekend(); hoursAsk();
+    setTimeout(syncEss, 3000); // the essentials clients book around (docs/time-booking-logic.md)
     window.MyWeek.ready = true;
     try { window.dispatchEvent(new CustomEvent("myweek:ready")); } catch (e) {}
     setInterval(function () { if (!editing && !drag && !GC.addOpen && !(nowHost && host.hidden)) render(); checkAlert(); }, 20000);
