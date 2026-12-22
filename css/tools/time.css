@@ -1093,3 +1093,9 @@ html.sheet-open #toast { z-index: 900; }
 .wday[data-day]:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(20,30,60,.12); }
 .wday[data-day].is-on { outline: 3px solid var(--ac, #f2b544); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .wday[data-day] { transition: none; } .wday[data-day]:hover { transform: none; } }
+.wday li.wday__sub { font-size: .76em; opacity: .85; padding-inline-start: 8px; gap: 2px; }
+.wday li.wday__sub > span { font-weight: 500; white-space: normal; display: flex; align-items: center; gap: 3px; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.wday li > b { flex-shrink: 0; }
+.wcards__parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: .85rem; }
+.wcards__parts > b { margin-inline-end: 4px; }
+.wcards__parts > span { border: 1px solid #d5dbe5; border-inline-start: 3px solid var(--cat); border-radius: 999px; padding: 3px 10px; background: #fff; color: #33415c; }

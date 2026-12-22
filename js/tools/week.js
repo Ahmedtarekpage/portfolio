@@ -1773,7 +1773,8 @@
     var S = SHARED[modeOf()], d = S && S.by[n]; if (!d) return "";
     var full = modeOf() === "full", h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
     var parts = ["job", "biz", "brand", "learn"].filter(function (x) { return d[x]; }).map(function (x) {
-      return (x === "job" ? (full ? T("Job", "الوظيفة") : T("Part-time", "البارت تايم")) : x === "biz" ? T("Business", "بيزنس") : x === "brand" ? T("Media", "ميديا") : T("Learning", "تعلّم")) + " " + h(d[x]); });
+      var dp = x === "biz" || x === "brand" ? dayParts(d).filter(function (p) { return p.side === x; }).map(function (p) { return T(SUB[p.k][1], SUB[p.k][2]) + " " + h(p.m); }).join(", ") : "";
+      return (x === "job" ? (full ? T("Job", "الوظيفة") : T("Part-time", "البارت تايم")) : x === "biz" ? T("Business", "بيزنس") : x === "brand" ? T("Media", "ميديا") : T("Learning", "تعلّم")) + " " + h(d[x]) + (dp ? " (" + dp + ")" : ""); });
     var st = (d.steps || []).map(function (x) { return x[0] + " " + T(x[1], x[2]); }).join(" + ");
     return (st ? st + " · " : "") + parts.join(" · ");
   }
@@ -1801,9 +1802,9 @@
       var q = [];
       if (d.learn) q.push({ cat: "learn", en: "🧠 Learning", ar: "🧠 تعلّم", m: d.learn });
       if (d.job) q.push({ cat: jobCat, en: md.k === "full" ? "💼 Full-time job" : "🏢 Part-time work", ar: md.k === "full" ? "💼 الوظيفة" : "🏢 شغل البارت تايم", m: d.job });
-      (d.steps || []).forEach(function (st, i) {
-        var c = stepCat(st), m = d.kind === "mix" ? (i === 0 ? d.biz : d.brand) : d.kind === "biz" ? d.biz : d.brand;
-        if (m) q.push({ cat: c, en: st[0] + " " + st[1], ar: st[0] + " " + st[2], m: m });
+      dayParts(d).forEach(function (p) {
+        var c = p.side === "brand" ? "content" : /^(develop|ops)$/.test(p.k) ? "system" : "product", sb = SUB[p.k];
+        if (p.m) q.push({ cat: c, en: sb[0] + " " + (p.side === "brand" ? "Media: " : "") + sb[1], ar: sb[0] + " " + (p.side === "brand" ? "ميديا: " : "") + sb[2], m: p.m });
       });
       var out = [];
       gaps.forEach(function (g) {
@@ -1848,6 +1849,37 @@
     publish: ["📣", "Series: edit · publish", "السلسلة: مونتاج · نشر"],
     all: ["📼", "Series: script · shoot · edit · publish", "السلسلة: سكريبت · تصوير · مونتاج · نشر"]
   };
+  /* owner, 2026-12-22: "in part-time tell me the hours in media in detail, also in system and business". Each
+     stage of a day is split into its parts by weight, to the half hour, the last part taking what is left. */
+  var SUB = {
+    ideas: ["💡", "Ideas", "أفكار"], script: ["✍️", "Script", "سكريبت"], shoot: ["🎥", "Shoot", "تصوير"], edit: ["🎬", "Edit", "مونتاج"],
+    publish: ["📣", "Schedule · publish", "جدولة · نشر"], fix: ["🐞", "Product: fix", "المنتج: تصليح"], feature: ["✨", "Product: feature", "المنتج: ميزة"],
+    develop: ["🧱", "System: develop", "السيستم: تطوير"], ops: ["⚙️", "System: operations", "السيستم: تشغيل"]
+  };
+  var SUBW = {
+    product: [["fix", 1], ["feature", 1]], system: [["develop", 1], ["ops", 1]], both: [["fix", 1], ["feature", 1], ["develop", 1], ["ops", 1]],
+    script: [["ideas", 1], ["script", 2]], shoot: [["shoot", 1]], edit: [["edit", 1]],
+    shootEdit: [["shoot", 2], ["edit", 2], ["publish", 1]], publish: [["edit", 2], ["publish", 1]],
+    all: [["ideas", 1], ["script", 1], ["shoot", 1], ["edit", 2], ["publish", 1]]
+  };
+  function stKey(st) { for (var k in ST) if (ST[k] === st) return k; return ""; }
+  function subOf(st, m) {
+    var w = SUBW[stKey(st)] || [], tw = w.reduce(function (a, x) { return a + x[1]; }, 0), left = m, out = [];
+    w.forEach(function (x, i) {
+      var v = i === w.length - 1 ? left : Math.min(left, Math.max(30, R30(m * x[1] / tw)));
+      if (v > 0) out.push({ k: x[0], m: v }); left -= v;
+    });
+    return out;
+  }
+  // a day's parts: [{k, m, side: "biz" | "brand"}]
+  function dayParts(d) {
+    var out = [];
+    (d.steps || []).forEach(function (st, i) {
+      var c = stepCat(st), side = c === "content" ? "brand" : "biz", m = d.kind === "mix" ? (i === 0 ? d.biz : d.brand) : d[side];
+      subOf(st, m || 0).forEach(function (p) { p.side = side; out.push(p); });
+    });
+    return out;
+  }
   /* "Make the days like the product desk: fix on Saturday, the same rule". The week lives in the desk's own
      document, so its settings are here: the desk's fix day is always the product day (when it is a work day). */
   function deskSet() { var st = (doc && doc.settings) || {}; return { fixDay: st.fixDay == null ? 6 : +st.fixDay, fixHours: +st.fixHours || 6 }; }
@@ -1938,6 +1970,13 @@
       (function () { var off = S.days.filter(function (n) { return S.by[n].noJob; }); if (!off.length || !JOB_MIN[md.k]) return "";
         return '<span class="wcards__extra">🏖 ' + esc(off.map(function (n) { return T(DAY[n].en, DAY[n].ar); }).join(" · ") + T(" off the job: +", " إجازة من الوظيفة: +") + h(JOB_MIN[md.k] * off.length) + T(" for your projects", " لمشاريعك")) + "</span>"; })() +
       '<span class="wcards__all">' + esc(T("Week ", "الأسبوع ")) + "<b>" + h(week) + "</b></span></div></div>" +
+      (function () {
+        var tt = {}, order = ["ideas", "script", "shoot", "edit", "publish", "fix", "feature", "develop", "ops"];
+        S.days.forEach(function (n) { dayParts(S.by[n]).forEach(function (p) { tt[p.k] = (tt[p.k] || 0) + p.m; }); });
+        var row = function (ks, side) { var on = ks.filter(function (k) { return tt[k]; }); if (!on.length) return "";
+          return '<div class="wcards__parts"><b>' + esc(nm(side)) + "</b>" + on.map(function (k) { return '<span style="--cat:' + CAT[cat[side]].c + '">' + SUB[k][0] + " " + esc(T(SUB[k][1], SUB[k][2])) + " <b>" + h(tt[k]) + "</b></span>"; }).join("") + "</div>"; };
+        return row(order.slice(0, 5), "brand") + row(order.slice(5), "biz");
+      })() +
       '<div class="wcards__grid">' + WK.map(function (n) {
         var head = '<div class="wday__top"><b>' + esc(T(DAY[n].en, DAY[n].ar)) + "</b>" + (n === todayDow() ? '<i class="wday__today">' + esc(T("today", "النهارده")) + "</i>" : "") + "</div>";
         var pk = md.k === modeOf() ? ' role="tab" tabindex="0" data-day="' + n + '" aria-selected="' + (n === sel) + '"' : "", on = md.k === modeOf() && n === sel ? " is-on" : "";
@@ -1945,7 +1984,11 @@
         var d = S.by[n], focus = d.kind === "mix" ? "🔀 " + T("Fixes first, then media", "التصليح الأول وبعدين ميديا") : d.kind === "biz" ? CAT.bizall.ico + " " + T("Business day", "يوم بيزنس") : CAT.content.ico + " " + T("Media day", "يوم ميديا");
         return '<div class="wday wday--' + d.kind + (d.kind === "mix" ? " wday--mixed" : "") + on + '"' + pk + ">" + head + (d.noJob ? '<p class="wday__desk wday__nojob">🏖 ' + esc(T("Off from the job", "إجازة من الوظيفة")) + "</p>" : "") + (d.fix ? '<p class="wday__desk" title="' + esc(T("The product desk's fix day", "يوم التصليح في مكتب المنتجات")) + '">🗂 ' + esc(T("Desk fix day", "يوم التصليح في الـ Desk")) + (d.biz < S.fix.fixHours * 60 ? " · " + esc(T("the desk plans " + h(S.fix.fixHours * 60), "الـ Desk مخطط " + h(S.fix.fixHours * 60))) : "") + "</p>" : "") + (d.steps ? '<p class="wday__name">' + esc(stepName(d.steps)) + "</p>" : "") + '<p class="wday__focus">' + esc(focus) + "</p>" +
           '<div class="wday__bar">' + keys.filter(function (k) { return d[k]; }).map(function (k) { return '<i style="flex:' + d[k] + ";background:" + CAT[cat[k]].c + '"></i>'; }).join("") + "</div>" +
-          "<ul>" + keys.filter(function (k) { return d[k]; }).map(function (k) { return '<li style="--cat:' + CAT[cat[k]].c + '"><span>' + esc(nm(k)) + "</span><b>" + h(d[k]) + "</b></li>"; }).join("") + "</ul>" +
+          "<ul>" + keys.filter(function (k) { return d[k]; }).map(function (k) {
+            var sub = k === "biz" || k === "brand" ? dayParts(d).filter(function (p) { return p.side === k; }) : [];
+            return '<li style="--cat:' + CAT[cat[k]].c + '"><span>' + esc(nm(k)) + "</span><b>" + h(d[k]) + "</b></li>" +
+              (sub.length > 1 || (sub.length === 1 && sub[0].k) ? sub.map(function (p) { return '<li class="wday__sub" style="--cat:' + CAT[cat[k]].c + '"><span>' + SUB[p.k][0] + " " + esc(T(SUB[p.k][1], SUB[p.k][2]).replace(/^[^:]+: /, "").replace(/^./, function (c) { return c.toUpperCase(); })) + "</span><b>" + h(p.m) + "</b></li>"; }).join("") : "");
+          }).join("") + "</ul>" +
           '<p class="wday__sum">' + esc(T("Work ", "شغل ")) + "<b>" + h(col[n].left) + "</b></p></div>";
       }).join("") + "</div></section>";
   }
