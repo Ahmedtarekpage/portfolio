@@ -67,6 +67,7 @@
     W.modes = W.modes || {};
     W.modes[modeOf()] = { days: W.days, myday: W.myday, lbl: W.lbl || lblNow() };
     var nx = W.modes[m] || seedMode(m);
+    if (!W.modes[m]) lifeWeek(nx);
     W.days = nx.days; W.myday = nx.myday; W.lbl = nx.lbl; W.mode = m;
     delete W.modes[m];
     applyLbl();
@@ -302,9 +303,10 @@
       // to: the prayer, the sunnah and the walk back
       var iq = adhan + (Number(set[k]) || 0);
       // on quarter hours, 30 minutes at most: start ~10 min before the iqama (never before the adhan), end 30 min later
-      // owner, 2026-12-07: every prayer is 15 minutes, the iqama inside it (from 5 min before it, on 5 minutes)
-      var from = Math.floor((iq - 5) / 5) * 5;
-      var to = from + 15;
+      // owner, 2026-12-22: "Islamic time is constant: 30 minutes including the iqama, 2.5 hours a day", the same
+      // as the essentials table (it was 15 minutes from 2026-12-07): from 10 min before the iqama, on 5 minutes
+      var pl = E("pray"), from = Math.max(adhan, Math.floor((iq - Math.min(10, pl / 3)) / 5) * 5);
+      var to = from + pl;
       return { kind: "pray", k: k, at: adhan, iq: iq, from: from, to: to, en: n[0], ar: n[1], note: note,
         sub: ["adhan " + ap(adhan) + " · iqama " + ap(iq), "الأذان " + ap(adhan) + " · الإقامة " + ap(iq)] };
     });
@@ -329,7 +331,7 @@
     fetch("/api/ideas?gcal=status", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (!d) return;
       GC.configured = !!d.configured; GC.connected = !!d.connected;
-      if (GC.connected) gcSync();
+      if (GC.connected) { gcSync(); gcCals(); }
       if (W) render();
     }).catch(function () {});
   }
@@ -409,6 +411,22 @@
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ("" + r.status)); return d; }); })
       .then(function (d) { GC.feeds = d.feeds || []; gcEvents(); if (W) render(); });
   }
+  // the owner's Google calendars, ticked = read into Time (owner, 2026-12-22: choose through the access, no URL)
+  function gcCals(ids) {
+    if (LOCAL || !GC.connected) return;
+    fetch("/api/ideas?gcal=calendars", ids ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: ids }) } : { cache: "no-store" })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) { if (!x.ok) { GC.calErr = x.d.error || "error"; GC.reconnect = GC.reconnect || !!x.d.reconnect; } else { GC.cals = x.d.calendars || []; GC.calErr = ""; } if (ids) gcEvents(); if (W) render(); })
+      .catch(function () {});
+  }
+  function gcPicker() {
+    if (!GC.connected) return "";
+    if (GC.calErr) return '<p class="gc-add__err">⚠️ ' + esc(GC.calErr) + "</p>";
+    if (!GC.cals) return "";
+    return '<div class="gc-pick"><b>' + esc(T("Show these Google calendars in Time:", "اعرض كالندرات جوجل دي في Time:")) + "</b>" +
+      GC.cals.map(function (c) { return '<label class="gc-pick__c" style="--gc:' + esc(c.color) + '"><input type="checkbox" data-gc-cal="' + esc(c.id) + '"' + (c.on ? " checked" : "") + "> <span>" + esc(c.name) + (c.primary ? " · " + esc(T("main", "الأساسي")) : "") + "</span></label>"; }).join("") +
+      (GC.cals.length ? "" : "<small>" + esc(T("No calendars found", "مفيش كالندرات")) + "</small>") + "</div>";
+  }
   function gcBar() {
     if (LOCAL) return '<div class="gc-bar muted">📅 ' + esc(T("Your calendars show on the live site", "الكالندر بتاعك بيظهر على الموقع نفسه")) + "</div>";
     var feeds = GC.feeds || [];
@@ -427,6 +445,9 @@
           "<li>" + esc(T("OAuth consent screen: External, add your own Gmail as a test user.", "شاشة الموافقة OAuth: External، وضيف إيميلك كـ test user.")) + "</li>" +
           "<li>" + esc(T("Credentials → OAuth client ID → Web application. Redirect URI: https://ahmedtarek.tech/gcal/callback", "Credentials ← OAuth client ID ← Web application. الـ Redirect URI: https://ahmedtarek.tech/gcal/callback")) + "</li>" +
           "<li>" + esc(T("Put the Client ID and Client secret in Vercel as GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then redeploy. This button then connects in one click.", "حط الـ Client ID والـ Client secret في Vercel باسم GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET، وبعدين انشر تاني. ساعتها الزرار ده بيربط بضغطة.")) + "</li></ol></div>" : "");
+    if (GC.connected) return '<div class="gc-bar"><span>' + google + "</span>" + gcPicker() +
+      (feeds.length ? '<span>' + esc(T("Added by link:", "متضافة بلينك:")) + " " + chips + "</span>" : "") +
+      '<button type="button" class="btn btn--ghost btn--sm" data-gc-now>↻ ' + esc(T("Refresh", "حدّث")) + "</button>" + diag + "</div>";
     return '<div class="gc-bar' + (feeds.length ? "" : " gc-bar--warn") + '"><span>📅 ' + (feeds.length ? esc(T("My calendars:", "الكالندرات:")) + " " + chips
         : esc(T("Add your Google calendars so their events (Preply, meetings…) show here.", "ضيف كالندرات جوجل بتاعتك عشان مواعيدها (Preply، الاجتماعات…) تظهر هنا."))) + "</span>" +
       '<button type="button" class="btn btn--' + (feeds.length ? "ghost" : "primary") + ' btn--sm" data-feed-add>+ ' + esc(T("Add a calendar", "ضيف كالندر")) + "</button>" +
@@ -745,7 +766,54 @@
   // the night before the day off is the late one (owner, 2026-11-27): it follows the weekend switch
   function isEve(d) { return (d + 1) % 7 === offDay(); }
   // is this shared row on that day: its template days, and "eve" rows only on that night ("noeve" never on it)
-  function onDay(x, d) { return (!x.on || x.on.indexOf(tpl(d)) > -1) && (!x.eve || isEve(d)) && (!x.noeve || !isEve(d)); }
+  /* owner, 2026-12-22: "sport: 3 days gym and 1 day sport, sport at night that day" (the day off, earlier: "1 day
+     sport, that is the weekend"); "no sport today: no block, keep it empty". Gym: Sun, Mon, Wed (Sat when Sunday is
+     the day off); sport: the day off, after Isha. */
+  function lifeTag(rows, dow) {
+    return (rows || []).filter(function (x) {
+      var c = x.cat || "", en = x.en || "";
+      if (c === "rest" && /rest morning/i.test(en)) return false;
+      // owner, 2026-12-22: "remove getting ready"; no commute rows (the essentials table has none)
+      if (!x.text && /shower|drive|get ready|getting ready/i.test(en) && (c === "life" || catOf(x) === "life")) return false;
+      if (c === "fitness" && /sport|padel|football|swim/i.test(en)) {
+        if (dow != null && dow !== offDay()) return false;
+        x.life = "sport"; x.sec = "f"; x.anc = { after: "isha", len: 90 };
+        x.en = "⚽ Sport: padel, football or swimming (1 h 30)"; x.ar = "⚽ رياضة: بادل أو كورة أو سباحة (ساعة ونص)";
+      } else if (c === "fitness" && /gym/i.test(en)) {
+        if (dow != null && gymDays().indexOf(dow) < 0) return false;
+        x.life = "gym"; x.anc = { after: "fajr", len: 90 };   // right after Fajr (the prayer is 30 min now)
+      } else if (c === "food" && /breakfast|lunch|dinner/i.test(en)) { x.life = "meal";
+      } else if (/^(wife|family|friends)$/.test(c) && (x.sec === "f" || mins(x.from || "00:00") >= 1020)) x.anc = { free: 1 };
+      return true;
+    });
+  }
+  // three meals of 30 min (owner, 2026-12-22): breakfast and lunch are in the week; dinner comes right after Maghrib
+  function addDinner(rows) {
+    if (rows.some(function (x) { return x.cat === "food" && /dinner/i.test(x.en || ""); })) return rows;
+    var o = it("18:00", "18:30", "🍲 Dinner (30 min)", "🍲 عشا (30 دقيقة)", { cat: "food", sec: "f", life: "meal", anc: { after: "maghrib", len: 30 } });
+    return rows.concat([o]);
+  }
+  function lifeWeek(w) {
+    if (!w) return;
+    var one = function (rows, k) { var a = rows.filter(function (x) { return x.life === k; }); return a.length > 1 ? rows.filter(function (x) { return x.life !== k || x === a[0]; }) : rows; };
+    if (Array.isArray(w.myday)) w.myday = addDinner(one(one(lifeTag(w.myday), "sport"), "gym"));
+    Object.keys(w.days || {}).forEach(function (k) { if (Array.isArray(w.days[k])) w.days[k] = lifeTag(w.days[k]); });
+  }
+  function lifeFix() {
+    var one = function (rows, k) { var a = rows.filter(function (x) { return x.life === k; }); return a.length > 1 ? rows.filter(function (x) { return x.life !== k || x === a[0]; }) : rows; };
+    lifeWeek(W); Object.keys(W.modes || {}).forEach(function (m) { lifeWeek(W.modes[m]); });
+    var tk = iso(new Date());
+    Object.keys(W.dates || {}).forEach(function (k) { var o = W.dates[k]; if (k >= tk && o) {
+      var dw = new Date(k + "T12:00:00").getDay();
+      if (Array.isArray(o.myday)) o.myday = addDinner(lifeTag(o.myday, dw));
+      if (Array.isArray(o.work)) o.work = lifeTag(o.work, dw);
+    } });
+  }
+  function gymDays() { var o = offDay(); return [0, 1, 3].map(function (d) { return d === o ? 6 : d; }); }
+  function onDay(x, d) {
+    if (x.life === "gym") return gymDays().indexOf(d) > -1;
+    if (x.life === "sport") return d === offDay();
+    return (!x.on || x.on.indexOf(tpl(d)) > -1) && (!x.eve || isEve(d)) && (!x.noeve || !isEve(d)); }
   /** the weekday a date follows: its own, unless that day was set to run another one (W.dates[date].as) */
   function asOf(dt) { var o = W && W.dates && W.dates[iso(dt)]; return o && o.as != null ? o.as : tpl(dt.getDay()); }
   function tpl(d) { if (offDay() === 5) { if (d === 5) return 0; if (d === 0) return 5; } return d; }
@@ -851,6 +919,7 @@
       W = fresh; moved = true;
     }
     if (!Array.isArray(W.myday)) { W.myday = seed().myday; moved = true; }
+    if (!W.life1222e) { lifeFix(); W.life1222 = W.life1222b = W.life1222c = W.life1222d = W.life1222e = 1; moved = true; }
     applyLbl();
     if (W.pendDone) { // today's prayer ticks carried into the new week
       var pk = iso(new Date()), pw = tpl(new Date().getDay()), cp = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
@@ -1157,8 +1226,17 @@
   function anchorRows(rows, dow, key) {
     var P = null;
     rows.forEach(function (x) {
+      if (x && x.life === "meal" && !x.anc && x.from) x.to = hhmm(mins(x.from) + E("meal"));
       var a = x && x.anc; if (!a || typeof a !== "object") return;
+      if (x.life === "gym" || x.life === "sport" || x.life === "meal") a = Object.assign({}, a, { len: x.life === "meal" ? E("meal") : E("fitness") });
       if (!P) { P = {}; prayers(dow, key).forEach(function (p) { P[p.k] = p; }); }
+      if (a.free && P.isha) {
+        var nk = key ? (function () { var d0 = new Date(key + "T12:00:00"); d0.setDate(d0.getDate() + 1); return iso(d0); })() : undefined;
+        var bed = Math.min(1439, prayers((dow + 1) % 7, nk)[0].at - E("sleep") + 1440);
+        var fs0 = P.isha.at + E("afterIsha"); if (dow === offDay()) fs0 = Math.max(fs0, P.isha.to + E("fitness"));
+        Object.defineProperty(x, "_z", { value: bed - fs0 < 5, writable: true, configurable: true, enumerable: false });
+        x.from = hhmm(fs0); x.to = hhmm(Math.max(fs0, bed)); return;
+      }
       var s = a.after && P[a.after] ? P[a.after].to + (+a.gap || 0) : null;
       // gap: the minutes after the prayer (or before it, for a block with only before); gb: before it, when both
       var e = a.before && P[a.before] ? P[a.before].from - (a.gb != null ? +a.gb : a.after ? 0 : +a.gap || 0) : null;
@@ -1715,28 +1793,41 @@
      prayer times: bed = that day's Fajr − 6:30, free = bed − (Isha + 1.5 h). */
   // owner, 2026-12-22 (later): no "getting ready & the way" row; free time starts 1.5 h after Isha
   var ESS = { sleep: 390, deen: 150, food: 90, afterIsha: 90, fitness: 90 };
+  /* owner, 2026-12-22: "I can edit the essentials, the total has to stay the same hours; a default button that,
+     once approved, goes back to the default I have now". W.essSet keeps only what was changed. */
+  var ESS_DEF = { sleep: 390, pray: 30, meal: 30, fitness: 90, afterIsha: 90 };
+  var ESS_LIM = { sleep: [300, 540, 15], pray: [15, 45, 5], meal: [15, 60, 5], fitness: [30, 180, 15], afterIsha: [30, 180, 15] };
   function restTable() {
     var h = function (m) { var neg = m < 0; m = Math.abs(Math.round(m)); if (!m) return "–"; var H = Math.floor(m / 60), M = m % 60; return (neg ? "−" : "") + H + ":" + ("0" + M).slice(-2); };
     var md = modeOf(), off = offDay(), work = WK.filter(function (d) { return d !== off; });
     var plan = htNow(md).reduce(function (a, r) { return a + r[1]; }, 0) * 60 / work.length;
     var gymOn = function (n) { return (W.days[tpl(n)] || []).concat(W.myday.filter(function (x) { return onDay(x, n); })).some(function (x) { return catOf(x) === "fitness"; }); };
     var col = {};
+    var deenOf = function (n) {
+      var m = {}, add = function (a, b) { for (var i = Math.max(0, a); i < Math.min(1440, b); i++) m[i] = 1; };
+      prayers(n).forEach(function (p) { add(p.from, p.to); });
+      anchorRows(W.myday.filter(function (x) { return onDay(x, n); }).concat(W.days[tpl(n)] || []), n).forEach(function (x) { if (x.from && x.to && !x._z && catOf(x) === "deen") add(mins(x.from), mins(x.to)); });
+      return Object.keys(m).length;
+    };
     WK.forEach(function (n) {
-      var isOff = n === off, c = { sleep: ESS.sleep, deen: ESS.deen, food: ESS.food, fitness: isOff || gymOn(n) ? ESS.fitness : 0 };
+      // owner, 2026-12-22: "make sure the real timing is the same as my week hours": Islamic time is what the day
+      // really holds, the five prayers (30 min, Jumu'ah 35) and the azkar, each minute once
+      var isOff = n === off, c = { sleep: E("sleep"), deen: deenOf(n), food: 3 * E("meal"), fitness: isOff || gymOn(n) ? E("fitness") : 0 };
       var used = c.sleep + c.deen + c.food + c.fitness;
-      var Pn = prayers(n), bedN = (Pn[0].at - ESS.sleep + 1440) % 1440;
-      c.free = isOff ? 1440 - used : Math.max(0, bedN - (Pn[4].at + ESS.afterIsha)); c.ess = used + (isOff ? 0 : c.free);
+      // bed: 6:30 before the NEXT morning's Fajr, the same as the free-time block on the day itself
+      var Pn = prayers(n), bedN = Math.min(1439, prayers((n + 1) % 7)[0].at - E("sleep") + 1440);
+      c.free = isOff ? 1440 - used : Math.max(0, bedN - (Pn[4].at + E("afterIsha"))); c.ess = used + (isOff ? 0 : c.free);
       // owner: "if the time left is 9:20, make it 9" — down to the half hour; the cut minutes are slack
       c.raw = isOff ? 0 : 1440 - c.ess; c.left = Math.floor(c.raw / 30) * 30; c.slack = c.raw - c.left; c.plan = isOff ? 0 : plan; c.spare = isOff ? 0 : c.left - plan; c.off = isOff;
       col[n] = c;
     });
     var sum = function (k) { return WK.reduce(function (a, n) { return a + col[n][k]; }, 0); };
-    var PT = prayers(todayDow()), fajr = PT[0].at, bed = (fajr - ESS.sleep + 1440) % 1440, freeAt = PT[4].at + ESS.afterIsha;
+    var PT = prayers(todayDow()), fajr = PT[0].at, bed = (fajr - E("sleep") + 1440) % 1440, freeAt = PT[4].at + E("afterIsha");
     var ROWS = [
       ["sleep", "😴", T("Sleep · up by Fajr", "نوم · بتصحى الفجر")],
-      ["deen", "🕌", T("Islamic · 5 × 30 min with iqama", "دين · 5 × نص ساعة بالإقامة")],
-      ["food", "🍽️", T("Food · 3 meals × 30 min", "أكل · 3 وجبات × نص ساعة")],
-      ["free", "🌿", T("Free · 1.5 h after Isha until bed · partner, family, friends", "حر · من بعد العشا بساعة ونص لحد النوم · شريك الحياة والعيلة والصحاب")],
+      ["deen", "🕌", T("Islamic · 5 prayers × " + E("pray") + " min with iqama (Jumu'ah 35) + azkar", "دين · 5 صلوات × " + E("pray") + " دقيقة بالإقامة (الجمعة 35) + الأذكار")],
+      ["food", "🍽️", T("Food · 3 meals × " + E("meal") + " min", "أكل · 3 وجبات × " + E("meal") + " دقيقة")],
+      ["free", "🌿", T("Free · " + (E("afterIsha") / 60) + " h after Isha until bed · partner, family, friends", "حر · من بعد العشا بـ" + (E("afterIsha") / 60) + " ساعة لحد النوم · شريك الحياة والعيلة والصحاب")],
       ["fitness", "🏋️", T("Fitness · gym days + sport on the day off", "رياضة · أيام الجيم + رياضة يوم الإجازة")]
     ];
     var head = WK.map(function (n) { return '<th class="' + (n === todayDow() ? "is-today" : "") + '">' + esc(T(DAY[n].en, DAY[n].ar)) + (col[n].off ? "<small>" + esc(T("off", "إجازة")) + "</small>" : col[n].fitness ? "<small>🏋️</small>" : "") + "</th>"; }).join("");
@@ -1746,7 +1837,16 @@
         '<td class="wkh__sum' + (k === "spare" && /^−/.test(week) ? " is-short" : "") + '">' + week + "</td><td" + (k === "spare" && /^−/.test(perDay) ? ' class="is-short"' : "") + ">" + perDay + "</td></tr>";
     };
     var left = sum("left"), planW = plan * work.length, spare = left - planW;
-    return '<section class="wkh wkr wlight"><h3>⏳ ' + esc(T("Your day after the essentials", "يومك بعد الأساسيات")) + "</h3>" +
+    var hm0 = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
+    var EDN = [["sleep", "😴", T("Sleep", "نوم")], ["pray", "🕌", T("Each prayer", "كل صلاة")], ["meal", "🍽️", T("Each meal (×3)", "كل وجبة (×3)")], ["fitness", "🏋️", T("Gym / sport", "جيم / رياضة")], ["afterIsha", "🌿", T("Free starts after Isha +", "الحر يبدأ بعد العشا بـ")]];
+    var changed = W.essSet && Object.keys(W.essSet).length;
+    var editor = ESSEDIT ? '<div class="wkr__edit">' + EDN.map(function (e) {
+        var v = E(e[0]), L = ESS_LIM[e[0]];
+        return '<span class="wkr__ed' + (v !== ESS_DEF[e[0]] ? " is-changed" : "") + '">' + e[1] + " " + esc(e[2]) + ' <button type="button" class="iconbtn" data-ess="' + e[0] + '|-1"' + (v <= L[0] ? " disabled" : "") + ' aria-label="' + esc(T("less", "أقل")) + '">−</button><b>' + hm0(v) + '</b><button type="button" class="iconbtn" data-ess="' + e[0] + '|1"' + (v >= L[1] ? " disabled" : "") + ' aria-label="' + esc(T("more", "أكتر")) + '">+</button></span>';
+      }).join("") + "<small class=\"muted\">" + esc(T("Every day stays 24 h: what the essentials take or give comes out of or goes to the work time below, and the cards follow.", "كل يوم بيفضل 24 ساعة: اللي الأساسيات تاخده أو تسيبه بييجي من وقت الشغل تحت أو يروحله، والكروت بتمشي وراه.")) + "</small></div>" : "";
+    return '<section class="wkh wkr wlight"><div class="wkr__head"><h3>⏳ ' + esc(T("Your day after the essentials", "يومك بعد الأساسيات")) + "</h3>" +
+      '<span class="wkr__acts"><button type="button" class="btn btn--ghost btn--sm" data-ess-edit>' + (ESSEDIT ? "✓ " + esc(T("Done", "تمام")) : "✎ " + esc(T("Edit the essentials", "عدّل الأساسيات"))) + "</button>" +
+      (changed || (W.cardOv && W.cardOv[modeOf()] && Object.keys(W.cardOv[modeOf()]).length) ? '<button type="button" class="btn btn--ghost btn--sm" data-ess-default>↺ ' + esc(T("Default", "الافتراضي")) + "</button>" : "") + "</span></div>" + editor +
       '<p class="wkr__sum">' + esc(T("Left for work this week: " + h(left) + " h · your plan asks " + h(planW) + " h · ", "فاضل للشغل في الأسبوع: " + h(left) + " ساعة · خطتك بتطلب " + h(planW) + " · ")) +
         '<b class="' + (spare >= 0 ? "is-ok" : "is-short") + '">' + esc(spare === 0 ? T("exactly on target", "مظبوط على الخطة") : spare > 0 ? T(h(spare) + " h spare", "زيادة " + h(spare)) : T(h(-spare) + " h short", "ناقص " + h(-spare))) + "</b></p>" +
       '<div class="wkh__scroll"><table><thead><tr><th></th>' + head + "<th>" + esc(T("Week", "الأسبوع")) + "</th><th>" + esc(T("Work day", "يوم الشغل")) + "</th></tr></thead><tbody>" +
@@ -1759,6 +1859,7 @@
       line("wkr__left", "var(--ac)", "⏳ " + esc(T("Left for work (½ h)", "فاضل للشغل (لأقرب نص ساعة)")), "left", h(left), h(left / work.length)) +
       line("wkr__plan", "", esc(T("Your plan asks", "خطتك بتطلب")), "plan", h(planW), h(plan)) +
       line("wkr__spare", "", esc(T("Spare (+) or short (−)", "زيادة (+) أو ناقص (−)")), "spare", h(spare), h(spare / work.length)) +
+      '<tr class="wkr__total"><th>🧮 ' + esc(T("Day total: essentials + slack + work", "مجموع اليوم: الأساسيات + الاحتياطي + الشغل")) + "</th>" + WK.map(function (n) { var c = col[n]; return "<td>" + h(c.off ? c.ess + c.free : c.ess + c.slack + c.left) + "</td>"; }).join("") + "<td></td><td></td></tr>" +
       "</tbody></table></div>" +
       '<p class="muted">' + esc(T("Essentials (h:mm). Today: free from " + ap(hhmm(freeAt)) + " (Isha + 1:30), bed by " + ap(hhmm(bed)) + " (Fajr " + ap(hhmm(fajr)) + " − 6:30). Free time follows the prayer times. A gym day is a work day with a fitness block in your week.",
         "الأساسيات (ساعة:دقيقة). النهارده: الوقت الحر من " + ap(hhmm(freeAt)) + " (العشا + ساعة ونص)، وتنام " + ap(hhmm(bed)) + " (الفجر " + ap(hhmm(fajr)) + " − 6:30). الوقت الحر بيتغير مع مواعيد الصلاة. يوم الجيم هو يوم شغل فيه بلوك رياضة في أسبوعك.")) + "</p></section>" +
@@ -1767,7 +1868,7 @@
   /* owner, 2026-12-22: "I have to see a toggle for all of that, below the hours, on my choice now (full-time,
      part-time…); I can see all, but toggled". The situation in use is shown first; the others are a tap away.
      "Check my week logic and do it inside Time": the week's own blocks can be built from the cards. */
-  var cardView = null;
+  var cardView = null, CARDEDIT = false, ESSEDIT = false;
   function cardsOf(col, h) {
     var html = {}; MODES.forEach(function (m) { html[m.k] = splitTable(m, col, h); });
     var v = cardView && html[cardView] ? cardView : modeOf();
@@ -1776,7 +1877,8 @@
         (m.k === modeOf() ? " <small>" + esc(T("· mine now", "· حالتي دلوقتي")) + "</small>" : "") + "</button>";
     }).join("") + "</div>";
     var act = v === modeOf()
-      ? '<div class="wcards__acts"><button type="button" class="btn btn--primary btn--sm" data-cards-build>🧩 ' + esc(T("Build my week from these cards", "ابني أسبوعي من الكروت دي")) + "</button>" +
+      ? '<div class="wcards__acts"><button type="button" class="btn btn--ghost btn--sm" data-cards-edit>' + (CARDEDIT ? "✓ " + esc(T("Done", "تمام")) : "✎ " + esc(T("Edit the hours", "عدّل الساعات"))) + "</button>" +
+        '<button type="button" class="btn btn--primary btn--sm" data-cards-build>🧩 ' + esc(T("Build my week from these cards", "ابني أسبوعي من الكروت دي")) + "</button>" +
         (W.cardsBak && W.cardsBak.mode === modeOf() ? '<button type="button" class="btn btn--ghost btn--sm" data-cards-undo>↶ ' + esc(T("Back to the week before", "رجّع الأسبوع اللي قبلها")) + "</button>" : "") +
         '<small class="muted">' + esc(W.cardsAt && W.cardsAt[modeOf()] ? T("Your week follows these cards", "أسبوعك ماشي على الكروت دي") : T("Your days' blocks don't follow these cards yet", "بلوكات أيامك لسه مش ماشية على الكروت دي")) + "</small></div>"
       : '<p class="muted wcards__peek">' + esc(T("Only a look: your situation now is ", "للفرجة بس: حالتك دلوقتي ")) + esc(T(MODES.filter(function (m) { return m.k === modeOf(); })[0].en, MODES.filter(function (m) { return m.k === modeOf(); })[0].ar)) + "</p>";
@@ -1821,12 +1923,12 @@
       var P = prayers(n), busy = [];
       anchorRows(W.myday.filter(function (x) { return onDay(x, n); }).concat(kept), n).forEach(function (x) { if (x.from && x.to && !x._z) busy.push([mins(x.from), mins(x.to)]); });
       P.forEach(function (p) { busy.push([p.from, p.to]); });   // the prayer as the day page draws it, so no scraps are left
-      var start = P[0].from, end = P[4].at + FREE_AFTER_ISHA;
+      var start = P[0].from, end = P[4].at + E("afterIsha");
       busy.sort(function (a, b) { return a[0] - b[0]; });
       var gaps = [], cur = start;
       busy.forEach(function (b) { if (b[1] <= cur) return; if (b[0] > cur) gaps.push([cur, Math.min(b[0], end)]); cur = Math.max(cur, b[1]); });
       if (cur < end) gaps.push([cur, end]);
-      gaps = gaps.filter(function (g) { return g[1] - g[0] >= 15; });
+      gaps = gaps.filter(function (g) { return g[1] - g[0] >= 5; });
       var q = [];
       if (d.learn) q.push({ cat: "learn", en: "🧠 Learning", ar: "🧠 تعلّم", m: d.learn });
       if (d.job) q.push({ cat: jobCat, en: md.k === "full" ? "💼 Full-time job" : "🏢 Part-time work", ar: md.k === "full" ? "💼 الوظيفة" : "🏢 شغل البارت تايم", m: d.job });
@@ -1837,10 +1939,11 @@
       var out = [];
       gaps.forEach(function (g) {
         var a = g[0];
-        while (q.length && g[1] - a >= 15) {
+        // every minute of the cards is placed (owner, 2026-12-22: "real timing the same as my week hours")
+        while (q.length && g[1] - a >= 5) {
           var it0 = q[0], len = Math.min(it0.m, g[1] - a);
           out.push({ id: uid(), from: hhmm(a), to: hhmm(a + len), en: it0.en, ar: it0.ar, cat: it0.cat, pomo: 1, sec: "w", cards: 1 });
-          a += len; it0.m -= len; if (it0.m < 15) q.shift();
+          a += len; it0.m -= len; if (it0.m <= 0) q.shift();
         }
       });
       W.days[k] = kept.concat(out); n0++;
@@ -1914,6 +2017,16 @@
   // a day's parts: [{k, m, side: "biz" | "brand"}]
   function dayParts(d) {
     var out = [];
+    if (d.own) {
+      ["biz", "brand"].forEach(function (side) {
+        var m = d[side] || 0; if (!m) return;
+        var st = (d.steps || []).filter(function (x) { return (stepCat(x) === "content") === (side === "brand"); });
+        if (!st.length) st = [side === "biz" ? ST.product : ST.all];
+        var left = m;
+        st.forEach(function (x, i) { var v = i === st.length - 1 ? left : Math.min(left, Math.max(30, R30(m / st.length))); subOf(x, v).forEach(function (p) { p.side = side; out.push(p); }); left -= v; });
+      });
+      return out;
+    }
     (d.steps || []).forEach(function (st, i) {
       var c = stepCat(st), side = c === "content" ? "brand" : "biz", m = d.kind === "mix" ? (i === 0 ? d.biz : d.brand) : d[side];
       subOf(st, m || 0).forEach(function (p) { p.side = side; out.push(p); });
@@ -1922,6 +2035,7 @@
   }
   /* "Make the days like the product desk: fix on Saturday, the same rule". The week lives in the desk's own
      document, so its settings are here: the desk's fix day is always the product day (when it is a work day). */
+  function E(k) { var v = W && W.essSet && W.essSet[k]; return v != null && isFinite(v) ? +v : ESS_DEF[k]; }
   function deskSet() { var st = (doc && doc.settings) || {}; return { fixDay: st.fixDay == null ? 6 : +st.fixDay, fixHours: +st.fixHours || 6 }; }
   // business days: the desk's fix day is product; the rest alternate system, product…
   function bizSteps(k, fixOn) {
@@ -1989,6 +2103,15 @@
       else { d.brand = d.free; d.kind = "brand"; d.steps = [mSteps[mi++]]; }
       delete d.free;
     });
+    // the owner's own hours for a day (✎ on the cards): kept only while they still add up to the day's work time
+    var OV = (W.cardOv && W.cardOv[md.k]) || {};
+    days.forEach(function (n) {
+      var o = OV[n], d = out[n]; if (!o) return;
+      var sum = ["job", "learn", "biz", "brand"].reduce(function (a, k) { return a + (+o[k] || 0); }, 0);
+      if (sum !== col[n].left) { delete OV[n]; return; }
+      ["job", "learn", "biz", "brand"].forEach(function (k) { d[k] = +o[k] || 0; });
+      d.kind = d.biz && d.brand ? "mix" : d.biz ? "biz" : "brand"; d.own = true;
+    });
     return { by: out, days: days, p: p, all: all, fix: fx };
   }
   var SHARED = {}; // the last share-out per situation: Today and the desk read it
@@ -2024,9 +2147,10 @@
         var d = S.by[n], focus = d.kind === "mix" ? "🔀 " + T("Fixes first, then media", "التصليح الأول وبعدين ميديا") : d.kind === "biz" ? CAT.bizall.ico + " " + T("Business day", "يوم بيزنس") : CAT.content.ico + " " + T("Media day", "يوم ميديا");
         return '<div class="wday wday--' + d.kind + (d.kind === "mix" ? " wday--mixed" : "") + on + '"' + pk + ">" + head + (d.noJob ? '<p class="wday__desk wday__nojob">🏖 ' + esc(T("Off from the job", "إجازة من الوظيفة")) + "</p>" : "") + (d.fix ? '<p class="wday__desk" title="' + esc(T("The product desk's fix day", "يوم التصليح في مكتب المنتجات")) + '">🗂 ' + esc(T("Desk fix day", "يوم التصليح في الـ Desk")) + (d.biz < S.fix.fixHours * 60 ? " · " + esc(T("the desk plans " + h(S.fix.fixHours * 60), "الـ Desk مخطط " + h(S.fix.fixHours * 60))) : "") + "</p>" : "") + (d.steps ? '<p class="wday__name">' + esc(stepName(d.steps)) + "</p>" : "") + '<p class="wday__focus">' + esc(focus) + "</p>" +
           '<div class="wday__bar">' + keys.filter(function (k) { return d[k]; }).map(function (k) { return '<i style="flex:' + d[k] + ";background:" + CAT[cat[k]].c + '"></i>'; }).join("") + "</div>" +
-          "<ul>" + keys.filter(function (k) { return d[k]; }).map(function (k) {
+          "<ul>" + keys.filter(function (k) { return d[k] || (CARDEDIT && md.k === modeOf()); }).map(function (k) {
             var sub = k === "biz" || k === "brand" ? dayParts(d).filter(function (p) { return p.side === k; }) : [];
-            return '<li style="--cat:' + CAT[cat[k]].c + '"><span>' + esc(nm(k)) + "</span><b>" + h(d[k]) + "</b></li>" +
+            var adj = CARDEDIT && md.k === modeOf() ? '<i class="wday__adj"><button type="button" class="iconbtn" data-cardadj="' + n + "|" + k + '|-1" aria-label="' + esc(T("less", "أقل")) + '">−</button><button type="button" class="iconbtn" data-cardadj="' + n + "|" + k + '|1" aria-label="' + esc(T("more", "أكتر")) + '">+</button></i>' : "";
+            return '<li style="--cat:' + CAT[cat[k]].c + '"><span>' + esc(nm(k)) + "</span>" + adj + "<b>" + h(d[k]) + "</b></li>" +
               (sub.length > 1 || (sub.length === 1 && sub[0].k) ? sub.map(function (p) { return '<li class="wday__sub" style="--cat:' + CAT[cat[k]].c + '"><span>' + SUB[p.k][0] + " " + esc(T(SUB[p.k][1], SUB[p.k][2]).replace(/^[^:]+: /, "").replace(/^./, function (c) { return c.toUpperCase(); })) + "</span><b>" + h(p.m) + "</b></li>"; }).join("") : "");
           }).join("") + "</ul>" +
           '<p class="wday__sum">' + esc(T("Work ", "شغل ")) + "<b>" + h(col[n].left) + "</b></p></div>";
@@ -2054,8 +2178,8 @@
   function fajrOn(key) { var d = new Date(key + "T12:00:00"); return prayers(d.getDay(), key)[0].at; }
   function sleepWins(key) {
     var f = fajrOn(key), d = new Date(key + "T12:00:00"); d.setDate(d.getDate() + 1);
-    var fn = fajrOn(iso(d)), out = [[Math.max(0, f - SLEEP_MIN), f]];
-    if (fn - SLEEP_MIN < 0) out.push([1440 + fn - SLEEP_MIN, 1440]);
+    var fn = fajrOn(iso(d)), sl = E("sleep"), out = [[Math.max(0, f - sl), f]];
+    if (fn - sl < 0) out.push([1440 + fn - sl, 1440]);
     return out;
   }
   function essWins(key) {
@@ -2069,7 +2193,7 @@
       if (!x.from || !x.to || x._z) return; var c = catOf(x);
       if (c === "food" || c === "fitness") { var a = mins(x.from), b = mins(x.to); if (b > a) out.push([a, b, c]); }
     });
-    var bed = out.filter(function (w) { return w[2] === "sleep" && w[1] === 1440; })[0], freeFrom = P[4].at + FREE_AFTER_ISHA;
+    var bed = out.filter(function (w) { return w[2] === "sleep" && w[1] === 1440; })[0], freeFrom = P[4].at + E("afterIsha");
     var freeTo = bed ? bed[0] : 1440; if (freeTo > freeFrom) out.push([freeFrom, freeTo, "free"]);
     return out.sort(function (a, b) { return a[0] - b[0]; });
   }
@@ -2876,6 +3000,9 @@
     },
     // the quarter's Logged hours (time.js weekLogged): a day's {cat: {plan, due, done}} minutes, same tally as pct
     byCat: function (date) { if (!W || before(date) || date > iso(new Date())) return null; return tally(planOf(date), 1440); },
+    // a weekday's minutes per category as the day page counts them (owner, 2026-12-22: "real timing same as my week hours")
+    dayMins: function (dow) { return W ? dayMinutes(+dow) : null; },
+    dayRows: function (dow) { return W ? rowsOf(+dow).filter(function (x) { return x.from && x.to && !x._z; }).map(function (x) { return [x.from, x.to, catOf(x), x.life || "", (x.en || "").slice(0, 30)]; }) : null; },
     open: function (date) {
       var tt = document.querySelector('#tabbar [data-tab="today"]'); if (tt) tt.click();
       setTimeout(function () { viewOff = Math.max(OFF_MIN, Math.min(OFF_MAX, offOf(new Date(date + "T12:00:00")))); editing = null; render(); host.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
@@ -3241,7 +3368,41 @@
     if (CALP.open && !t.closest(".dpk-pop")) { CALP.open = false; CALP.ym = ""; render(); }
     if ((b = t.closest("[data-dayjump]"))) { viewOff = Math.max(-120, Math.min(60, viewOff + +b.getAttribute("data-dayjump"))); editing = null; return render(); }
     if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again?", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟"))) return; if (todayKey() === "2026-12-05") W.x1205off = 1; delete W.dates[todayKey()]; save(); return render(); }
+    if ((b = t.closest("[data-gc-cal]")) && b.tagName === "INPUT") {
+      var picked = [].slice.call(host.querySelectorAll("[data-gc-cal]")).filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute("data-gc-cal"); });
+      (GC.cals || []).forEach(function (c) { c.on = picked.indexOf(c.id) > -1; });
+      gcCals(picked); return;
+    }
     if (t.closest("[data-gc-setup]")) { GC.setupOpen = !GC.setupOpen; return render(); }
+    if (t.closest("[data-ess-edit]")) { ESSEDIT = !ESSEDIT; return render(); }
+    if (t.closest("[data-cards-edit]")) { CARDEDIT = !CARDEDIT; return render(); }
+    if ((b = t.closest("[data-ess]"))) {
+      var ep = b.getAttribute("data-ess").split("|"), ek = ep[0], L = ESS_LIM[ek]; if (!L) return;
+      var nv = Math.max(L[0], Math.min(L[1], E(ek) + (+ep[1]) * L[2]));
+      W.essSet = W.essSet || {}; if (nv === ESS_DEF[ek]) delete W.essSet[ek]; else W.essSet[ek] = nv;
+      save(); return render();
+    }
+    if ((b = t.closest("[data-cardadj]"))) {
+      var cp = b.getAttribute("data-cardadj").split("|"), cn = +cp[0], ck = cp[1], dir = +cp[2], S0 = SHARED[modeOf()], d0 = S0 && S0.by[cn]; if (!d0) return;
+      var o = { job: d0.job, learn: d0.learn, biz: d0.biz, brand: d0.brand };
+      // the day's total stays: what one line gets, another line gives (the day's focus first, then the biggest)
+      var others = ["brand", "biz", "learn", "job"].filter(function (k) { return k !== ck; });
+      var focus = d0.kind === "biz" ? "biz" : "brand";
+      if (dir > 0) {
+        var from = [focus].concat(others.slice().sort(function (a, b2) { return o[b2] - o[a]; })).filter(function (k) { return k !== ck && o[k] >= 30; })[0];
+        if (!from) return; o[from] -= 30; o[ck] += 30;
+      } else {
+        if (o[ck] < 30) return;
+        var to = ck === focus ? (ck === "brand" ? "biz" : "brand") : focus; o[ck] -= 30; o[to] += 30;
+      }
+      W.cardOv = W.cardOv || {}; W.cardOv[modeOf()] = W.cardOv[modeOf()] || {}; W.cardOv[modeOf()][cn] = o;
+      save(); return render();
+    }
+    if (t.closest("[data-ess-default]")) {
+      if (!window.confirm(T("Go back to the default?\n\nSleep 6:30, each prayer 30 min, each meal 30 min, gym/sport 1:30, free time from Isha + 1:30, and the cards' own hours. Your own changes to these go.", "ترجع للافتراضي؟\n\nنوم 6:30، كل صلاة نص ساعة، كل وجبة نص ساعة، جيم/رياضة ساعة ونص، الوقت الحر من بعد العشا بساعة ونص، وساعات الكروت الأصلية. تعديلاتك على دول هتتلغي."))) return;
+      delete W.essSet; if (W.cardOv) delete W.cardOv[modeOf()];
+      save(); toast(T("✓ Back to the default", "✓ رجع للافتراضي")); return render();
+    }
     if ((b = t.closest("[data-cardview]"))) { cardView = b.getAttribute("data-cardview"); return render(); }
     if (t.closest("[data-cards-build]")) {
       if (!window.confirm(T("Build your week from these cards?\n\nOn every work day, the job, learning and the day's focus replace the work blocks. Prayers, sleep, food, sport, the morning and the free time stay. Days you planned on their own stay as they are. You can undo it.", "تبني أسبوعك من الكروت دي؟\n\nفي كل يوم شغل، الوظيفة والتعلّم وتركيز اليوم هيبقوا مكان بلوكات الشغل. الصلاة والنوم والأكل والرياضة والصبح والوقت الحر زي ما هما. الأيام اللي خططتها لوحدها زي ما هي. وتقدر ترجّع."))) return;

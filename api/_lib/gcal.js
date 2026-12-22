@@ -49,6 +49,9 @@ async function tables(sql) {
     hash TEXT NOT NULL,
     PRIMARY KEY (day, key)
   )`;
+  // the calendars the owner picked to read (owner, 2026-12-22: "choose the calendar through the access, not by
+  // pasting a URL"); NULL = the ones shown in Google (selected)
+  await sql`ALTER TABLE gcal_auth ADD COLUMN IF NOT EXISTS pick JSONB`;
   // client meetings in Google (owner, 2026-12-02: "Google Calendar sync for all events")
   await sql`CREATE TABLE IF NOT EXISTS gcal_meet (
     meeting_id INTEGER PRIMARY KEY,
@@ -90,7 +93,7 @@ async function token(sql) {
     if (d.error === "invalid_grant") await sql`DELETE FROM gcal_auth WHERE id = 1`;
     return null;
   }
-  return { access: d.access_token, calendar: row.calendar_id, scope: String(d.scope || "") };
+  return { access: d.access_token, calendar: row.calendar_id, scope: String(d.scope || ""), pick: Array.isArray(row.pick) ? row.pick : null };
 }
 
 async function gfetch(access, path, opts = {}) {
@@ -307,16 +310,30 @@ export async function gcal(req, res, sql) {
     return json(res, 200, r);
   }
 
+  // GET: the owner's calendars with a tick for the ones read; POST { ids }: keep only those
+  if (act === "calendars") {
+    const list = await gfetch(tk.access, "/users/me/calendarList?minAccessRole=reader");
+    if (!list.ok) return json(res, 502, { error: "Google did not give the list of calendars (" + list.status + ")", reconnect: !/calendarlist/.test(tk.scope) });
+    const all = (list.body.items || []).filter((c) => c.id !== tk.calendar && !/#holiday@|#contacts@|#weeknum@/.test(c.id) && !ownFeed(c)).slice(0, 50);
+    if (req.method === "POST") {
+      const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.map(String) : null;
+      if (!ids) return json(res, 400, { error: "ids must be a list" });
+      const known = new Set(all.map((c) => c.id)), pick = ids.filter((id) => known.has(id)).slice(0, 50);
+      await sql`UPDATE gcal_auth SET pick = ${JSON.stringify(pick)}::jsonb WHERE id = 1`;
+      tk.pick = pick;
+    }
+    return json(res, 200, { calendars: all.map((c) => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, color: /^#[0-9a-f]{6}$/i.test(c.backgroundColor || "") ? c.backgroundColor : "#7c8db5", primary: !!c.primary, on: tk.pick ? tk.pick.includes(c.id) : c.selected !== false })) });
+  }
   if (act === "events") {
     const from = isDate(q.from) ? q.from : new Date().toISOString().slice(0, 10);
     let to = isDate(q.to) ? q.to : addDay(from, 1);
     if (to < from || (Date.parse(to) - Date.parse(from)) / 864e5 > 62) to = addDay(from, 62); // at most two months at a time
     const list = await gfetch(tk.access, "/users/me/calendarList?minAccessRole=reader");
     let cals = (list.ok && list.body && list.body.items ? list.body.items : [])
-      .filter((c) => c.id !== tk.calendar && c.selected !== false && !/#holiday@|#contacts@|#weeknum@/.test(c.id) && !ownFeed(c))
+      .filter((c) => c.id !== tk.calendar && (tk.pick ? tk.pick.includes(c.id) : c.selected !== false) && !/#holiday@|#contacts@|#weeknum@/.test(c.id) && !ownFeed(c))
       .slice(0, 25);
     const reconnect = !list.ok || !/calendarlist/.test(tk.scope);
-    if (!cals.length) cals = [{ id: "primary", summary: "Google" }]; // without the list, at least the main calendar
+    if (!cals.length && !(tk.pick && list.ok)) cals = [{ id: "primary", summary: "Google" }]; // without the list, at least the main calendar
     const timeMin = new Date(from + "T00:00:00Z"); timeMin.setUTCDate(timeMin.getUTCDate() - 1);
     const timeMax = new Date(addDay(to, 1) + "T23:59:59Z");
     const out = [], seen = [];

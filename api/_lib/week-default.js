@@ -72,9 +72,9 @@ function seed() {
       d("m", "05:35", "05:40", "⏰ Wake up: water, wudu, walk to the masjid", "⏰ صحيان: مية، وضوء، والمشي للمسجد", { on: ALL, anc: { before: "fajr", len: 5 } }),
       d("m", "05:55", "06:15", "📿 Morning azkar and Quran", "📿 أذكار الصباح وقرآن", { on: ALL, anc: { after: "fajr", len: 20, to: "06:15" } }),
       // owner, 2026-12-07: gym 3 mornings (the day off and two work days), sport 2 nights inside the free time; the other mornings rest
-      d("m", "06:15", "07:45", "🏋️ Gym (1 h 30)", "🏋️ جيم (ساعة ونص)", { cat: "fitness", on: [0, 1, 3] }),
-      d("m", "06:15", "07:45", "⚽ Sport: padel, football or swimming (1 h 30)", "⚽ رياضة: بادل أو كورة أو سباحة (ساعة ونص)", { cat: "fitness", on: [2, 5] }),
-      d("m", "06:15", "07:45", "🌿 Rest morning: no training", "🌿 صباح راحة: من غير تمرين", { cat: "rest", on: [4, 6] }),
+      // owner, 2026-12-22: gym 3 mornings, sport 1 night (the day off, after Isha); no block on the other days
+      d("m", "06:15", "07:45", "🏋️ Gym (1 h 30)", "🏋️ جيم (ساعة ونص)", { cat: "fitness", on: [0, 1, 3], life: "gym" }),
+      d("f", "19:30", "21:00", "⚽ Sport: padel, football or swimming (1 h 30)", "⚽ رياضة: بادل أو كورة أو سباحة (ساعة ونص)", { cat: "fitness", on: [5], life: "sport", anc: { after: "isha", len: 90 } }),
       d("m", "07:45", "08:00", "🚿 Shower and get dressed", "🚿 دش واِلبس", { on: ALL }),
       d("m", "08:00", "08:30", "🍳 Breakfast (30 min)", "🍳 فطار (30 دقيقة)", { cat: "food", on: ALL }),
       d("w", "08:30", "09:30", "🧠 Learning (1 h)", "🧠 تعلّم (ساعة)", { cat: "learn", pomo: 1, on: W6 }),
@@ -82,11 +82,11 @@ function seed() {
       d("w", "18:50", "19:05", "🚗 Drive home, to the masjid for Isha", "🚗 روّح، وعلى المسجد للعشا", { cat: "life", on: W6, anc: { before: "isha", len: 15 } }),
       // free time: after the evening focus block, 9:45 PM to sleep (Friday 10:05 PM); Sunday keeps the whole evening.
       // Lights off 10:35 PM for 7 h of sleep
-      d("f", "19:20", "22:35", "💑 Free time with my wife, phone away", "💑 وقت حر مع مراتي، والموبايل بعيد", { cat: "wife", on: [0], anc: { after: "isha", to: "22:35" } }),
-      d("f", "21:45", "22:35", "💑 Free time with my wife, phone away", "💑 وقت حر مع مراتي، والموبايل بعيد", { cat: "wife", on: [1, 3, 6], anc: EVE }),
-      d("f", "21:45", "22:35", "🤝 Free time with friends", "🤝 وقت حر مع الصحاب", { cat: "friends", on: [4], anc: EVE }),
-      d("f", "21:45", "22:35", "👨‍👩‍👧 Free time with the family", "👨‍👩‍👧 وقت حر مع العيلة", { cat: "family", on: [2], anc: EVE }),
-      d("f", "22:05", "22:35", "👨‍👩‍👧 Free time with the family", "👨‍👩‍👧 وقت حر مع العيلة", { cat: "family", on: [5], anc: { after: "isha", from: "22:05", to: "22:35" } })
+      d("f", "19:20", "22:35", "💑 Free time with my wife, phone away", "💑 وقت حر مع مراتي، والموبايل بعيد", { cat: "wife", on: [0], anc: { free: 1 } }),
+      d("f", "21:45", "22:35", "💑 Free time with my wife, phone away", "💑 وقت حر مع مراتي، والموبايل بعيد", { cat: "wife", on: [1, 3, 6], anc: { free: 1 } }),
+      d("f", "21:45", "22:35", "🤝 Free time with friends", "🤝 وقت حر مع الصحاب", { cat: "friends", on: [4], anc: { free: 1 } }),
+      d("f", "21:45", "22:35", "👨‍👩‍👧 Free time with the family", "👨‍👩‍👧 وقت حر مع العيلة", { cat: "family", on: [2], anc: { free: 1 } }),
+      d("f", "22:05", "22:35", "👨‍👩‍👧 Free time with the family", "👨‍👩‍👧 وقت حر مع العيلة", { cat: "family", on: [5], anc: { free: 1 } })
     ],
     days: {
       // block 1: 14:45 – 18:50 (3 h 35, Asr and Maghrib out) · block 2 after Isha: 19:20 – 21:45 (2 h 25)
