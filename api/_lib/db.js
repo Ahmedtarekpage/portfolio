@@ -287,6 +287,9 @@ async function migrate(sql) {
   )`;
   // anti-perfectionist mode: count 75% of the full weekly x weeks target as "done"
   await sql`ALTER TABLE quarters ADD COLUMN IF NOT EXISTS anti_perfectionist BOOLEAN NOT NULL DEFAULT false`;
+  // owner, 2026-12-22: "make the first quarter start from 1st January". One time: the quarter that runs over
+  // 1 Jan 2027 and was made before this day starts on 1 Jan (its end and everything in it stay as they are).
+  await sql`UPDATE quarters SET start_date = '2027-01-01' WHERE start_date < '2027-01-01' AND end_date >= '2027-01-01' AND created_at < '2026-12-23'`;
   await sql`CREATE TABLE IF NOT EXISTS quarter_categories (
     id SERIAL PRIMARY KEY,
     quarter_id INTEGER NOT NULL REFERENCES quarters(id) ON DELETE CASCADE,

@@ -351,7 +351,8 @@
   // Calendar or into the Today tab for an earlier day
   // owner, 2026-11-27: the plan starts on Monday 30 Nov. Before it a day has no plan; as the one exception the
   // "Tomorrow" button opens that first day, so it can be planned ahead as if it were tomorrow.
-  var PLAN_START = "2026-12-21";   // (owner, 2026-12-15: "delete all data and make me start from next Monday") Mon 21 Dec
+  var PLAN_START = "2027-01-01";   // (owner, 2026-12-22: "in Time start from 1st January, nothing before") Fri 1 Jan 2027
+  // (before: Mon 21 Dec 2026, owner 2026-12-15: "delete all data and make me start from next Monday")
   // (before: Mon 14 Dec, owner 2026-12-07; Mon 7 Dec and Fri 4 Dec before that)
   // days before the start that still run something: Sat 5 Dec is planning only (owner, 2026-12-04: "plan only, the exception")
   var PRE = {};
@@ -1630,8 +1631,8 @@
   var HT_PART = [["office", 24], ["content", 10.75], ["product", 4.08], ["system", 6.33], ["learn", 6]];
   var HT = HT_PART;
   /* targets a week for the mode in use: part-time keeps its own rows; the others come from the plan's hours a day × 6 */
-  function htNow() {
-    var m = modeOf(), md = MODES.filter(function (x) { return x.k === m; })[0];
+  function htNow(m) {
+    m = m || modeOf(); var md = MODES.filter(function (x) { return x.k === m; })[0];
     var h = phaseHours(md.p), r = [], nd = WK.filter(function (d) { return d !== offDay(); }).length;
     if (+h.job) r.push([m === "full" ? "fulljob" : "office", (+h.job || 0) * nd]);
     r.push(["bizall", (+h.biz || 0) * nd, ["product", "system", "plan", "biz"]], ["content", (+h.brand || 0) * nd], ["learn", (+h.learn || 0) * nd]);
@@ -1666,6 +1667,211 @@
       '<tr class="wkh__total"><th>' + esc(T("Total", "المجموع")) + "</th>" + WK.map(function (n) { return "<td>" + h(dayTot[n]) + "</td>"; }).join("") +
       '<td class="wkh__sum' + mark(all, goal) + '">' + h(all) + "</td><td>" + h(goal * 60) + "</td></tr></tbody></table></div>" +
       '<p class="muted">' + esc(T("Hours (h:mm) from the week's blocks, prayer time not counted. Green: on target.", "الساعات (ساعة:دقيقة) من بلوكات الأسبوع، من غير وقت الصلاة. الأخضر: مظبوط على الهدف.")) + "</p></section>";
+  }
+  /* The day after the essentials (owner, 2026-12-22): "sleep 6:30, up by Fajr; free time one hour after Isha;
+     Islamic 30 min a prayer with the iqama, 2.5 h a day; fitness 1.5 h, 3 gym days and sport on the weekend;
+     food 3 meals of 30 min; wife, family and friends inside the free hours; the weekend is all off; getting
+     ready and the way 30 min each way. I want to see, by my situation and day, how many hours are left."
+     The essentials are fixed (ESS); a gym day is a work day with a fitness block in the week; the way to work
+     was dropped (owner, later the same day). What is left is set against the plan's hours.
+     Free time (owner, same day): "from one hour after Isha until the time of sleeping", so it follows the
+     prayer times: bed = that day's Fajr − 6:30, free = bed − (Isha + 1.5 h). */
+  // owner, 2026-12-22 (later): no "getting ready & the way" row; free time starts 1.5 h after Isha
+  var ESS = { sleep: 390, deen: 150, food: 90, afterIsha: 90, fitness: 90 };
+  function restTable() {
+    var h = function (m) { var neg = m < 0; m = Math.abs(Math.round(m)); if (!m) return "–"; var H = Math.floor(m / 60), M = m % 60; return (neg ? "−" : "") + H + ":" + ("0" + M).slice(-2); };
+    var md = modeOf(), off = offDay(), work = WK.filter(function (d) { return d !== off; });
+    var plan = htNow(md).reduce(function (a, r) { return a + r[1]; }, 0) * 60 / work.length;
+    var gymOn = function (n) { return (W.days[tpl(n)] || []).concat(W.myday.filter(function (x) { return onDay(x, n); })).some(function (x) { return catOf(x) === "fitness"; }); };
+    var col = {};
+    WK.forEach(function (n) {
+      var isOff = n === off, c = { sleep: ESS.sleep, deen: ESS.deen, food: ESS.food, fitness: isOff || gymOn(n) ? ESS.fitness : 0 };
+      var used = c.sleep + c.deen + c.food + c.fitness;
+      var Pn = prayers(n), bedN = (Pn[0].at - ESS.sleep + 1440) % 1440;
+      c.free = isOff ? 1440 - used : Math.max(0, bedN - (Pn[4].at + ESS.afterIsha)); c.ess = used + (isOff ? 0 : c.free);
+      // owner: "if the time left is 9:20, make it 9" — down to the half hour; the cut minutes are slack
+      c.raw = isOff ? 0 : 1440 - c.ess; c.left = Math.floor(c.raw / 30) * 30; c.slack = c.raw - c.left; c.plan = isOff ? 0 : plan; c.spare = isOff ? 0 : c.left - plan; c.off = isOff;
+      col[n] = c;
+    });
+    var sum = function (k) { return WK.reduce(function (a, n) { return a + col[n][k]; }, 0); };
+    var PT = prayers(todayDow()), fajr = PT[0].at, bed = (fajr - ESS.sleep + 1440) % 1440, freeAt = PT[4].at + ESS.afterIsha;
+    var ROWS = [
+      ["sleep", "😴", T("Sleep · up by Fajr", "نوم · بتصحى الفجر")],
+      ["deen", "🕌", T("Islamic · 5 × 30 min with iqama", "دين · 5 × نص ساعة بالإقامة")],
+      ["food", "🍽️", T("Food · 3 meals × 30 min", "أكل · 3 وجبات × نص ساعة")],
+      ["free", "🌿", T("Free · 1.5 h after Isha until bed · partner, family, friends", "حر · من بعد العشا بساعة ونص لحد النوم · شريك الحياة والعيلة والصحاب")],
+      ["fitness", "🏋️", T("Fitness · gym days + sport on the day off", "رياضة · أيام الجيم + رياضة يوم الإجازة")]
+    ];
+    var head = WK.map(function (n) { return '<th class="' + (n === todayDow() ? "is-today" : "") + '">' + esc(T(DAY[n].en, DAY[n].ar)) + (col[n].off ? "<small>" + esc(T("off", "إجازة")) + "</small>" : col[n].fitness ? "<small>🏋️</small>" : "") + "</th>"; }).join("");
+    var line = function (cls, cat, label, k, week, perDay) {
+      return '<tr class="' + cls + '"' + (cat ? ' style="--cat:' + cat + '"' : "") + "><th>" + label + "</th>" +
+        WK.map(function (n) { return "<td" + (k === "spare" && col[n][k] < 0 ? ' class="is-short"' : "") + ">" + (col[n].off && /left|plan|spare|slack/.test(k) ? esc(T("off", "إجازة")) : h(col[n][k])) + "</td>"; }).join("") +
+        '<td class="wkh__sum' + (k === "spare" && /^−/.test(week) ? " is-short" : "") + '">' + week + "</td><td" + (k === "spare" && /^−/.test(perDay) ? ' class="is-short"' : "") + ">" + perDay + "</td></tr>";
+    };
+    var left = sum("left"), planW = plan * work.length, spare = left - planW;
+    return '<section class="wkh wkr wlight"><h3>⏳ ' + esc(T("Your day after the essentials", "يومك بعد الأساسيات")) + "</h3>" +
+      '<p class="wkr__sum">' + esc(T("Left for work this week: " + h(left) + " h · your plan asks " + h(planW) + " h · ", "فاضل للشغل في الأسبوع: " + h(left) + " ساعة · خطتك بتطلب " + h(planW) + " · ")) +
+        '<b class="' + (spare >= 0 ? "is-ok" : "is-short") + '">' + esc(spare === 0 ? T("exactly on target", "مظبوط على الخطة") : spare > 0 ? T(h(spare) + " h spare", "زيادة " + h(spare)) : T(h(-spare) + " h short", "ناقص " + h(-spare))) + "</b></p>" +
+      '<div class="wkh__scroll"><table><thead><tr><th></th>' + head + "<th>" + esc(T("Week", "الأسبوع")) + "</th><th>" + esc(T("Work day", "يوم الشغل")) + "</th></tr></thead><tbody>" +
+      ROWS.map(function (r) {
+        var cc = CAT[r[0] === "free" ? "rest" : r[0]];
+        return line("", cc.c, esc(r[1] + " " + r[2]), r[0], h(sum(r[0])), h(work.reduce(function (a, n) { return a + col[n][r[0]]; }, 0) / work.length));
+      }).join("") +
+      line("wkh__total", "", esc(T("Essentials", "مجموع الأساسيات")), "ess", h(sum("ess")), h(work.reduce(function (a, n) { return a + col[n].ess; }, 0) / work.length)) +
+      line("wkr__slack", "", "🛟 " + esc(T("Slack (to the half hour)", "احتياطي (للتقريب لنص ساعة)")), "slack", h(sum("slack")), h(sum("slack") / work.length)) +
+      line("wkr__left", "var(--ac)", "⏳ " + esc(T("Left for work (½ h)", "فاضل للشغل (لأقرب نص ساعة)")), "left", h(left), h(left / work.length)) +
+      line("wkr__plan", "", esc(T("Your plan asks", "خطتك بتطلب")), "plan", h(planW), h(plan)) +
+      line("wkr__spare", "", esc(T("Spare (+) or short (−)", "زيادة (+) أو ناقص (−)")), "spare", h(spare), h(spare / work.length)) +
+      "</tbody></table></div>" +
+      '<p class="muted">' + esc(T("Essentials (h:mm). Today: free from " + ap(hhmm(freeAt)) + " (Isha + 1:30), bed by " + ap(hhmm(bed)) + " (Fajr " + ap(hhmm(fajr)) + " − 6:30). Free time follows the prayer times. A gym day is a work day with a fitness block in your week.",
+        "الأساسيات (ساعة:دقيقة). النهارده: الوقت الحر من " + ap(hhmm(freeAt)) + " (العشا + ساعة ونص)، وتنام " + ap(hhmm(bed)) + " (الفجر " + ap(hhmm(fajr)) + " − 6:30). الوقت الحر بيتغير مع مواعيد الصلاة. يوم الجيم هو يوم شغل فيه بلوك رياضة في أسبوعك.")) + "</p></section>" +
+      MODES.map(function (m) { return splitTable(m, col, h); }).join("");
+  }
+  /* The time left, shared out (owner, 2026-12-22): "time has to be exact as it's left, in the same ratios as
+     part-time, full-time or business; the job on every day except the day off, learning too; one focus a day,
+     business or media; cards, light". Then: "in media we have idea, script, shoot, edit, schedule; business is
+     good product (fix or feature) and good system (develop the system, operations): do the hours and days for
+     that; if focused on business, make media higher than business".
+     Per situation and work day: the job and learning take their plan share of the day's left time (to the half
+     hour, learning at least 30 min); the rest of the day is ONE focus. The number of business and media days
+     follows their plan ratio (in Business, media is given the larger share), spread over the week; media days
+     walk the stages in order, business days the product then the system steps. Every day adds up exactly. */
+  var R30 = function (x) { return Math.round(x / 30) * 30; };
+  /* Then: "product fix and features the same day; operations and the system another day; a whole day for
+     distributing is a lot: make series days so I focus on making videos and publishing". Business has two days'
+     kinds; media days make one series of videos from the ideas to publishing, publishing riding on the last edit. */
+  var ST = {
+    product: ["🛠️", "Product: fix · feature", "المنتج: تصليح · ميزة"],
+    system: ["⚙️", "System: develop · operations", "السيستم: تطوير · تشغيل"],
+    both: ["🛠️", "Product + system", "المنتج + السيستم"],
+    script: ["✍️", "Series: ideas · scripts", "السلسلة: أفكار · سكريبتات"],
+    shoot: ["🎥", "Series: shoot", "السلسلة: تصوير"],
+    edit: ["🎬", "Series: edit", "السلسلة: مونتاج"],
+    shootEdit: ["🎬", "Series: shoot · edit · publish", "السلسلة: تصوير · مونتاج · نشر"],
+    publish: ["📣", "Series: edit · publish", "السلسلة: مونتاج · نشر"],
+    all: ["📼", "Series: script · shoot · edit · publish", "السلسلة: سكريبت · تصوير · مونتاج · نشر"]
+  };
+  /* "Make the days like the product desk: fix on Saturday, the same rule". The week lives in the desk's own
+     document, so its settings are here: the desk's fix day is always the product day (when it is a work day). */
+  function deskSet() { var st = (doc && doc.settings) || {}; return { fixDay: st.fixDay == null ? 6 : +st.fixDay, fixHours: +st.fixHours || 6 }; }
+  // business days: the desk's fix day is product; the rest alternate system, product…
+  function bizSteps(k, fixOn) {
+    if (k <= 0) return [];
+    if (k === 1) return [fixOn ? ST.product : ST.both];
+    var out = [ST.product]; for (var i = 1; i < k; i++) out.push(i % 2 ? ST.system : ST.product);
+    return out;
+  }
+  // media days, in order, one series: ideas and scripts → shoot → edit → edit and publish (more days: more shoot and edit)
+  function mediaSteps(k) {
+    if (k <= 0) return [];
+    if (k === 1) return [ST.all];
+    if (k === 2) return [ST.script, ST.shootEdit];
+    if (k === 3) return [ST.script, ST.shoot, ST.publish];
+    var mid = []; for (var i = 0; i < k - 2; i++) mid.push(i % 2 ? ST.edit : ST.shoot);
+    return [ST.script].concat(mid, [ST.publish]);
+  }
+  var JOB_MIN = { part: 240, full: 480, biz: 0 };
+  // owner, same day: "full-time has 2 days off (Saturday is the extra one); part-time 1": no job on these days,
+  // the whole day goes to learning and the day's focus
+  var JOB_OFF = { full: [6] };
+  function shareOut(md, col) {
+    var p = JSON.parse(JSON.stringify(phaseHours(md.p)));
+    // owner, 2026-12-22: "in part-time, full-time and business, make it 2/3 media and 1/3 business between them"
+    var bm = (+p.biz || 0) + (+p.brand || 0); p.biz = bm / 3; p.brand = bm * 2 / 3;
+    var all = ["job", "biz", "brand", "learn"].reduce(function (a, k) { return a + (+p[k] || 0); }, 0);
+    var days = WK.filter(function (n) { return !col[n].off; }), out = {};
+    days.forEach(function (n) {
+      // owner, 2026-12-22: "part-time is 4 h, full-time 8 h" a day; learning takes its share of what is left after the job
+      var L = col[n].left, noJob = (JOB_OFF[md.k] || []).indexOf(n) > -1;
+      var job = noJob ? 0 : Math.min(L, JOB_MIN[md.k] != null ? JOB_MIN[md.k] : R30(L * (+p.job || 0) / all));
+      var rest3 = (+p.learn || 0) + (+p.biz || 0) + (+p.brand || 0), learn = +p.learn ? Math.min(L - job, Math.max(30, R30((L - job) * p.learn / rest3))) : 0;
+      out[n] = { job: job, learn: learn, biz: 0, brand: 0, free: L - job - learn, steps: null, noJob: noJob };
+    });
+    /* owner, 2026-12-22: "media 2/3 and business 1/3", in hours, in every situation. Every way of making whole
+       days business is tried; the desk's fix day may instead carry just enough business (fixes) and the rest of it
+       media. Best = closest to a third, then: the fix day is business, no day shared, fewer business days. */
+    var pb = +p.biz || 0, pm = +p.brand || 0, nd = days.length, fx = deskSet(), fi = days.indexOf(fx.fixDay);
+    var free = days.map(function (n) { return out[n].free; }), pool = free.reduce(function (a, x) { return a + x; }, 0);
+    var target = pb + pm ? pool * pb / (pb + pm) : 0, best = null;
+    for (var mask = 0; mask < (1 << nd); mask++) {
+      var nb = 0, sum = 0, bizFix = -1;
+      for (var i = 0; i < nd; i++) if (mask & (1 << i)) { nb++; if (i !== fi) sum += free[i]; }
+      var hasFix = fi > -1 && (mask & (1 << fi));
+      if (pm && nb === nd) continue;            // keep at least one media day
+      if (pb && !nb) continue;
+      var opts = [];
+      if (hasFix) {
+        opts.push({ biz: sum + free[fi], split: 0 });
+        var part = Math.max(30, Math.min(free[fi] - 30, R30(target - sum)));
+        if (part > 0 && part < free[fi]) opts.push({ biz: sum + part, split: part });
+      } else opts.push({ biz: sum, split: 0 });
+      opts.forEach(function (o) {
+        var cost = Math.abs(o.biz - target) + (fi > -1 && !hasFix ? 60 : 0) + (o.split ? 31 : 0) + nb * 0.01;
+        if (!best || cost < best.cost) best = { cost: cost, mask: mask, split: o.split };
+      });
+    }
+    var isBiz = days.map(function (n, i) { return !!(best && (best.mask & (1 << i))); });
+    var nbz = isBiz.filter(Boolean).length, fixOn = fi > -1 && isBiz[fi];
+    var bAll = bizSteps(nbz, fixOn), bSteps = bAll.slice(fixOn ? 1 : 0), mSteps = mediaSteps(nd - nbz + (best && best.split ? 1 : 0)), bi = 0, mi = 0;
+    days.forEach(function (n, i) {
+      var d = out[n];
+      if (isBiz[i] && i === fi && best.split) { d.biz = best.split; d.brand = d.free - best.split; d.kind = "mix"; d.fix = true; d.steps = [bAll[0], mSteps[mi++]]; }
+      else if (isBiz[i]) { d.biz = d.free; d.kind = "biz"; d.steps = [fixOn && i === fi ? bAll[0] : bSteps[bi++]]; d.fix = fixOn && i === fi; }
+      else { d.brand = d.free; d.kind = "brand"; d.steps = [mSteps[mi++]]; }
+      delete d.free;
+    });
+    return { by: out, days: days, p: p, all: all, fix: fx };
+  }
+  var SHARED = {}; // the last share-out per situation: Today and the desk read it
+  function splitTable(md, col, h) {
+    var S = shareOut(md, col); SHARED[md.k] = S; if (md.k === modeOf()) setTimeout(syncTimePlan, 0); var cat = { job: md.k === "full" ? "fulljob" : "office", biz: "bizall", brand: "content", learn: "learn" };
+    var keys = ["job", "biz", "brand", "learn"].filter(function (k) { return +S.p[k] > 0; });
+    var tot = {}; keys.forEach(function (k) { tot[k] = S.days.reduce(function (a, n) { return a + S.by[n][k]; }, 0); });
+    var week = keys.reduce(function (a, k) { return a + tot[k]; }, 0);
+    var nm = function (k) { var c = CAT[cat[k]]; return c.ico + " " + (k === "biz" ? T("Business", "بيزنس") : k === "brand" ? T("Media", "ميديا") : T(c.en, c.ar).replace(/ ·.*| \(.*/, "")); };
+    // steps of one side share their prefix once: "🛠️ Product: fix · feature"
+    var stepName = function (st) {
+      var names = st.map(function (x) { return T(x[1], x[2]); }), pre = /^[^:]+: /.exec(names[0]);
+      if (pre && names.every(function (x) { return x.indexOf(pre[0]) === 0; })) return st[0][0] + " " + pre[0] + names.map(function (x) { return x.slice(pre[0].length); }).join(" · ");
+      return st.map(function (x, i) { return x[0] + " " + names[i]; }).join(" + ");
+    };
+    return '<section class="wlight wcards"><div class="wcards__head"><h3>' + md.ico + " " + esc(T(md.en, md.ar)) + "</h3>" +
+      '<div class="wcards__chips">' + keys.map(function (k) { return '<span style="--cat:' + CAT[cat[k]].c + '">' + esc(nm(k)) + " <b>" + h(tot[k]) + "</b><small>" + Math.round(tot[k] / Math.max(1, week) * 100) + "%</small></span>"; }).join("") +
+      // a day off from the job: its job hours go to the projects, said once at the top
+      (function () { var off = S.days.filter(function (n) { return S.by[n].noJob; }); if (!off.length || !JOB_MIN[md.k]) return "";
+        return '<span class="wcards__extra">🏖 ' + esc(off.map(function (n) { return T(DAY[n].en, DAY[n].ar); }).join(" · ") + T(" off the job: +", " إجازة من الوظيفة: +") + h(JOB_MIN[md.k] * off.length) + T(" for your projects", " لمشاريعك")) + "</span>"; })() +
+      '<span class="wcards__all">' + esc(T("Week ", "الأسبوع ")) + "<b>" + h(week) + "</b></span></div></div>" +
+      '<div class="wcards__grid">' + WK.map(function (n) {
+        var head = '<div class="wday__top"><b>' + esc(T(DAY[n].en, DAY[n].ar)) + "</b>" + (n === todayDow() ? '<i class="wday__today">' + esc(T("today", "النهارده")) + "</i>" : "") + "</div>";
+        if (col[n].off) return '<div class="wday wday--off">' + head + '<p class="wday__focus">🌴 ' + esc(T("Day off · all free", "إجازة · كله حر")) + "</p></div>";
+        var d = S.by[n], focus = d.kind === "mix" ? "🔀 " + T("Fixes first, then media", "التصليح الأول وبعدين ميديا") : d.kind === "biz" ? CAT.bizall.ico + " " + T("Business day", "يوم بيزنس") : CAT.content.ico + " " + T("Media day", "يوم ميديا");
+        return '<div class="wday wday--' + d.kind + (d.kind === "mix" ? " wday--mixed" : "") + '">' + head + (d.noJob ? '<p class="wday__desk wday__nojob">🏖 ' + esc(T("Off from the job", "إجازة من الوظيفة")) + "</p>" : "") + (d.fix ? '<p class="wday__desk" title="' + esc(T("The product desk's fix day", "يوم التصليح في مكتب المنتجات")) + '">🗂 ' + esc(T("Desk fix day", "يوم التصليح في الـ Desk")) + (d.biz < S.fix.fixHours * 60 ? " · " + esc(T("the desk plans " + h(S.fix.fixHours * 60), "الـ Desk مخطط " + h(S.fix.fixHours * 60))) : "") + "</p>" : "") + (d.steps ? '<p class="wday__name">' + esc(stepName(d.steps)) + "</p>" : "") + '<p class="wday__focus">' + esc(focus) + "</p>" +
+          '<div class="wday__bar">' + keys.filter(function (k) { return d[k]; }).map(function (k) { return '<i style="flex:' + d[k] + ";background:" + CAT[cat[k]].c + '"></i>'; }).join("") + "</div>" +
+          "<ul>" + keys.filter(function (k) { return d[k]; }).map(function (k) { return '<li style="--cat:' + CAT[cat[k]].c + '"><span>' + esc(nm(k)) + "</span><b>" + h(d[k]) + "</b></li>"; }).join("") + "</ul>" +
+          '<p class="wday__sum">' + esc(T("Work ", "شغل ")) + "<b>" + h(col[n].left) + "</b></p></div>";
+      }).join("") + "</div></section>";
+  }
+  /* "Make me able to see the hours in Time": today's share of the plan, on the Today tab. And for the product desk,
+     what Time leaves for its fix day (in the situation in use) is written beside the week in the shared document as
+     doc.timePlan; the desk only shows it and changes its own fix-day hours when the owner taps "Use it". */
+  function planToday() {
+    if (!SHARED[modeOf()]) { try { restTable(); } catch (e) { return ""; } }
+    var S = SHARED[modeOf()], n = todayDow(); if (!S) return "";
+    var md = MODES.filter(function (m) { return m.k === modeOf(); })[0], cat = { job: md.k === "full" ? "fulljob" : "office", biz: "bizall", brand: "content", learn: "learn" };
+    var h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
+    var d = S.by[n];
+    if (!d) return '<p class="tdy-planline">🌴 ' + esc(T("Day off today: all free", "النهارده إجازة: كله حر")) + "</p>";
+    var step = (d.steps || []).map(function (x) { return x[0] + " " + T(x[1], x[2]); }).join(" + ");
+    return '<p class="tdy-planline"><b>📊 ' + esc(T("Today's plan", "خطة النهارده")) + (step ? " · " + esc(step) : "") + "</b>" +
+      ["job", "biz", "brand", "learn"].filter(function (k) { return d[k]; }).map(function (k) { var c = CAT[cat[k]]; return '<span style="--cat:' + c.c + '">' + c.ico + " " + esc(k === "biz" ? T("Business", "بيزنس") : k === "brand" ? T("Media", "ميديا") : T(c.en, c.ar).replace(/ ·.*| \(.*/, "")) + " <b>" + h(d[k]) + "</b></span>"; }).join("") + "</p>";
+  }
+  function syncTimePlan() {
+    var S = SHARED[modeOf()]; if (!S || !doc || rev === "offline") return;
+    var fx = deskSet(), d = S.by[fx.fixDay];
+    var v = { mode: modeOf(), fixDay: fx.fixDay, fixMin: d ? d.biz : 0 };
+    var o = doc.timePlan || {};
+    if (o.mode === v.mode && o.fixDay === v.fixDay && o.fixMin === v.fixMin) return;
+    v.at = Date.now(); doc.timePlan = v; bsave();
   }
   // Weekend: Auto (from where you are) · Friday · Sunday
   /* 🧭 Mode wizard (owner, 2026-12-15): picking a mode asks first, then builds the week step by step:
@@ -2204,7 +2410,7 @@
     var vd = dayAt(viewOff);
     var fd0 = new Date(PLAN_START + "T12:00:00"), firstDay = { en: DAY[fd0.getDay()].en, ar: DAY[fd0.getDay()].ar, d: fd0.getDate() + " " + fd0.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }) };
     var dayName = viewOff > 1 && viewOff === planOff() ? "🌙 " + T("Tomorrow · first day of the plan", "بكرة · أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
-    var asD = asOf(vd), asTag = iso(vd) < PLAN_START && !before(iso(vd)) ? ' <b class="day-as">🧭 ' + esc(T("Planning only · the full plan starts Mon 7 Dec", "تخطيط بس · الخطة كلها تبدأ الاتنين 7 ديسمبر")) + "</b>" : asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
+    var asD = asOf(vd), asTag = iso(vd) < PLAN_START && !before(iso(vd)) ? ' <b class="day-as">🧭 ' + esc(T("Planning only · the full plan starts " + firstDay.en + " " + firstDay.d, "تخطيط بس · الخطة كلها تبدأ " + firstDay.ar + " " + firstDay.d)) + "</b>" : asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
     // what the old "From My week…" bar said; it lives in ⋯ now, with Edit the week and the calendars
     var barTxt = (viewOff < 0
         ? (ov ? T("✎ This day had its own changes · ✓ " + doneN + " done", "✎ اليوم ده كان متعدّل · ✓ " + doneN + " خلص") : T("This day as it was in My week (nothing ticked)", "اليوم ده زي ما كان في أسبوعي (مفيش حاجة متعلّم عليها)"))
@@ -2280,9 +2486,9 @@
     host.innerHTML = (tday
       // Today (2026-12-21): the day line, Now, quick add, one line of chips, then straight to the plan;
       // the analytics stay under the day. Plan vs real for weeks and the adhan settings are in ⋯.
-      ? headToday + tdyChips() + inboxBox(P) + '<div class="tdy-plan">' + strip + secs + "</div>" + timePanel()
+      ? headToday + tdyChips() + planToday() + inboxBox(P) + '<div class="tdy-plan">' + strip + secs + "</div>" + timePanel()
       : '<div class="card__head week__head"><h2>🗓️ ' + esc(T("My week", "أسبوعي")) + '</h2><span class="muted week__status">' + esc(status) + "</span></div>" +
-      modeSwitch() + weekendSwitch() + hoursTable() +
+      modeSwitch() + weekendSwitch() + hoursTable() + restTable() +
       jobsCard() +
       // (owner, 2026-12-07) the job-hunt numbers line is gone: the 72 h week has no job-hunt block
       '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" +

@@ -1362,7 +1362,7 @@
   function dial(label, key, val, unit, min, max, stepBy) {
     var b = function (sign, d, off) { return '<button type="button" class="desk-wiz__pm desk-wiz__pm--sm" data-set="' + key + '" data-d="' + d + '" data-min="' + min + '" data-max="' + max + '" aria-label="' + esc(label + " " + sign) + '"' + (off ? " disabled" : "") + ">" + sign + "</button>"; };
     return '<div class="desk-set__row"><span class="desk-set__label">' + esc(label) + '</span><div class="desk-dial" dir="ltr">' + b("−", -stepBy, val - stepBy < min) +
-      '<span class="desk-dial__face"><b>' + pad(val) + "</b><small>" + esc(unit) + "</small></span>" + b("+", stepBy, val + stepBy > max) + "</div></div>";
+      '<span class="desk-dial__face"><b>' + (val % 1 ? String(val) : pad(val)) + "</b><small>" + esc(unit) + "</small></span>" + b("+", stepBy, val + stepBy > max) + "</div></div>";
   }
 
   /** The whole path of an item as a picture (owner, 2026-12-22: "add this flow so I can see"); numbers come from the live settings. */
@@ -1388,10 +1388,23 @@
       "</details>";
   }
 
+  /* What /time leaves for the fix day (owner, 2026-12-22: "apply this for time and the product desk"). /time writes
+     doc.timePlan beside the week; the desk shows it, and only changes its own fix-day hours when the owner taps
+     "Use it" (nothing moves between pages without his approval). */
+  function timePlanHtml(s) {
+    var tp = S.timePlan; if (!plainObj(tp) || !(+tp.fixMin > 0)) return "";
+    // plain hours here: hours() turns anything longer than a fix day into days
+    var hours = function (x) { var H = Math.floor(x), M = Math.round((x - H) * 60); return T(H + " h" + (M ? " " + M + " min" : ""), H + " س" + (M ? " " + M + " د" : "")); };
+    var hrs = Math.round(+tp.fixMin / 30) / 2, same = +s.fixHours === hrs, mode = { part: T("part-time", "البارت تايم"), full: T("full-time", "الفول تايم"), biz: T("business", "البيزنس") }[tp.mode] || "";
+    var dn = [T("Sunday", "الأحد"), T("Monday", "الاتنين"), T("Tuesday", "التلات"), T("Wednesday", "الأربع"), T("Thursday", "الخميس"), T("Friday", "الجمعة"), T("Saturday", "السبت")][+tp.fixDay] || "";
+    return '<div class="card desk-tplan"><p>⏳ ' + esc(T("From Time (" + mode + "): your fix day, " + dn + ", has " + hours(hrs) + " for fixes. The desk plans " + hours(s.fixHours) + ".", "من صفحة Time (" + mode + "): يوم التصليح، " + dn + "، فيه " + hours(hrs) + " للتصليح. الـ Desk مخطط " + hours(s.fixHours) + ".")) + "</p>" +
+      (same ? '<p class="muted">✓ ' + esc(T("They match.", "متطابقين.")) + "</p>" : '<button type="button" class="btn btn--primary btn--sm" data-usetime="' + hrs + '">' + esc(T("Use " + hours(hrs), "استخدم " + hours(hrs))) + "</button>") + "</div>";
+  }
+
   function paintRules() {
     var s = S.settings;
     var days = [T("Sunday", "الأحد"), T("Monday", "الاتنين"), T("Tuesday", "التلات"), T("Wednesday", "الأربع"), T("Thursday", "الخميس"), T("Friday", "الجمعة"), T("Saturday", "السبت")];
-    return flowHtml(s, days) +
+    return timePlanHtml(s) + flowHtml(s, days) +
       '<div class="card"><div class="card__head"><h2>' + esc(T("The rules", "القواعد")) + "</h2></div>" +
       '<ol class="desk-rules">' +
       "<li>" + esc(T("Stops payment, sign-in or loses data: fixed the same day, on any product.", "بيوقف الدفع أو الدخول أو بيضيّع بيانات: يتصلح نفس اليوم في أي منتج.")) + "</li>" +
@@ -2942,6 +2955,10 @@
       save(); sfx("tap"); return render();
     }
     if (t.closest("#btnNotify")) { Notification.requestPermission().then(function () { maybeNotify(); render(); }); return; }
+    if ((el = t.closest("[data-usetime]"))) {
+      S.settings.fixHours = +el.getAttribute("data-usetime");
+      save(); render(); sfx("tap"); toast(T("Fix day set to " + hours(S.settings.fixHours) + ", from Time.", "يوم التصليح بقى " + hours(S.settings.fixHours) + "، من صفحة Time.")); return;
+    }
     if ((el = t.closest("[data-startfrom]"))) {
       S.settings.startFrom = el.getAttribute("data-startfrom");
       save(); render(); sfx("tap"); return;

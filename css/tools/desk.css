@@ -1336,3 +1336,5 @@ span.desk-ava { display: inline-grid; place-items: center; color: #fff; font: 80
 .desk-flow__arrow { text-align: center; color: var(--ac, #ffb62e); font-size: 22px; line-height: 1; margin: 6px 0; }
 .desk-flow__row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 @media (max-width: 720px) { .desk-flow__row { grid-template-columns: 1fr; } }
+.desk-tplan { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border: 2px dashed var(--ac, #ffb62e); }
+.desk-tplan p { margin: 0; }
