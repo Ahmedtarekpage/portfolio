@@ -1809,10 +1809,13 @@
     WK.forEach(function (n) {
       // owner, 2026-12-22: "make sure the real timing is the same as my week hours": Islamic time is what the day
       // really holds, the five prayers (30 min, Jumu'ah 35) and the azkar, each minute once
-      var isOff = n === off, c = { sleep: E("sleep"), deen: deenOf(n), food: 3 * E("meal"), fitness: isOff || gymOn(n) ? E("fitness") : 0 };
+      /* sleep as the calendar day really holds it: midnight to waking up, and bed to midnight (bed comes from tomorrow's
+         Fajr, waking from today's), so it is a few minutes off 6:30 and those minutes are not work time */
+      var Pn = prayers(n), bedN = Math.min(1439, prayers((n + 1) % 7)[0].at - E("sleep") + 1440);
+      var wakeN = anchorRows(W.myday.filter(function (x) { return onDay(x, n); }).concat(W.days[tpl(n)] || []), n).reduce(function (a, x) { return x.from && !x._z ? Math.min(a, mins(x.from)) : a; }, Pn[0].from);
+      var isOff = n === off, c = { sleep: wakeN + 1440 - bedN, deen: deenOf(n), food: 3 * E("meal"), fitness: isOff || gymOn(n) ? E("fitness") : 0 };
       var used = c.sleep + c.deen + c.food + c.fitness;
       // bed: 6:30 before the NEXT morning's Fajr, the same as the free-time block on the day itself
-      var Pn = prayers(n), bedN = Math.min(1439, prayers((n + 1) % 7)[0].at - E("sleep") + 1440);
       c.free = isOff ? 1440 - used : Math.max(0, bedN - (Pn[4].at + E("afterIsha"))); c.ess = used + (isOff ? 0 : c.free);
       // owner: "if the time left is 9:20, make it 9" — down to the half hour; the cut minutes are slack
       c.raw = isOff ? 0 : 1440 - c.ess; c.left = Math.floor(c.raw / 30) * 30; c.slack = c.raw - c.left; c.plan = isOff ? 0 : plan; c.spare = isOff ? 0 : c.left - plan; c.off = isOff;
@@ -1821,7 +1824,7 @@
     var sum = function (k) { return WK.reduce(function (a, n) { return a + col[n][k]; }, 0); };
     var PT = prayers(todayDow()), fajr = PT[0].at, bed = (fajr - E("sleep") + 1440) % 1440, freeAt = PT[4].at + E("afterIsha");
     var ROWS = [
-      ["sleep", "😴", T("Sleep · up by Fajr", "نوم · بتصحى الفجر")],
+      ["sleep", "😴", T("Sleep · " + h(E("sleep")) + " a night, up by Fajr (in the day: midnight to waking + bed to midnight)", "نوم · " + h(E("sleep")) + " في الليلة، بتصحى الفجر (في اليوم: من نص الليل للصحيان + من النوم لنص الليل)")],
       ["deen", "🕌", T("Islamic · 5 prayers × " + E("pray") + " min with iqama (Jumu'ah 35) + azkar", "دين · 5 صلوات × " + E("pray") + " دقيقة بالإقامة (الجمعة 35) + الأذكار")],
       ["food", "🍽️", T("Food · 3 meals × " + E("meal") + " min", "أكل · 3 وجبات × " + E("meal") + " دقيقة")],
       ["free", "🌿", T("Free · " + (E("afterIsha") / 60) + " h after Isha until bed · partner, family, friends", "حر · من بعد العشا بـ" + (E("afterIsha") / 60) + " ساعة لحد النوم · شريك الحياة والعيلة والصحاب")],
@@ -1877,7 +1880,7 @@
       ? '<div class="wcards__acts"><button type="button" class="btn btn--ghost btn--sm" data-cards-edit>' + (CARDEDIT ? "✓ " + esc(T("Done", "تمام")) : "✎ " + esc(T("Edit the hours", "عدّل الساعات"))) + "</button>" +
         '<button type="button" class="btn btn--primary btn--sm" data-cards-build>🧩 ' + esc(T("Build my week from these cards", "ابني أسبوعي من الكروت دي")) + "</button>" +
         (W.cardsBak && W.cardsBak.mode === modeOf() ? '<button type="button" class="btn btn--ghost btn--sm" data-cards-undo>↶ ' + esc(T("Back to the week before", "رجّع الأسبوع اللي قبلها")) + "</button>" : "") +
-        '<small class="muted">' + esc(W.cardsAt && W.cardsAt[modeOf()] ? T("Your week follows these cards", "أسبوعك ماشي على الكروت دي") : T("Your days' blocks don't follow these cards yet", "بلوكات أيامك لسه مش ماشية على الكروت دي")) + "</small></div>"
+        realLine() + "</div>"
       : '<p class="muted wcards__peek">' + esc(T("Only a look: your situation now is ", "للفرجة بس: حالتك دلوقتي ")) + esc(T(MODES.filter(function (m) { return m.k === modeOf(); })[0].en, MODES.filter(function (m) { return m.k === modeOf(); })[0].ar)) + "</p>";
     return '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" + sw + html[v] + act;
   }
@@ -1906,11 +1909,21 @@
     return (st ? st + " · " : "") + parts.join(" · ");
   }
   function stepCat(st) { return st === ST.system ? "system" : st === ST.product || st === ST.both ? "product" : "content"; }
+  function realLine() {
+    var rv = realVsCards(), h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
+    var nm = { job: T("Job", "الشغل"), learn: T("Learning", "تعلّم"), biz: T("Business", "بيزنس"), brand: T("Media", "ميديا") };
+    if (rv && !rv.length) return '<small class="wcards__real is-ok">✓ ' + esc(T("Your real days match these cards, minute by minute", "أيامك الحقيقية زي الكروت دي بالدقيقة")) + "</small>";
+    if (!rv) return "";
+    var why = rv.slice(0, 4).map(function (x) { return T(DAY[x.n].en, DAY[x.n].ar) + ": " + x.off.map(function (o) { return nm[o[0]] + " " + h(o[1]) + " / " + h(o[2]); }).join(", ") + (x.meet ? " (" + T("a meeting", "ميعاد") + ")" : ""); }).join(" · ");
+    return '<small class="wcards__real">' + esc(W.cardsAt && W.cardsAt[modeOf()]
+      ? T("Real days off the cards (real / card): ", "أيام مختلفة عن الكروت (الحقيقي / الكارت): ")
+      : T("Your real days don't follow these cards yet (real / card): ", "أيامك الحقيقية لسه مش ماشية على الكروت (الحقيقي / الكارت): ")) + esc(why) + (rv.length > 4 ? " …" : "") + "</small>";
+  }
   function buildFromCards() {
     var S = SHARED[modeOf()]; if (!S) return 0;
     var md = MODES.filter(function (m) { return m.k === modeOf(); })[0], jobCat = md.k === "full" ? "fulljob" : "office";
     var h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
-    W.cardsBak = { mode: modeOf(), days: JSON.parse(JSON.stringify(W.days)), myday: JSON.parse(JSON.stringify(W.myday)), lbl: W.lbl ? JSON.parse(JSON.stringify(W.lbl)) : null };
+    if (!(W.cardsBak && W.cardsBak.mode === modeOf())) W.cardsBak = { mode: modeOf(), days: JSON.parse(JSON.stringify(W.days)), myday: JSON.parse(JSON.stringify(W.myday)), lbl: W.lbl ? JSON.parse(JSON.stringify(W.lbl)) : null };
     var isW = function (x) { return WORK_PART.test(catOf(x)); };
     W.myday = W.myday.filter(function (x) { return !isW(x); });
     var lbl = W.lbl ? JSON.parse(JSON.stringify(W.lbl)) : lblNow(), n0 = 0;
@@ -1951,7 +1964,33 @@
       lbl[k] = { ico: (d.steps && d.steps[0] && d.steps[0][0]) || "📅", fen: stEn.replace(/^[^:]+: /, function (p) { return p; }), far: stAr, len: parts(false) + (stEn ? " · " + stEn : ""), lar: parts(true) + (stAr ? " · " + stAr : "") };
     });
     W.lbl = lbl; W.cardsAt = W.cardsAt || {}; W.cardsAt[modeOf()] = Date.now(); applyLbl();
+    W.cardsSig = W.cardsSig || {}; W.cardsSig[modeOf()] = cardsSig();
     return n0;
+  }
+  /* owner, 2026-12-22: "make sure the real example is the same as my week". What the cards were built from: their
+     hours, the essentials and the prayer times of the week. When any of it moves (an edit, or the prayers walking
+     with the season), a week that follows the cards is built again, so the real days never drift from them. */
+  function cardsSig() {
+    var S = SHARED[modeOf()]; if (!S) return "";
+    return JSON.stringify([S.days.map(function (n) { var d = S.by[n] || {}; return [n, d.job, d.learn, d.biz, d.brand, (d.steps || []).map(function (x) { return x[1]; }).join(), prayers(n).map(function (p) { return p.from + "-" + p.to; }).join()]; }), W.essSet || {}]);
+  }
+  var cardTry = "";
+  function syncCards() {
+    if (!W || !W.cardsAt || !W.cardsAt[modeOf()]) return;
+    var sg = cardsSig(); if (!sg || (W.cardsSig && W.cardsSig[modeOf()] === sg) || sg === cardTry) return;
+    cardTry = sg; buildFromCards(); save(); render();   // once per change, so it can never loop
+  }
+  /* the real days against the cards, minute by minute: what each day's blocks really give each kind of work */
+  function realVsCards() {
+    var S = SHARED[modeOf()]; if (!S) return null;
+    var out = [];
+    S.days.forEach(function (n) {
+      var d = S.by[n]; if (!d) return;
+      var m = dayMinutes(n), real = { job: (m.office || 0) + (m.fulljob || 0), learn: m.learn || 0, biz: (m.product || 0) + (m.system || 0), brand: m.content || 0 };
+      var off = ["job", "learn", "biz", "brand"].filter(function (k) { return Math.abs(real[k] - (d[k] || 0)) > 2; });
+      if (off.length) out.push({ n: n, off: off.map(function (k) { return [k, real[k], d[k] || 0]; }), meet: meetings(n).some(function (p) { return p.kind === "meet"; }) });
+    });
+    return out;
   }
   /* The time left, shared out (owner, 2026-12-22): "time has to be exact as it's left, in the same ratios as
      part-time, full-time or business; the job on every day except the day off, learning too; one focus a day,
@@ -2113,7 +2152,7 @@
   }
   var SHARED = {}; // the last share-out per situation: Today and the desk read it
   function splitTable(md, col, h) {
-    var S = shareOut(md, col); SHARED[md.k] = S; if (md.k === modeOf()) setTimeout(syncTimePlan, 0); var cat = { job: md.k === "full" ? "fulljob" : "office", biz: "bizall", brand: "content", learn: "learn" };
+    var S = shareOut(md, col); SHARED[md.k] = S; if (md.k === modeOf()) setTimeout(function () { syncTimePlan(); syncCards(); }, 0); var cat = { job: md.k === "full" ? "fulljob" : "office", biz: "bizall", brand: "content", learn: "learn" };
     var keys = ["job", "biz", "brand", "learn"].filter(function (k) { return +S.p[k] > 0; });
     var tot = {}; keys.forEach(function (k) { tot[k] = S.days.reduce(function (a, n) { return a + S.by[n][k]; }, 0); });
     var week = keys.reduce(function (a, k) { return a + tot[k]; }, 0);

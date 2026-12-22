@@ -1123,3 +1123,6 @@ html.sheet-open #toast { z-index: 900; }
 .wday li:has(.wday__adj) > span { order: 1; flex: 1 1 0; }
 .wday li:has(.wday__adj) > b { order: 2; }
 .wday li .wday__adj { order: 3; flex-basis: 100%; justify-content: flex-end; margin: 0; }
+.wcards__real { color: var(--mt); flex: 1 1 260px; }
+.wcards__real:not(.is-ok) { color: #b45309; }
+.wcards__real.is-ok { color: #15803d; font-weight: 600; }
