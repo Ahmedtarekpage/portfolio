@@ -410,7 +410,16 @@
       (GC.seen || []).map(function (c) { return "<li>" + esc(c.name) + " · " + (c.err ? "⚠️ " + esc(c.err) : c.n + " " + esc(T("events", "حدث"))) + "</li>"; }).join("") + "</ul>" +
       (GC.evErr ? "<small>⚠️ " + esc(GC.evErr) + "</small>" : "") + "</details>" : "";
     var google = GC.configured && GC.connected && GC.reconnect ? '<a class="btn btn--ghost btn--sm" href="/api/ideas?gcal=connect">' + esc(T("Connect Google again", "اربط جوجل تاني")) + "</a>"
-      : GC.configured && !GC.connected ? '<a class="btn btn--ghost btn--sm" href="/api/ideas?gcal=connect">' + esc(T("Write my day to Google", "اكتب يومي في جوجل")) + "</a>" : "";
+      : GC.configured && !GC.connected ? '<a class="btn btn--primary btn--sm" href="/api/ideas?gcal=connect">📅 ' + esc(T("Connect Google Calendar", "اربط جوجل كالندر")) + "</a>"
+      : GC.connected ? '<span class="gc-chip gc-chip--ok">✓ ' + esc(T("Google Calendar connected: your day is written to 'My day'", "جوجل كالندر مربوط: يومك بيتكتب في 'My day'")) + "</span>"
+      // owner, 2026-12-22: "for Google Calendar I want a button: click and connect". Until the site has its Google
+      // keys, the button says the one-time step that is missing instead of hiding.
+      : '<button type="button" class="btn btn--primary btn--sm" data-gc-setup>📅 ' + esc(T("Connect Google Calendar", "اربط جوجل كالندر")) + "</button>" +
+        (GC.setupOpen ? '<div class="gc-add"><p><b>' + esc(T("One time only: the site needs its Google keys first.", "مرة واحدة بس: الموقع محتاج مفاتيح جوجل الأول.")) + "</b></p><ol>" +
+          "<li>" + esc(T("Open console.cloud.google.com → a new project → APIs → turn on Google Calendar API.", "افتح console.cloud.google.com ← مشروع جديد ← APIs ← شغّل Google Calendar API.")) + "</li>" +
+          "<li>" + esc(T("OAuth consent screen: External, add your own Gmail as a test user.", "شاشة الموافقة OAuth: External، وضيف إيميلك كـ test user.")) + "</li>" +
+          "<li>" + esc(T("Credentials → OAuth client ID → Web application. Redirect URI: https://ahmedtarek.tech/gcal/callback", "Credentials ← OAuth client ID ← Web application. الـ Redirect URI: https://ahmedtarek.tech/gcal/callback")) + "</li>" +
+          "<li>" + esc(T("Put the Client ID and Client secret in Vercel as GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then redeploy. This button then connects in one click.", "حط الـ Client ID والـ Client secret في Vercel باسم GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET، وبعدين انشر تاني. ساعتها الزرار ده بيربط بضغطة.")) + "</li></ol></div>" : "");
     return '<div class="gc-bar' + (feeds.length ? "" : " gc-bar--warn") + '"><span>📅 ' + (feeds.length ? esc(T("My calendars:", "الكالندرات:")) + " " + chips
         : esc(T("Add your Google calendars so their events (Preply, meetings…) show here.", "ضيف كالندرات جوجل بتاعتك عشان مواعيدها (Preply، الاجتماعات…) تظهر هنا."))) + "</span>" +
       '<button type="button" class="btn btn--' + (feeds.length ? "ghost" : "primary") + ' btn--sm" data-feed-add>+ ' + esc(T("Add a calendar", "ضيف كالندر")) + "</button>" +
@@ -1737,7 +1746,75 @@
       "</tbody></table></div>" +
       '<p class="muted">' + esc(T("Essentials (h:mm). Today: free from " + ap(hhmm(freeAt)) + " (Isha + 1:30), bed by " + ap(hhmm(bed)) + " (Fajr " + ap(hhmm(fajr)) + " − 6:30). Free time follows the prayer times. A gym day is a work day with a fitness block in your week.",
         "الأساسيات (ساعة:دقيقة). النهارده: الوقت الحر من " + ap(hhmm(freeAt)) + " (العشا + ساعة ونص)، وتنام " + ap(hhmm(bed)) + " (الفجر " + ap(hhmm(fajr)) + " − 6:30). الوقت الحر بيتغير مع مواعيد الصلاة. يوم الجيم هو يوم شغل فيه بلوك رياضة في أسبوعك.")) + "</p></section>" +
-      MODES.map(function (m) { return splitTable(m, col, h); }).join("");
+      cardsOf(col, h);
+  }
+  /* owner, 2026-12-22: "I have to see a toggle for all of that, below the hours, on my choice now (full-time,
+     part-time…); I can see all, but toggled". The situation in use is shown first; the others are a tap away.
+     "Check my week logic and do it inside Time": the week's own blocks can be built from the cards. */
+  var cardView = null;
+  function cardsOf(col, h) {
+    var html = {}; MODES.forEach(function (m) { html[m.k] = splitTable(m, col, h); });
+    var v = cardView && html[cardView] ? cardView : modeOf();
+    var sw = '<div class="wcards__switch" role="tablist">' + MODES.map(function (m) {
+      return '<button type="button" role="tab" class="wcards__opt' + (m.k === v ? " is-on" : "") + '" data-cardview="' + m.k + '" aria-selected="' + (m.k === v) + '">' + m.ico + " " + esc(T(m.en, m.ar)) +
+        (m.k === modeOf() ? " <small>" + esc(T("· mine now", "· حالتي دلوقتي")) + "</small>" : "") + "</button>";
+    }).join("") + "</div>";
+    var act = v === modeOf()
+      ? '<div class="wcards__acts"><button type="button" class="btn btn--primary btn--sm" data-cards-build>🧩 ' + esc(T("Build my week from these cards", "ابني أسبوعي من الكروت دي")) + "</button>" +
+        (W.cardsBak && W.cardsBak.mode === modeOf() ? '<button type="button" class="btn btn--ghost btn--sm" data-cards-undo>↶ ' + esc(T("Back to the week before", "رجّع الأسبوع اللي قبلها")) + "</button>" : "") +
+        '<small class="muted">' + esc(W.cardsAt && W.cardsAt[modeOf()] ? T("Your week follows these cards", "أسبوعك ماشي على الكروت دي") : T("Your days' blocks don't follow these cards yet", "بلوكات أيامك لسه مش ماشية على الكروت دي")) + "</small></div>"
+      : '<p class="muted wcards__peek">' + esc(T("Only a look: your situation now is ", "للفرجة بس: حالتك دلوقتي ")) + esc(T(MODES.filter(function (m) { return m.k === modeOf(); })[0].en, MODES.filter(function (m) { return m.k === modeOf(); })[0].ar)) + "</p>";
+    return sw + html[v] + act;
+  }
+  /* The week from the cards: on every work day the job, learning and the day's focus (its steps) fill the time
+     that is not an essential or a kept block, in that order: learning, the job, then the focus. Prayers, sleep,
+     food, sport, the morning routine and the free time after Isha are kept as they are; the off day too. */
+  function stepCat(st) { return st === ST.system ? "system" : st === ST.product || st === ST.both ? "product" : "content"; }
+  function buildFromCards() {
+    var S = SHARED[modeOf()]; if (!S) return 0;
+    var md = MODES.filter(function (m) { return m.k === modeOf(); })[0], jobCat = md.k === "full" ? "fulljob" : "office";
+    var h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
+    W.cardsBak = { mode: modeOf(), days: JSON.parse(JSON.stringify(W.days)), myday: JSON.parse(JSON.stringify(W.myday)), lbl: W.lbl ? JSON.parse(JSON.stringify(W.lbl)) : null };
+    var isW = function (x) { return WORK_PART.test(catOf(x)); };
+    W.myday = W.myday.filter(function (x) { return !isW(x); });
+    var lbl = W.lbl ? JSON.parse(JSON.stringify(W.lbl)) : lblNow(), n0 = 0;
+    S.days.forEach(function (n) {
+      var d = S.by[n]; if (!d) return;
+      var k = tpl(n), kept = (W.days[k] || []).filter(function (x) { return !isW(x); });
+      var P = prayers(n), busy = [];
+      anchorRows(W.myday.filter(function (x) { return onDay(x, n); }).concat(kept), n).forEach(function (x) { if (x.from && x.to && !x._z) busy.push([mins(x.from), mins(x.to)]); });
+      P.forEach(function (p) { busy.push([p.from, p.to]); });   // the prayer as the day page draws it, so no scraps are left
+      var start = P[0].from, end = P[4].at + FREE_AFTER_ISHA;
+      busy.sort(function (a, b) { return a[0] - b[0]; });
+      var gaps = [], cur = start;
+      busy.forEach(function (b) { if (b[1] <= cur) return; if (b[0] > cur) gaps.push([cur, Math.min(b[0], end)]); cur = Math.max(cur, b[1]); });
+      if (cur < end) gaps.push([cur, end]);
+      gaps = gaps.filter(function (g) { return g[1] - g[0] >= 15; });
+      var q = [];
+      if (d.learn) q.push({ cat: "learn", en: "🧠 Learning", ar: "🧠 تعلّم", m: d.learn });
+      if (d.job) q.push({ cat: jobCat, en: md.k === "full" ? "💼 Full-time job" : "🏢 Part-time work", ar: md.k === "full" ? "💼 الوظيفة" : "🏢 شغل البارت تايم", m: d.job });
+      (d.steps || []).forEach(function (st, i) {
+        var c = stepCat(st), m = d.kind === "mix" ? (i === 0 ? d.biz : d.brand) : d.kind === "biz" ? d.biz : d.brand;
+        if (m) q.push({ cat: c, en: st[0] + " " + st[1], ar: st[0] + " " + st[2], m: m });
+      });
+      var out = [];
+      gaps.forEach(function (g) {
+        var a = g[0];
+        while (q.length && g[1] - a >= 15) {
+          var it0 = q[0], len = Math.min(it0.m, g[1] - a);
+          out.push({ id: uid(), from: hhmm(a), to: hhmm(a + len), en: it0.en, ar: it0.ar, cat: it0.cat, pomo: 1, sec: "w", cards: 1 });
+          a += len; it0.m -= len; if (it0.m < 15) q.shift();
+        }
+      });
+      W.days[k] = kept.concat(out); n0++;
+      var stEn = (d.steps || []).map(function (st) { return st[1]; }).join(" + "), stAr = (d.steps || []).map(function (st) { return st[2]; }).join(" + ");
+      var parts = function (ar) { return ["job", "biz", "brand", "learn"].filter(function (x) { return d[x]; }).map(function (x) {
+        var nm = x === "job" ? (md.k === "full" ? (ar ? "الوظيفة" : "Job") : (ar ? "البارت تايم" : "Part-time")) : x === "biz" ? (ar ? "بيزنس" : "Business") : x === "brand" ? (ar ? "ميديا" : "Media") : (ar ? "تعلّم" : "Learning");
+        return nm + " " + h(d[x]); }).join(" · "); };
+      lbl[k] = { ico: (d.steps && d.steps[0] && d.steps[0][0]) || "📅", fen: stEn.replace(/^[^:]+: /, function (p) { return p; }), far: stAr, len: parts(false) + (stEn ? " · " + stEn : ""), lar: parts(true) + (stAr ? " · " + stAr : "") };
+    });
+    W.lbl = lbl; W.cardsAt = W.cardsAt || {}; W.cardsAt[modeOf()] = Date.now(); applyLbl();
+    return n0;
   }
   /* The time left, shared out (owner, 2026-12-22): "time has to be exact as it's left, in the same ratios as
      part-time, full-time or business; the job on every day except the day off, learning too; one focus a day,
@@ -2397,8 +2474,8 @@
     have.forEach(function (h) { if (h[0] - cur >= 15) gaps.push({ kind: "gap", cat: free || essOnly() || secOf(cur) !== "w" ? "rest" : dayFocus(sel), from: cur, to: h[0] }); cur = Math.max(cur, h[1]); });
     gaps.forEach(function (gp) {
       var fr = gp.cat === "rest"; // an empty stretch outside work time is free, never business
-      gp.en = fr ? "Free: rest, family, an outing" : "Open time → " + CAT[gp.cat].en + ": the next task from the desk";
-      gp.ar = fr ? "حر: راحة والعيلة وخروجة" : "وقت مفتوح ← " + CAT[gp.cat].ar + ": المهمة الجاية من الـdesk";
+      gp.en = essOnly() && !free ? "Open: not planned yet (clients can book it)" : fr ? "Free: rest, family, an outing" : "Open time → " + CAT[gp.cat].en + ": the next task from the desk";
+      gp.ar = essOnly() && !free ? "مفتوح: لسه ما اتخططش (العملاء يقدروا يحجزوه)" : fr ? "حر: راحة والعيلة وخروجة" : "وقت مفتوح ← " + CAT[gp.cat].ar + ": المهمة الجاية من الـdesk";
       var g = groups[secOf(gp.from)], i = 0;
       while (i < g.length && ((g[i].p ? g[i].p.from : mins(g[i].x.from)) <= gp.from)) i++;
       g.splice(i, 0, { p: gp });
@@ -2536,7 +2613,7 @@
       // the analytics stay under the day. Plan vs real for weeks and the adhan settings are in ⋯.
       ? headToday + tdyChips() + planToday() + inboxBox(P) + '<div class="tdy-plan">' + strip + secs + "</div>" + timePanel()
       : '<div class="card__head week__head"><h2>🗓️ ' + esc(T("My week", "أسبوعي")) + '</h2><span class="muted week__status">' + esc(status) + "</span></div>" +
-      modeSwitch() + weekendSwitch() + hoursTable() + restTable() +
+      modeSwitch() + weekendSwitch() + restTable() +
       jobsCard() +
       // (owner, 2026-12-07) the job-hunt numbers line is gone: the 72 h week has no job-hunt block
       '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" +
@@ -3067,6 +3144,16 @@
     if (CALP.open && !t.closest(".dpk-pop")) { CALP.open = false; CALP.ym = ""; render(); }
     if ((b = t.closest("[data-dayjump]"))) { viewOff = Math.max(-120, Math.min(60, viewOff + +b.getAttribute("data-dayjump"))); editing = null; return render(); }
     if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again?", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟"))) return; if (todayKey() === "2026-12-05") W.x1205off = 1; delete W.dates[todayKey()]; save(); return render(); }
+    if (t.closest("[data-gc-setup]")) { GC.setupOpen = !GC.setupOpen; return render(); }
+    if ((b = t.closest("[data-cardview]"))) { cardView = b.getAttribute("data-cardview"); return render(); }
+    if (t.closest("[data-cards-build]")) {
+      if (!window.confirm(T("Build your week from these cards?\n\nOn every work day, the job, learning and the day's focus replace the work blocks. Prayers, sleep, food, sport, the morning and the free time stay. Days you planned on their own stay as they are. You can undo it.", "تبني أسبوعك من الكروت دي؟\n\nفي كل يوم شغل، الوظيفة والتعلّم وتركيز اليوم هيبقوا مكان بلوكات الشغل. الصلاة والنوم والأكل والرياضة والصبح والوقت الحر زي ما هما. الأيام اللي خططتها لوحدها زي ما هي. وتقدر ترجّع."))) return;
+      var nb = buildFromCards(); save(); render(); toast(T("✓ Week built from the cards: " + nb + " days", "✓ الأسبوع اتبنى من الكروت: " + nb + " أيام")); return;
+    }
+    if (t.closest("[data-cards-undo]")) {
+      if (!W.cardsBak || !window.confirm(T("Put back the week you had before building it from the cards?", "ترجّع الأسبوع اللي كان قبل ما يتبني من الكروت؟"))) return;
+      W.days = W.cardsBak.days; W.myday = W.cardsBak.myday; W.lbl = W.cardsBak.lbl; delete W.cardsBak; if (W.cardsAt) delete W.cardsAt[modeOf()]; applyLbl(); save(); return render();
+    }
     if (t.closest("[data-to-week]")) { var wt = document.querySelector('#tabbar [data-tab="week"]'); if (wt) wt.click(); return; }
     if ((b = t.closest("[data-wmode]"))) { wzOpen(b.getAttribute("data-wmode")); return; }
     if ((b = t.closest("[data-weekend]"))) { var v = b.getAttribute("data-weekend"); if (v === "auto") delete W.weekend; else W.weekend = v; editing = null; save(); return render(); }

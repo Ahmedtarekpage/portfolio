@@ -1082,3 +1082,10 @@ html.sheet-open #toast { z-index: 900; }
 .tdy-planline > b { width: 100%; }
 .tdy-planline span { border-inline-start: 3px solid var(--cat); padding: 2px 8px; background: var(--raise); border-radius: 8px; }
 .tdy-essonly { border-style: dashed; border-color: var(--ac); }
+.wcards__switch { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; }
+.wcards__opt { border: 1px solid #d5dbe5; background: #fff; color: #33415c; border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; min-height: 40px; }
+.wcards__opt small { font-weight: 500; opacity: .75; }
+.wcards__opt.is-on { background: #e6f6ec; border-color: #3a9a5b; color: #1f6b3a; }
+.wcards__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.wcards__peek { margin-top: 8px; }
+.gc-chip--ok { background: #e6f6ec; color: #1f6b3a; }
