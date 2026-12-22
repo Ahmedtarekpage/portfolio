@@ -1099,3 +1099,7 @@ html.sheet-open #toast { z-index: 900; }
 .wcards__parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: .85rem; }
 .wcards__parts > b { margin-inline-end: 4px; }
 .wcards__parts > span { border: 1px solid #d5dbe5; border-inline-start: 3px solid var(--cat); border-radius: 999px; padding: 3px 10px; background: #fff; color: #33415c; }
+.hpills { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.hpill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: .82em; font-weight: 600; color: #1d2433; background: color-mix(in srgb, var(--cat) 28%, #fff); border: 1px solid color-mix(in srgb, var(--cat) 55%, #fff); }
+.hpill b, .week__for .hpill b, .tdy-planline .hpill b { font-variant-numeric: tabular-nums; color: #1d2433; font-weight: 800; }
+.week-row.is-gap[style*="5B6B9A"] { opacity: .9; }
