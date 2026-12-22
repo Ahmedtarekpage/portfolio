@@ -1764,11 +1764,19 @@
         (W.cardsBak && W.cardsBak.mode === modeOf() ? '<button type="button" class="btn btn--ghost btn--sm" data-cards-undo>↶ ' + esc(T("Back to the week before", "رجّع الأسبوع اللي قبلها")) + "</button>" : "") +
         '<small class="muted">' + esc(W.cardsAt && W.cardsAt[modeOf()] ? T("Your week follows these cards", "أسبوعك ماشي على الكروت دي") : T("Your days' blocks don't follow these cards yet", "بلوكات أيامك لسه مش ماشية على الكروت دي")) + "</small></div>"
       : '<p class="muted wcards__peek">' + esc(T("Only a look: your situation now is ", "للفرجة بس: حالتك دلوقتي ")) + esc(T(MODES.filter(function (m) { return m.k === modeOf(); })[0].en, MODES.filter(function (m) { return m.k === modeOf(); })[0].ar)) + "</p>";
-    return sw + html[v] + act;
+    return '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" + sw + html[v] + act;
   }
   /* The week from the cards: on every work day the job, learning and the day's focus (its steps) fill the time
      that is not an essential or a kept block, in that order: learning, the job, then the focus. Prayers, sleep,
      food, sport, the morning routine and the free time after Isha are kept as they are; the off day too. */
+  function cardLine(n) {
+    var S = SHARED[modeOf()], d = S && S.by[n]; if (!d) return "";
+    var full = modeOf() === "full", h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
+    var parts = ["job", "biz", "brand", "learn"].filter(function (x) { return d[x]; }).map(function (x) {
+      return (x === "job" ? (full ? T("Job", "الوظيفة") : T("Part-time", "البارت تايم")) : x === "biz" ? T("Business", "بيزنس") : x === "brand" ? T("Media", "ميديا") : T("Learning", "تعلّم")) + " " + h(d[x]); });
+    var st = (d.steps || []).map(function (x) { return x[0] + " " + T(x[1], x[2]); }).join(" + ");
+    return (st ? st + " · " : "") + parts.join(" · ");
+  }
   function stepCat(st) { return st === ST.system ? "system" : st === ST.product || st === ST.both ? "product" : "content"; }
   function buildFromCards() {
     var S = SHARED[modeOf()]; if (!S) return 0;
@@ -1932,9 +1940,10 @@
       '<span class="wcards__all">' + esc(T("Week ", "الأسبوع ")) + "<b>" + h(week) + "</b></span></div></div>" +
       '<div class="wcards__grid">' + WK.map(function (n) {
         var head = '<div class="wday__top"><b>' + esc(T(DAY[n].en, DAY[n].ar)) + "</b>" + (n === todayDow() ? '<i class="wday__today">' + esc(T("today", "النهارده")) + "</i>" : "") + "</div>";
-        if (col[n].off) return '<div class="wday wday--off">' + head + '<p class="wday__focus">🌴 ' + esc(T("Day off · all free", "إجازة · كله حر")) + "</p></div>";
+        var pk = md.k === modeOf() ? ' role="tab" tabindex="0" data-day="' + n + '" aria-selected="' + (n === sel) + '"' : "", on = md.k === modeOf() && n === sel ? " is-on" : "";
+        if (col[n].off) return '<div class="wday wday--off' + on + '"' + pk + ">" + head + '<p class="wday__focus">🌴 ' + esc(T("Day off · all free", "إجازة · كله حر")) + "</p></div>";
         var d = S.by[n], focus = d.kind === "mix" ? "🔀 " + T("Fixes first, then media", "التصليح الأول وبعدين ميديا") : d.kind === "biz" ? CAT.bizall.ico + " " + T("Business day", "يوم بيزنس") : CAT.content.ico + " " + T("Media day", "يوم ميديا");
-        return '<div class="wday wday--' + d.kind + (d.kind === "mix" ? " wday--mixed" : "") + '">' + head + (d.noJob ? '<p class="wday__desk wday__nojob">🏖 ' + esc(T("Off from the job", "إجازة من الوظيفة")) + "</p>" : "") + (d.fix ? '<p class="wday__desk" title="' + esc(T("The product desk's fix day", "يوم التصليح في مكتب المنتجات")) + '">🗂 ' + esc(T("Desk fix day", "يوم التصليح في الـ Desk")) + (d.biz < S.fix.fixHours * 60 ? " · " + esc(T("the desk plans " + h(S.fix.fixHours * 60), "الـ Desk مخطط " + h(S.fix.fixHours * 60))) : "") + "</p>" : "") + (d.steps ? '<p class="wday__name">' + esc(stepName(d.steps)) + "</p>" : "") + '<p class="wday__focus">' + esc(focus) + "</p>" +
+        return '<div class="wday wday--' + d.kind + (d.kind === "mix" ? " wday--mixed" : "") + on + '"' + pk + ">" + head + (d.noJob ? '<p class="wday__desk wday__nojob">🏖 ' + esc(T("Off from the job", "إجازة من الوظيفة")) + "</p>" : "") + (d.fix ? '<p class="wday__desk" title="' + esc(T("The product desk's fix day", "يوم التصليح في مكتب المنتجات")) + '">🗂 ' + esc(T("Desk fix day", "يوم التصليح في الـ Desk")) + (d.biz < S.fix.fixHours * 60 ? " · " + esc(T("the desk plans " + h(S.fix.fixHours * 60), "الـ Desk مخطط " + h(S.fix.fixHours * 60))) : "") + "</p>" : "") + (d.steps ? '<p class="wday__name">' + esc(stepName(d.steps)) + "</p>" : "") + '<p class="wday__focus">' + esc(focus) + "</p>" +
           '<div class="wday__bar">' + keys.filter(function (k) { return d[k]; }).map(function (k) { return '<i style="flex:' + d[k] + ";background:" + CAT[cat[k]].c + '"></i>'; }).join("") + "</div>" +
           "<ul>" + keys.filter(function (k) { return d[k]; }).map(function (k) { return '<li style="--cat:' + CAT[cat[k]].c + '"><span>' + esc(nm(k)) + "</span><b>" + h(d[k]) + "</b></li>"; }).join("") + "</ul>" +
           '<p class="wday__sum">' + esc(T("Work ", "شغل ")) + "<b>" + h(col[n].left) + "</b></p></div>";
@@ -2543,7 +2552,7 @@
         : viewOff
         ? (ov ? T("✎ Tomorrow is planned, the week is as it was", "✎ بكرة متخطط، والأسبوع زي ما هو") : T("Tomorrow from My week. Change anything: it changes tomorrow only", "بكرة من أسبوعي. عدّل أي حاجة: بتتغير بكرة بس"))
         : (ov ? T("✎ Changed for today only, the week is as it was", "✎ متعدّل للنهارده بس، والأسبوع زي ما هو") : T("From My week. Change anything: it changes today only", "من أسبوعي. عدّل أي حاجة: بتتغير النهارده بس"))) + (doneN && viewOff === 0 ? " · ✓ " + doneN : "");
-    var dayFor = '<p class="week__for"><b>' + esc(T(d.en, d.ar)) + " " + dateOf(sel).getDate() + ":</b> " + esc(T(d.len, d.lar)) +
+    var dayFor = '<p class="week__for"><b>' + esc(T(d.en, d.ar)) + " " + dateOf(sel).getDate() + ":</b> " + esc(cardLine(sel) || T(d.len, d.lar)) +
         (nextP ? ' · <b>🕌 ' + esc(T(nextP.en + " iqama " + ap(nextP.iq), "إقامة " + nextP.ar + " " + ap(nextP.iq))) + "</b>" : "") +
         " · " + gymNote() + " · 😴 " + esc(T("sleep ", "نوم ") + howLong(0, sleep)) + "</p>";
     var menuPanel = function () {
@@ -2614,15 +2623,7 @@
       ? headToday + tdyChips() + planToday() + inboxBox(P) + '<div class="tdy-plan">' + strip + secs + "</div>" + timePanel()
       : '<div class="card__head week__head"><h2>🗓️ ' + esc(T("My week", "أسبوعي")) + '</h2><span class="muted week__status">' + esc(status) + "</span></div>" +
       modeSwitch() + weekendSwitch() + restTable() +
-      jobsCard() +
-      // (owner, 2026-12-07) the job-hunt numbers line is gone: the 72 h week has no job-hunt block
-      '<p class="week__kicker">' + esc(T("Click a day to see its whole schedule", "دوس على أي يوم تشوف جدوله كله")) + "</p>" +
-      '<div class="week-days" role="tablist">' + WK.map(function (n) {
-        var x = { en: DAY[n].en, ar: DAY[n].ar, ico: DAY[tpl(n)].ico, fen: DAY[tpl(n)].fen, far: DAY[tpl(n)].far };
-        return '<button type="button" role="tab" class="week-day' + (n === sel ? " is-on" : "") + (n === todayDow() ? " is-today" : "") + (tpl(n) !== 0 ? " is-movable" : "") + '" data-day="' + n + '" aria-selected="' + (n === sel) + '">' +
-          "<small>" + esc(T(x.en, x.ar)) + "</small><em>" + x.ico + "</em><b>" + esc(T(x.fen, x.far)) + "</b></button>";
-      }).join("") + "</div>" +
-      dayFor + clashBar() + top3Panel() + timePanel() + strip + secs + rangePanel()) +
+      dayFor + clashBar() + top3Panel() + timePanel() + strip + secs + jobsCard() + rangePanel()) +
       '<p class="muted day-note">' + esc(T("Prayers: " + (got.place.name || "Dubai") + (got.src === "device" ? ", worked out on this device" : ", times from AlAdhan") + ". Each prayer is 30 min at most, from about 10 min before the iqama, on quarter hours (Jumu'ah is longer, for the khutba); change your mosque's wait on the Time page. Client meetings come from Clients by themselves, each with 15 min of prep before (when that time is free). Morning and evening are the same every day; the work part is this day's own. Every block = the work + 25% buffer (the bar under it). 🍅 = 25 min focus, 5 min break; the clock stops for prayer and meetings. Drag ⠿ to reorder.",
         "الصلاة: " + (got.place.name || "دبي") + (got.src === "device" ? "، محسوبة على الجهاز" : "، المواعيد من AlAdhan") + ". كل صلاة 30 دقيقة بالكتير، من قبل الإقامة بحوالي 10 دقايق، على أرباع الساعة (الجمعة أطول عشان الخطبة)؛ غيّر انتظار مسجدك من صفحة Time. مواعيد العملاء بتيجي من Clients لوحدها، وقبل كل واحد ربع ساعة تحضير (لو الوقت ده فاضي). الصبح والليل نفسهم كل يوم؛ جزء الشغل خاص باليوم ده. كل بلوك = الشغل + 25% وقت احتياطي (الشريط اللي تحته). 🍅 = 25 دقيقة تركيز و5 بريك؛ العداد بيقف للصلاة والمواعيد. اسحب ⠿ عشان ترتّب.")) + "</p>" +
       (tday ? "" : '<div class="week-post"><span class="week-chip week-chip--uae">🇦🇪 ' + esc(T("Post, UAE time: LinkedIn Wed Thu Fri 4 PM · Instagram Tue Wed Thu 9 AM", "النشر بتوقيت الإمارات: LinkedIn الأربعاء والخميس والجمعة 4 العصر · Instagram الثلاثاء والأربعاء والخميس 9 الصبح")) + "</span>" +

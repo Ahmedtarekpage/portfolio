@@ -1089,3 +1089,7 @@ html.sheet-open #toast { z-index: 900; }
 .wcards__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .wcards__peek { margin-top: 8px; }
 .gc-chip--ok { background: #e6f6ec; color: #1f6b3a; }
+.wday[data-day] { cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+.wday[data-day]:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(20,30,60,.12); }
+.wday[data-day].is-on { outline: 3px solid var(--ac, #f2b544); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .wday[data-day] { transition: none; } .wday[data-day]:hover { transform: none; } }
