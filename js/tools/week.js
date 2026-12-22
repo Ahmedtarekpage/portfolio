@@ -2673,6 +2673,8 @@
       if (ncl) list.push({ k: "clash", t: "⚠ " + ncl, l: T(ncl + " clash" + (ncl > 1 ? "es" : "") + " on this day", "فيه " + ncl + " تعارض في اليوم ده"), c: " is-warn" });
       if (!j.rest) list.push({ k: "jobs", t: "🎯 " + T("Jobs", "وظايف") + " " + j.today + "/" + j.quota, l: T("Job applications today: " + j.today + " of " + j.quota, "التقديم النهارده: " + j.today + " من " + j.quota), c: j.today >= j.quota ? " is-good" : "" });
       list.push({ k: "t3", t: "⭐ " + T("Top 3", "أهم 3"), l: T("Top 3", "أهم 3"), c: "" });
+      // owner, 2026-12-22: "I can't find the calendar": Google sits in the chips, not only in ⋯
+      if (!LOCAL && viewOff >= 0) list.push({ k: "gc", t: "📅 " + (GC.connected ? T("Google ✓", "جوجل ✓") : T("Connect Google", "اربط جوجل")), l: GC.connected ? T("Google Calendar is connected", "جوجل كالندر مربوط") : T("Connect Google Calendar", "اربط جوجل كالندر"), c: GC.connected ? " is-good" : "" });
       var ok = list.map(function (x) { return x.k; }).concat(["menu", "rg"], viewOff === 0 ? ["al"] : []);
       if (TPAN && ok.indexOf(TPAN) < 0) TPAN = "";
       var body = "";
@@ -2681,6 +2683,7 @@
       else if (TPAN === "clash") body = clashBar();
       else if (TPAN === "jobs") body = jobsCard();
       else if (TPAN === "t3") body = top3Panel();
+      else if (TPAN === "gc") body = gcBar();
       else if (TPAN === "menu") body = menuPanel();
       else if (TPAN === "rg") { var rgo = RG.open; RG.open = true; body = rangePanel(); RG.open = rgo; }
       else if (TPAN === "al") body = '<div class="tdy-al"><b>⚙ ' + esc(T("Prayer & adhan settings", "إعدادات الصلاة والأذان")) + "</b>" + alertBar() + "</div>";
