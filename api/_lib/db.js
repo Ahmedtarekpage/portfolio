@@ -603,6 +603,73 @@ async function migrate(sql) {
   await sql`CREATE INDEX IF NOT EXISTS suggestions_status_idx ON suggestions (status, created_at)`;
   // a lesson record counts toward the hours goal only once that is approved (true) — declined is false, not asked yet NULL
   await sql`ALTER TABLE client_sessions ADD COLUMN IF NOT EXISTS goal_ok BOOLEAN`;
+  // ---- /goals: the year plan (owner, 2026-12-30: "goal for the year … under it every goal, which category …,
+  // habits bonded with time like prayer, a 3D dashboard, prediction with an equation"). Read/written by api/goals.js?life=…
+  // a category of the year (Religion, Health …) with its chosen 3D look
+  await sql`CREATE TABLE IF NOT EXISTS life_cats (
+    id SERIAL PRIMARY KEY,
+    year INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    icon TEXT, color TEXT, shape TEXT,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  // a big goal of the year: 'sum' adds up its quarter goals and habit ticks; 'measure' is a reading (weight 90 → 78)
+  // with a prediction: 'trend' (the readings' line), 'rate' (a fixed change a week) or 'formula' (an equation, vars)
+  await sql`CREATE TABLE IF NOT EXISTS year_goals (
+    id SERIAL PRIMARY KEY,
+    cat_id INTEGER NOT NULL REFERENCES life_cats(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'sum',
+    start_value NUMERIC, target NUMERIC, unit TEXT, deadline DATE,
+    predict TEXT NOT NULL DEFAULT 'trend', rate NUMERIC, formula TEXT, vars JSONB NOT NULL DEFAULT '{}'::jsonb,
+    icon TEXT,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE TABLE IF NOT EXISTS year_measures (
+    year_goal_id INTEGER NOT NULL REFERENCES year_goals(id) ON DELETE CASCADE,
+    day DATE NOT NULL,
+    value NUMERIC NOT NULL,
+    PRIMARY KEY (year_goal_id, day)
+  )`;
+  // a quarter goal can sit under a year goal
+  await sql`ALTER TABLE goals ADD COLUMN IF NOT EXISTS year_goal_id INTEGER REFERENCES year_goals(id) ON DELETE SET NULL`;
+  // a habit: when (after a prayer, a fixed time, with every prayer, any time), how often, tick or a number,
+  // and what a tick adds to (its own quarter goal, else the year goal's quarter goal of that day, else the year goal)
+  await sql`CREATE TABLE IF NOT EXISTS habits (
+    id SERIAL PRIMARY KEY,
+    cat_id INTEGER NOT NULL REFERENCES life_cats(id) ON DELETE CASCADE,
+    year_goal_id INTEGER REFERENCES year_goals(id) ON DELETE SET NULL,
+    goal_id INTEGER REFERENCES goals(id) ON DELETE SET NULL,
+    name TEXT NOT NULL, icon TEXT,
+    timing TEXT NOT NULL DEFAULT 'any', prayer TEXT, rel TEXT, offset_min INTEGER, duration_min INTEGER, at_time TEXT,
+    freq TEXT NOT NULL DEFAULT 'daily', days INTEGER[], per_week INTEGER, per_day INTEGER NOT NULL DEFAULT 1,
+    input TEXT NOT NULL DEFAULT 'tick', value_unit TEXT, value_target NUMERIC,
+    counts TEXT NOT NULL DEFAULT 'each', amount NUMERIC NOT NULL DEFAULT 1,
+    active_from DATE, active_to DATE,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
+  // 'quarter_hours': a number habit's day target is its category's weekly hours in the quarter of that day (/time),
+  // shared over the days it is due (owner: "it depends on level with hours")
+  await sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS target_from TEXT`;
+  // a habit that stops once a year goal is reached ("job applications until I get the job"), and a follow-up habit
+  // asked as many times a day as another habit was done follow_days before (owner: "smart: from my applications")
+  await sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS until_goal_id INTEGER REFERENCES year_goals(id) ON DELETE SET NULL`;
+  await sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS follow_habit_id INTEGER REFERENCES habits(id) ON DELETE SET NULL`;
+  await sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS follow_days INTEGER`;
+  // stops in the rest weeks between cycles (owner, 2026-12-30: only worship and health keep going then)
+  await sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS rest_pause BOOLEAN NOT NULL DEFAULT false`;
+  // one row per habit per day; goal_id = the quarter goal its contribution went into (null: the year goal itself)
+  await sql`CREATE TABLE IF NOT EXISTS habit_log (
+    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    day DATE NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    value NUMERIC,
+    goal_id INTEGER REFERENCES goals(id) ON DELETE SET NULL,
+    PRIMARY KEY (habit_id, day)
+  )`;
 }
 
 /* The schema's fingerprint: a hash of the migration code itself. A cold start reads one row and, when the

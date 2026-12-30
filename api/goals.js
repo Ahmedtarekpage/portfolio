@@ -10,10 +10,12 @@
 //   GET    /api/goals?history=1&quarter_id=N -> { log: [{goal_id, day, current, target, estimated}] } day-by-day values
 //   GET    /api/goals?history=1&all=1 -> the same, for every quarter at once, each row carrying its quarter_id
 //   DELETE /api/goals?id=N
+//   …?life=… the year plan of /goals (categories, year goals, habits, ticks): see api/_lib/life.js
 // POST and PATCH accept an optional log_date (YYYY-MM-DD, the client's local
 // day) so a change made after midnight in Dubai isn't filed under yesterday UTC.
 import { db } from "./_lib/db.js";
 import { withErrors, json, requireAuth, cleanText, cleanNumber } from "./_lib/util.js";
+import { handleLife } from "./_lib/life.js";
 
 const TITLE_MAX = 300, UNIT_MAX = 40;
 
@@ -32,6 +34,11 @@ async function logGoal(sql, goal, logDate) {
 export default withErrors(async (req, res) => {
   if (!requireAuth(req, res)) return;
   const sql = await db();
+
+  if (req.query.life) {
+    const [status, body] = await handleLife(sql, req);
+    return json(res, status, body);
+  }
 
   if (req.method === "GET" && req.query.all) {
     const [row] = await sql`SELECT COUNT(*)::int AS "totalGoals",

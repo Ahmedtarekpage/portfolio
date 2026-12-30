@@ -33,17 +33,20 @@
   <script src="js/tools/i18n.js?v=1"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Cairo:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/tools/app.css?v=16" />
-  <link rel="stylesheet" href="css/tools/time.css?v=85" />
+  <link rel="stylesheet" href="css/tools/time.css?v=89" />
+  <link rel="stylesheet" href="css/tools/side.css?v=5" />
   <link rel="stylesheet" href="css/tools/go.css?v=20" />
   <link rel="stylesheet" href="css/tools/time-3d.css?v=13" />
   <link rel="stylesheet" href="css/tools/tide.css?v=59" />
+  <link rel="stylesheet" href="css/tools/goals.css?v=7" />
   <script src="/js/tools/icons.js?v=4" defer></script>
 </head>
 <body>
 
   <div class="wrap">
+    <script src="js/tools/side.js?v=4"></script>
 
     <!-- ================= LOADING ================= -->
     <section id="view-loading" class="view go-loader-view">
@@ -124,6 +127,7 @@
       <!-- Goals = the quarters and the plan; Numbers = the days and the analytics. Each opens on
            the one it was last on; the small switch at its top flips between the two. -->
       <div class="subnav" data-subnav="goals" role="group" aria-label="Goals" data-ar-aria-label="أهدافي">
+        <button type="button" class="subnav__btn" data-view="life" aria-pressed="false"><span aria-hidden="true">🧭</span> <span data-ar="سنتي">My year</span></button>
         <button type="button" class="subnav__btn" data-view="quarter" aria-pressed="true"><span aria-hidden="true">🎯</span> <span data-ar="ربع السنة">Quarter</span></button>
         <button type="button" class="subnav__btn" data-view="plan" aria-pressed="false"><span aria-hidden="true">🗺️</span> <span data-ar="الخطة">Plan</span></button>
       </div>
@@ -205,11 +209,93 @@
               <div class="prayer-bar" id="prayerBar" hidden></div>
             </div>
       </div>
+      <!-- today's habit cards from My year, under the day (filled by goals.js) -->
+      <div class="g-scope g-mini" id="gMini" hidden>
+        <div class="g-mini__head"><h2 class="g-h2"><span data-ar="عادات النهارده">Today's habits</span></h2><small class="g-panel__note" id="gMiniSum"></small><span class="g-grow"></span>
+          <a href="#life" class="g-mini__open" data-ar="سنتي ←">My year →</a></div>
+        <div class="g-cards" id="gMiniCards"></div>
+      </div>
       </section>
 
       <!-- ---- My week: the whole day for every day, where the time goes (js/tools/week.js) ---- -->
       <section class="tabpanel" data-tabpanel="week" hidden>
       <div class="card week" id="weekCard"></div>
+      </section>
+
+      <!-- ---- My year (owner, 2026-12-30: "time and goals in the same page"): the year plan in the pastel look of
+           the planner reel he sent — the valley and the climber, today's habit cards, the categories in 3D, and the
+           plan itself (categories → year goals → quarter goals → habits). js/tools/goals.js, css/tools/goals.css. -->
+      <section class="tabpanel g-scope g-life" data-tabpanel="life" hidden>
+        <div class="g-lifebar">
+          <div class="g-seg" id="gView" role="group" aria-label="My year" data-ar-aria-label="سنتي">
+            <button type="button" data-gv="today" aria-pressed="true"><span aria-hidden="true">☀️</span> <span data-ar="النهارده">Today</span></button>
+            <button type="button" data-gv="year" aria-pressed="false"><span aria-hidden="true">🎯</span> <span data-ar="خطة السنة">Year plan</span></button>
+          </div>
+          <span class="g-grow"></span>
+          <select id="gYear" class="g-year" aria-label="Year" data-ar-aria-label="السنة"></select>
+        </div>
+        <div data-gview="today">
+        <section class="g-hero" id="gHero">
+            <div class="g-hero__scene" id="gScene" aria-hidden="true"></div>
+            <div class="g-hero__text">
+              <p class="g-hero__date" id="gDate"></p>
+              <h2 class="g-hero__hi" id="gHi"></h2>
+              <p class="g-hero__word"><span data-ar="كلمتي لسنة">My word for</span> <span id="gWordYear"></span> <span data-ar="هي">is</span> <button type="button" class="g-word" id="gWord"></button></p>
+            </div>
+            <div class="g-hero__chips">
+              <span class="g-chip2" id="gStreak"></span>
+              <span class="g-chip2" id="gPoints"></span>
+            </div>
+            <div class="g-hero__pill">
+              <span class="g-donering" id="gDoneRing"></span>
+              <span class="g-hero__done" id="gDoneTxt"></span>
+              <span class="g-daynav">
+                <button type="button" id="gPrev" aria-label="Day before" data-ar-aria-label="اليوم اللي قبله">‹</button>
+                <button type="button" class="g-daynav__day" id="gDay"></button>
+                <button type="button" id="gNext" aria-label="Day after" data-ar-aria-label="اليوم اللي بعده">›</button>
+              </span>
+            </div>
+          </section>
+          <p class="g-note" id="gNote" hidden></p>
+
+          <section class="g-panel g-habits">
+            <header class="g-panel__head">
+              <h2 class="g-h2" data-ar="عادات النهارده">Today's habits</h2>
+              <div class="g-seg g-seg--sm" id="gFilter" role="group" aria-label="Show" data-ar-aria-label="اعرض">
+                <button type="button" data-f="all" aria-pressed="true" data-ar="الكل">All</button>
+                <button type="button" data-f="todo" aria-pressed="false" data-ar="لسه">To do</button>
+                <button type="button" data-f="done" aria-pressed="false" data-ar="خلصت">Done</button>
+              </div>
+              <span class="g-grow"></span>
+              <small class="g-panel__note"><span data-ar="كل علامة بتطلّعك لفوق">every tick takes you higher</span> · <b id="gDaySum"></b></small>
+            </header>
+            <div id="gTimeline" class="g-cards"></div>
+          </section>
+
+          <section class="g-panel g-dash">
+            <header class="g-panel__head">
+              <h2 class="g-h2" data-ar="تصنيفاتك">Your categories</h2>
+              <span class="g-grow"></span>
+              <div class="g-seg g-seg--sm" id="gMode" role="group" aria-label="Show the % of" data-ar-aria-label="اعرض نسبة">
+                <button type="button" data-mode="today" aria-pressed="true" data-ar="النهارده">Today</button>
+                <button type="button" data-mode="quarter" aria-pressed="false" data-ar="الربع">Quarter</button>
+                <button type="button" data-mode="year" aria-pressed="false" data-ar="السنة">Year</button>
+              </div>
+            </header>
+            <div class="g-stage" id="gStage">
+              <div class="g-stage__total" id="gTotal" aria-live="polite"></div>
+            </div>
+            <div class="g-legend" id="gLegend"></div>
+          </section>
+        </div>
+        <div data-gview="year" hidden>
+        <div class="g-tools">
+          <button type="button" class="btn btn--primary" id="gAddCat" data-ar="+ تصنيف">+ Category</button>
+          <button type="button" class="btn btn--ghost" id="gSeedBtn" data-ar="📥 ابدأ من خطة نوشن">📥 Start from my Notion plan</button>
+          <button type="button" class="btn btn--ghost" id="gCyclesBtn" data-ar="🗓 الأرباع من الدورات">🗓 Quarters from my cycles</button>
+        </div>
+        <div id="gTree" class="g-tree"></div>
+        </div>
       </section>
 
       <!-- ---- Quarters ---- -->
@@ -274,6 +360,19 @@
             </div>
           </form>
         </details>
+
+        <!-- owner, 2026-12-30: the 2027 plan's first quarter from Notion, copied in once, after a popup is approved -->
+        <button type="button" class="btnish notion-import" id="btnNotionImport" data-ar="📥 هات أهداف الربع الأول من نوشن">📥 Bring Q1 targets from Notion</button>
+        <dialog id="notionDialog" class="copy-dialog notion-dialog" aria-labelledby="notionDialogTitle">
+          <h3 id="notionDialogTitle" data-ar="أهداف الربع الأول من نوشن">Q1 targets from Notion</h3>
+          <p class="muted copy-dialog__note" data-ar="من صفحة Workstation في نوشن: Y1 · Cycle 1 · Q1 (1–21 يناير 2027). مفيش حاجة بتتحفظ غير لما توافق. بعد كده بتعدّلهم هنا.">From your Notion Workstation page: Y1 · Cycle 1 · Q1 (1–21 Jan 2027). Nothing is saved until you approve. After that you edit them here.</p>
+          <p class="notion-where" id="notionWhere"></p>
+          <div class="notion-list" id="notionList"></div>
+          <div class="copy-dialog__actions">
+            <button type="button" class="btn btn--ghost" id="btnNotionCancel" data-ar="لأ، إلغاء">No, cancel</button>
+            <button type="button" class="btn btn--primary" id="btnNotionApprove">Approve and add</button>
+          </div>
+        </dialog>
 
         <p id="noQuarters" class="muted center" hidden data-ar="مفيش أرباع لسه — اعمل واحد من فوق.">No quarters yet — create one above.</p>
 
@@ -604,6 +703,59 @@
     <!-- while a focus block runs: its clock, small, out of the way; a tap opens Focus again -->
     <button type="button" class="focus-pill" id="focusPill" hidden aria-label="Open Focus" data-ar-aria-label="افتح التركيز">🍅 <span id="focusPillClock">25:00</span></button>
 
+  <!-- one form for every add / edit (filled by goals.js) -->
+  <dialog id="gDlg" class="g-scope copy-dialog g-dlg">
+    <form method="dialog" id="gForm">
+      <h3 id="gDlgTitle"></h3>
+      <div id="gDlgBody"></div>
+      <p class="error" id="gDlgErr" hidden></p>
+      <div class="g-dlg__actions">
+        <button type="button" class="btn btn--ghost g-dlg__del" id="gDlgDel" hidden data-ar="امسح">Delete</button>
+        <span class="g-grow"></span>
+        <button type="button" class="btn btn--ghost" id="gDlgCancel" data-ar="إلغاء">Cancel</button>
+        <button type="submit" class="btn btn--primary" id="gDlgOk" data-ar="احفظ">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- the 3D icon picker -->
+  <dialog id="gPick" class="g-scope copy-dialog g-pick">
+    <h3 data-ar="اختار الشكل">Pick the look</h3>
+    <div class="g-pick__preview" id="gPickPreview"></div>
+    <p class="g-lbl" data-ar="الأيقونة">Icon</p>
+    <div class="g-pick__grid no-icons" id="gPickGrid"></div>
+    <label class="g-pick__own"><span data-ar="أو اكتب أي إيموجي">Or type any emoji</span> <input id="gPickOwn" maxlength="8" /></label>
+    <p class="g-lbl" data-ar="اللون">Colour</p>
+    <div class="g-pick__colors" id="gPickColors"></div>
+    <div id="gPickShapeBox">
+      <p class="g-lbl" data-ar="الشكل في الـ 3D">Shape in 3D</p>
+      <div class="g-pick__shapes no-icons" id="gPickShapes"></div>
+    </div>
+    <div class="g-dlg__actions">
+      <span class="g-grow"></span>
+      <button type="button" class="btn btn--ghost" id="gPickCancel" data-ar="إلغاء">Cancel</button>
+      <button type="button" class="btn btn--primary" id="gPickOk" data-ar="تمام">Done</button>
+    </div>
+  </dialog>
+
+  <!-- a category up close: its goals, the predictions and its habits -->
+  <dialog id="gDetail" class="g-scope copy-dialog g-detail">
+    <div id="gDetailBody"></div>
+    <div class="g-dlg__actions"><span class="g-grow"></span><button type="button" class="btn btn--ghost" id="gDetailClose" data-ar="قفل">Close</button></div>
+  </dialog>
+
+  <!-- approve / decline before anything from Notion is added -->
+  <dialog id="gSeed" class="g-scope copy-dialog g-seed">
+    <h3 id="gSeedTitle" data-ar="خطة 2027 من نوشن">Your 2027 plan from Notion</h3>
+    <p id="gSeedNote" class="muted copy-dialog__note" data-ar="ده اللي هيتضاف. اللي موجود بنفس الاسم بيفضل زي ما هو. كل الأرقام تقدر تعدّلها بعد كده.">This is what will be added. Anything with the same name stays as it is. You can change every number afterwards.</p>
+    <div id="gSeedList" class="g-seed__list"></div>
+    <div class="g-dlg__actions">
+      <span class="g-grow"></span>
+      <button type="button" class="btn btn--ghost" id="gSeedNo" data-ar="لأ">Decline</button>
+      <button type="button" class="btn btn--primary" id="gSeedYes" data-ar="ضيف">Approve</button>
+    </div>
+  </dialog>
+
     <p id="toast" class="toast" hidden></p>
 
     <div class="photo-menu" id="dayPhotoMenu" hidden>
@@ -660,9 +812,10 @@
   <script src="js/tools/chart.js?v=22"></script>
   <script src="js/tools/prayer.js?v=3"></script>
   <script src="js/tools/time-fx.js?v=2"></script>
-  <script src="js/tools/time.js?v=104"></script>
+  <script src="js/tools/time.js?v=108"></script>
   <script src="js/tools/time-clock.js?v=2"></script>
   <script type="module" src="js/tools/time-sky.js?v=4"></script>
-  <script src="js/tools/week.js?v=110"></script>
+  <script src="js/tools/week.js?v=111"></script>
+  <script src="js/tools/goals.js?v=9"></script>
 </body>
 </html>

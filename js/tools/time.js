@@ -207,8 +207,8 @@
      (openSheet below), not tabs. "time-tab" keeps the panel's name, as before, so an old
      saved tab still opens where it was. */
 
-  var GROUP_OF = { today: "today", week: "week", quarter: "goals", plan: "goals", days: "numbers", analytics: "numbers" };
-  var SUB_DEFAULT = { goals: "quarter", numbers: "days" };
+  var GROUP_OF = { today: "today", week: "week", life: "goals", quarter: "goals", plan: "goals", days: "numbers", analytics: "numbers" };
+  var SUB_DEFAULT = { goals: "life", numbers: "days" };
   state.view = "today";
 
   function subOf(group) {
@@ -231,6 +231,7 @@
     document.querySelectorAll(".subnav__btn").forEach(function (btn) {
       btn.setAttribute("aria-pressed", String(btn.dataset.view === name));
     });
+    if (window.SideBar) SideBar.setPart(name); // the side bar (side.js) lights this part
     if (group === "goals" || group === "numbers") remember("sub-" + group, name);
     if (name === "plan") loadPlan();
     document.querySelectorAll(".tabpanel:not(.sheet)").forEach(function (panel) {
@@ -2604,6 +2605,97 @@
     $("#copyDialog").showModal();
   }
 
+  /* ---------------- the 2027 plan from Notion, copied in once ----------------
+     owner, 2026-12-30: "in Notion I have the target for all … copy once into the site". The first 21-day quarter of
+     his Notion "Workstation" page (Y1 · Cycle 1 · Q1, 1–21 Jan 2027): its six areas, the weekly hours Notion gives
+     four of them, and their targets as numbered goals. Nothing is written until the popup is approved; a quarter
+     already running on 1 Jan takes it in (its dates stay), a category of the same name is reused and a goal it
+     already has is skipped, so running it twice adds nothing. Edited here from then on, not in Notion. */
+  var NOTION_Q1 = {
+    name: "Y1 · Cycle 1 · Q1 — Let's Go!", start: "2027-01-01", end: "2027-01-21",
+    cats: [
+      { name: "🕌 Religion", hours: null, goals: [["Prayers in the masjid (5 a day)", 105, "prayers"], ["Azkar El-Sabah", 21, "days"], ["Azkar El-Masaa", 21, "days"]] },
+      { name: "💪 Health", hours: null, goals: [["Days with 8,000 steps", 21, "days"], ["Days of natural food (Friday free)", 18, "days"], ["Days with 3 L water (0.5 L each prayer)", 21, "days"]] },
+      { name: "🏢 Business", hours: 30, track: "biz", goals: [["GoBachaloria: product and content finished", 1, "done"], ["GoBachaloria: operations system ready", 1, "done"], ["GoBachaloria: marketing plan ready to launch 22 Jan", 1, "done"]] },
+      { name: "💰 Cashflow", hours: 15, track: "job", goals: [["Tailored job applications, PM first then ICT Teacher (goal: a job at 2,500 USD/month)", 15, "applications"], ["Follow-ups 7 days after applying", 15, "follow-ups"]] },
+      { name: "📚 Learning", hours: 7.5, track: "learn", goals: [["Content creation course, applied on every video", 3, "videos"]] },
+      { name: "🎥 Personal Branding", hours: 3.5, track: "brand", goals: [["YouTube videos, Arabic personal channel", 3, "videos"], ["Shorts", 6, "shorts"]] }
+    ]
+  };
+  var NOTION_PLAN = null; // what the open popup will do
+  function nameKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, " ").trim(); }
+  function notionPlan() {
+    var qs = state.quarters || [];
+    var q = qs.filter(function (x) { return String(x.start_date).slice(0, 10) <= NOTION_Q1.start && String(x.end_date).slice(0, 10) >= NOTION_Q1.start; })[0];
+    var got = q ? api("/api/quarters?id=" + q.id) : Promise.resolve({ categories: [] });
+    return got.then(function (d) {
+      var have = d.categories || [];
+      var steps = NOTION_Q1.cats.map(function (c) {
+        var ex = have.filter(function (h) { return nameKey(h.name) === nameKey(c.name); })[0];
+        var titles = {}; (ex && ex.goals || []).forEach(function (g) { titles[nameKey(g.title)] = 1; });
+        return { cat: c, ex: ex || null, goals: c.goals.filter(function (g) { return !titles[nameKey(g[0])]; }) };
+      });
+      return { q: q || null, have: have, steps: steps, n: steps.reduce(function (a, x) { return a + (x.ex ? 0 : 1) + x.goals.length; }, 0) };
+    });
+  }
+  function openNotionDialog() {
+    var btn = $("#btnNotionImport"); busy(btn, true);
+    loadQuarters().then(notionPlan).then(function (p) {
+      NOTION_PLAN = p;
+      var d = function (x) { return String(x).slice(0, 10); };
+      $("#notionWhere").textContent = p.q
+        ? T("Into your quarter \u201c" + p.q.name + "\u201d (" + d(p.q.start_date) + " → " + d(p.q.end_date) + "). Its dates and what is already in it stay as they are.", "في ربعك \u201c" + p.q.name + "\u201d (" + d(p.q.start_date) + " ← " + d(p.q.end_date) + "). تواريخه واللي فيه يفضلوا زي ما هم.")
+        : T("A new quarter: \u201c" + NOTION_Q1.name + "\u201d, 1 → 21 Jan 2027.", "ربع جديد: \u201c" + NOTION_Q1.name + "\u201d، من 1 لـ 21 يناير 2027.");
+      $("#notionList").innerHTML = p.steps.map(function (x) {
+        var c = x.cat, hrs = c.hours ? " · " + c.hours + T(" h a week", " ساعة في الأسبوع") : " · " + T("goals only", "أهداف بس");
+        var head = x.ex ? T("already there: adds its missing goals", "موجود: بيضيف الأهداف الناقصة بس") : T("new category", "تصنيف جديد") + hrs;
+        return '<div class="notion-cat' + (x.ex && !x.goals.length ? " is-done" : "") + '"><b>' + esc(c.name) + "</b> <small>" + esc(head) + "</small>" +
+          (x.goals.length ? "<ul>" + x.goals.map(function (g) { return "<li>" + esc(g[0]) + " <b>0 / " + esc(g[1]) + "</b> <small>" + esc(g[2]) + "</small></li>"; }).join("") + "</ul>"
+            : '<p class="muted">' + esc(T("✓ Nothing new", "✓ مفيش جديد")) + "</p>") + "</div>";
+      }).join("");
+      $("#btnNotionApprove").disabled = !p.n;
+      $("#btnNotionApprove").textContent = p.n ? T("Approve and add", "موافق، ضيف") : T("Nothing new to add", "مفيش جديد يتضاف");
+      $("#notionDialog").showModal();
+    }).catch(function (e) { toast(e.message, true); }).then(function () { busy(btn, false); });
+  }
+  function applyNotionPlan(p) {
+    // 1. the quarter (new, or the one running on 1 Jan) and the categories it lacks, kept in their order
+    var newCats = p.steps.filter(function (x) { return !x.ex; }).map(function (x) { return { name: x.cat.name, weekly_hours: x.cat.hours, track: x.cat.track || null }; });
+    var mk = p.q
+      ? (newCats.length
+          ? api("/api/quarters?id=" + p.q.id, { method: "PATCH", body: { categories: p.have.map(function (h) { return { id: h.id, name: h.name, weekly_hours: h.weekly_hours, track: h.track }; }).concat(newCats) } })
+          : Promise.resolve()).then(function () { return p.q.id; })
+      : api("/api/quarters", { method: "POST", body: { name: NOTION_Q1.name, start_date: NOTION_Q1.start, end_date: NOTION_Q1.end, categories: newCats } }).then(function (r) { return r.quarter.id; });
+    return mk.then(function (qid) {
+      // 2. each goal into its category, one after the other so their order stays
+      return api("/api/quarters?id=" + qid).then(function (d) {
+        var byName = {}; (d.categories || []).forEach(function (c) { byName[nameKey(c.name)] = c.id; });
+        var chain = Promise.resolve(), added = 0;
+        p.steps.forEach(function (x) {
+          var cid = x.ex ? x.ex.id : byName[nameKey(x.cat.name)];
+          if (!cid) return;
+          x.goals.forEach(function (g) {
+            chain = chain.then(function () { return api("/api/goals", { method: "POST", body: { category_id: cid, title: g[0], target: g[1], unit: g[2], log_date: todayISO() } }).then(function () { added++; }); });
+          });
+        });
+        return chain.then(function () { return { qid: qid, cats: newCats.length, goals: added }; });
+      });
+    });
+  }
+  $("#btnNotionImport").addEventListener("click", openNotionDialog);
+  $("#btnNotionCancel").addEventListener("click", function () { $("#notionDialog").close(); });
+  $("#notionDialog").addEventListener("click", function (ev) { if (ev.target === this) this.close(); });
+  $("#btnNotionApprove").addEventListener("click", function () {
+    var p = NOTION_PLAN, btn = this; if (!p || !p.n) return;
+    busy(btn, true);
+    applyNotionPlan(p).then(function (r) {
+      $("#notionDialog").close(); playAddSound();
+      remember("quarter-id", r.qid);
+      toast(T("✓ From Notion: ", "✓ من نوشن: ") + r.cats + T(" categories, ", " تصنيفات، ") + r.goals + T(" goals", " أهداف"));
+      return loadQuarters();
+    }).catch(function (e) { toast(e.message, true); }).then(function () { busy(btn, false); NOTION_PLAN = null; });
+  });
+
   $("#btnCopyCategories").addEventListener("click", function () { openCopyDialog(null); });
   $("#copyCategoryList").addEventListener("change", syncCopyToggle);
   $("#copyToggleAll").addEventListener("click", function () {
@@ -4210,10 +4302,13 @@
     moreBtn.setAttribute("aria-expanded", "false");
     if (refocus) moreBtn.focus({ preventScroll: true });
   }
-  moreBtn.addEventListener("click", function () { if (moreMenu.hidden) openMenu(); else closeMenu(false); });
+  moreBtn.addEventListener("click", function () {
+    if (moreMenu.parentNode !== moreBtn.parentNode) { moreBtn.parentNode.appendChild(moreMenu); moreMenu.classList.remove("more__menu--side"); }
+    if (moreMenu.hidden) openMenu(); else closeMenu(false);
+  });
   // a tap anywhere else shuts it
   document.addEventListener("pointerdown", function (ev) {
-    if (!moreMenu.hidden && !ev.target.closest("#more")) closeMenu(false);
+    if (!moreMenu.hidden && !ev.target.closest("#more") && !ev.target.closest("#moreMenu") && !ev.target.closest("[data-side-menu]")) closeMenu(false);
   });
   moreMenu.addEventListener("keydown", function (ev) {
     var items = menuItems(), i = items.indexOf(document.activeElement);

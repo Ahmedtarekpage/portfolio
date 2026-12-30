@@ -374,8 +374,16 @@
       if (t.dataset.tab === "visits") loadVisits();
       if (t.dataset.tab === "media") renderMedia();
       if (t.dataset.tab === "news") loadNewsletter();
+      // the address keeps the tab (#media …), so a link or the side bar (side.js) opens it
+      var h = t.dataset.tab === "content" ? "" : "#" + t.dataset.tab;
+      if (location.hash !== h) try { history.replaceState(null, "", location.pathname + location.search + h); } catch (e) {}
     });
   });
+  function tabFromHash() {
+    var want = (location.hash.replace(/^#/, "") || "content"), b = document.querySelector('.dash-tab[data-tab="' + want + '"]');
+    if (b && !b.classList.contains("is-on")) b.click();
+  }
+  window.addEventListener("hashchange", tabFromHash);
 
   /* ---------- visitors (the private log behind /product) ---------- */
 
@@ -428,7 +436,7 @@
   $("#visitsFilter").addEventListener("change", renderVisits);
   $("#visitsMine").addEventListener("change", renderVisits);
   $("#btnReloadVisits").addEventListener("click", loadVisits);
-  if (location.hash === "#visits") setTimeout(function () { var b = document.querySelector('.dash-tab[data-tab="visits"]'); if (b) b.click(); }, 0);
+  if (location.hash) setTimeout(tabFromHash, 0);
 
   /* ---------- media ---------- */
 

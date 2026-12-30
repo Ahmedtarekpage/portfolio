@@ -33,6 +33,10 @@
       "destination": "/time.html"
     },
     {
+      "source": "/goals",
+      "destination": "/goals.html"
+    },
+    {
       "source": "/desk",
       "destination": "/desk.html"
     },

@@ -1126,3 +1126,24 @@ html.sheet-open #toast { z-index: 900; }
 .wcards__real { color: var(--mt); flex: 1 1 260px; }
 .wcards__real:not(.is-ok) { color: #b45309; }
 .wcards__real.is-ok { color: #15803d; font-weight: 600; }
+
+/* the Notion import (owner, 2026-12-30) */
+.notion-import { margin: 10px 0 4px; }
+.notion-dialog { max-width: 560px; }
+.notion-where { margin: 0 0 10px; font-weight: 600; }
+.notion-list { display: grid; gap: 10px; max-height: 55vh; overflow: auto; padding-inline-end: 4px; }
+.notion-cat { border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 12px; padding: 10px 12px; }
+.notion-cat > small { color: var(--muted, #888); }
+.notion-cat ul { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 4px; font-size: .9rem; }
+.notion-cat li b { font-variant-numeric: tabular-nums; }
+.notion-cat li small { color: var(--muted, #888); }
+.notion-cat.is-done { opacity: .6; }
+.notion-cat p { margin: 4px 0 0; font-size: .85rem; }
+
+/* ---------- the side bar (side.js + side.css, shared): on a wide screen it holds Time's parts, so the tab bar,
+   the switches and the title step aside */
+@media (min-width: 1000px) {
+  body.side-on #view-app > #tabbar, body.side-on #view-app > .subnav { display: none !important; }
+  body.side-on #view-app > .topbar { margin: 0; height: 0; padding: 0; min-height: 0; }
+  body.side-on #view-app > .topbar h1, body.side-on #btnMore { display: none; }
+}

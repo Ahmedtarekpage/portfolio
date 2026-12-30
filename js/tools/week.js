@@ -371,6 +371,9 @@
   var PRE = {};
   function before(k) { return k < PLAN_START && !(PRE[k] && W && W.dates && W.dates[k] && W.dates[k].plan); }
   // "Tomorrow: plan it" goes to the first day from tomorrow that has a plan (a planning-only day counts)
+  /* owner, 2026-12-30: "as an exception, in Time I want to see the plan of 1st January". Until the plan starts,
+     the Today tab opens on its first day; ☀️ "Back to today" and T still go to today. From that day on it opens on today. */
+  function homeOff() { return iso(dayAt(0)) < PLAN_START ? planOff() : 0; }
   function planOff() { for (var i = 1; i < 14; i++) if (!before(iso(dayAt(i)))) return i; return 1; }
   function gcSync() {
     if (LOCAL || !GC.connected || !W) return;
@@ -2203,7 +2206,7 @@
     var md = MODES.filter(function (m) { return m.k === modeOf(); })[0], cat = { job: md.k === "full" ? "fulljob" : "office", biz: "bizall", brand: "content", learn: "learn" };
     var h = function (m) { var H = Math.floor(m / 60), M = m % 60; return H + ":" + ("0" + M).slice(-2); };
     var d = S.by[n];
-    if (!d) return '<p class="tdy-planline">🌴 ' + esc(T("Day off today: all free", "النهارده إجازة: كله حر")) + "</p>";
+    if (!d) return '<p class="tdy-planline">🌴 ' + esc(viewOff === 0 ? T("Day off today: all free", "النهارده إجازة: كله حر") : T("Day off: all free", "يوم إجازة: كله حر")) + "</p>";
     var step = (d.steps || []).map(function (x) { return x[0] + " " + T(x[1], x[2]); }).join(" + ");
     return '<p class="tdy-planline"><b>📊 ' + esc(viewOff === 0 ? T("Today's plan", "خطة النهارده") : viewOff === 1 ? T("Tomorrow's plan", "خطة بكرة") : T("This day's plan", "خطة اليوم ده")) + (step ? " · " + esc(step) : "") + "</b>" +
       ["job", "learn"].filter(function (k) { return d[k]; }).map(function (k) { var c = CAT[cat[k]]; return '<span style="--cat:' + c.c + '">' + c.ico + " " + esc(k === "biz" ? T("Business", "بيزنس") : k === "brand" ? T("Media", "ميديا") : T(c.en, c.ar).replace(/ ·.*| \(.*/, "")) + " <b>" + h(d[k]) + "</b></span>"; }).join("") + partPills(d) + "</p>";
@@ -2796,7 +2799,7 @@
     var doneN = ov && ov.done ? Object.keys(ov.done).length : 0;
     var vd = dayAt(viewOff);
     var fd0 = new Date(PLAN_START + "T12:00:00"), firstDay = { en: DAY[fd0.getDay()].en, ar: DAY[fd0.getDay()].ar, d: fd0.getDate() + " " + fd0.toLocaleString(I18N_AR() ? "ar-EG" : "en", { month: "short" }) };
-    var dayName = viewOff > 1 && viewOff === planOff() ? "🌙 " + T("Tomorrow · first day of the plan", "بكرة · أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
+    var dayName = viewOff > 1 && viewOff === planOff() ? "🚀 " + T("First day of the plan", "أول يوم في الخطة") : viewOff === 0 ? "☀️ " + T("Today", "النهارده") : viewOff === 1 ? "🌙 " + T("Tomorrow", "بكرة") : viewOff === -1 ? "⏪ " + T("Yesterday", "امبارح") : (viewOff < 0 ? "📜 " : "📅 ") + T(DAY[sel].en, DAY[sel].ar);
     var asD = asOf(vd), asTag = iso(vd) < PLAN_START && !before(iso(vd)) ? ' <b class="day-as">🧭 ' + esc(T("Planning only · the full plan starts " + firstDay.en + " " + firstDay.d, "تخطيط بس · الخطة كلها تبدأ " + firstDay.ar + " " + firstDay.d)) + "</b>" : asD !== tpl(vd.getDay()) ? ' <b class="day-as">' + DAY[asD].ico + " " + esc(T("runs as " + DAY[asD].en + " (" + DAY[asD].fen + ")", "زي يوم " + DAY[asD].ar + " (" + DAY[asD].far + ")")) + "</b>" : "";
     // what the old "From My week…" bar said; it lives in ⋯ now, with Edit the week and the calendars
     var barTxt = essOnly() ? T("Only the essentials: plan this day when it is 2 days away", "الأساسيات بس: خطّط اليوم ده لما يبقى فاضل عليه يومين") : (viewOff < 0
@@ -3677,7 +3680,7 @@
     // in Today: under the prayer times, above everything else
     if (want === "today" && host.parentNode !== box) { var pr = box.querySelector(".today-prayers"); box.insertBefore(host, pr ? pr.nextSibling : box.firstChild); }
     if (want === "week" && host.parentNode !== box) box.appendChild(host);
-    if (want !== mode) { mode = want; viewOff = 0; editing = null; TPAN = ""; SUMON = {}; sheetClose(); if (W) render(); }
+    if (want !== mode) { mode = want; viewOff = homeOff(); editing = null; TPAN = ""; SUMON = {}; sheetClose(); if (W) render(); }
   }
   ["today", "week"].forEach(function (n) {
     var el = document.querySelector('.tabpanel[data-tabpanel="' + n + '"]');
