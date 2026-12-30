@@ -40,7 +40,7 @@
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       credentials: "same-origin",
     }).then(function (r) {
-      if (r.status === 401) { show("view-login"); throw new Error(T("Not signed in", "مش مسجّل دخول")); }
+      if (r.status === 401) { toSignIn(); throw new Error(T("Not signed in", "مش مسجّل دخول")); }
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (!r.ok) throw new Error(d.error || T("Request failed (" + r.status + ")", "الطلب فشل (" + r.status + ")"));
         return d;
@@ -73,10 +73,13 @@
 
   /* ---------- auth ---------- */
 
+  // every page signs in on /admin, then comes back here
+  function toSignIn() { location.replace("/admin?next=" + encodeURIComponent(location.pathname + location.search + location.hash)); }
+
   function boot() {
     api("/api/auth?action=me").then(function (me) {
       if (me.authed) return start();
-      show(me.hasCredentials ? "view-login" : "view-locked");
+      toSignIn();
     }).catch(function () { show("view-login"); });
   }
 
@@ -99,7 +102,7 @@
   function forgetDevice() { ["time-prayer-loc", "time-prayer-times", "khatet", "week.alert.file", "now.clock", "now.board", "desk.v1"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} }); }
   $("#btnLogout").addEventListener("click", function () {
     forgetDevice();
-    api("/api/auth?action=logout", { method: "POST", body: {} }).then(function () { show("view-login"); });
+    api("/api/auth?action=logout", { method: "POST", body: {} }).then(function () { location.replace("/admin"); });
   });
 
   function start() {

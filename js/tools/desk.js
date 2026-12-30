@@ -217,8 +217,8 @@
       return done();
     }
     fetch(API, { cache: "no-store" }).then(function (r) {
-      // not signed in: /time is where the passkey prompt lives
-      if (r.status === 401) { location.replace("/time"); return null; }
+      // not signed in: every page signs in on /admin, then comes back here
+      if (r.status === 401) { location.replace("/admin?next=" + encodeURIComponent(location.pathname + location.search + location.hash)); return null; }
       rev = r.headers.get("X-Rev") || "";
       return r.status === 404 ? {} : r.json();
     }).then(function (doc) {

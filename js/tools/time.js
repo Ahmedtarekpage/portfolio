@@ -39,7 +39,7 @@
     return fetch(path, init).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) {
-          if (r.status === 401 && path.indexOf("action=me") === -1) show("view-login");
+          if (r.status === 401 && path.indexOf("action=me") === -1) toSignIn();
           throw new Error(data.error || T("Request failed (" + r.status + ")", "الطلب فشل (" + r.status + ")"));
         }
         return data;
@@ -743,10 +743,13 @@
 
   /* ---------------- auth ---------------- */
 
+  // every page signs in on /admin, then comes back here
+  function toSignIn() { location.replace("/admin?next=" + encodeURIComponent(location.pathname + location.search + location.hash)); }
+
   function boot() {
     api("/api/auth?action=me").then(function (me) {
       if (me.authed) return initApp();
-      show(me.hasCredentials ? "view-login" : "view-setup");
+      toSignIn();
     }).catch(function (e) {
       show("view-login");
       showErr("#loginError", e.message);
@@ -809,7 +812,7 @@
   function forgetDevice() { ["time-prayer-loc", "time-prayer-times", "khatet", "week.alert.file", "now.clock", "now.board", "desk.v1"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} }); }
   $("#btnLogout").addEventListener("click", function () {
     forgetDevice();
-    api("/api/auth?action=logout", { method: "POST", body: {} }).then(function () { show("view-login"); });
+    api("/api/auth?action=logout", { method: "POST", body: {} }).then(function () { location.replace("/admin"); });
   });
 
   /* ---------------- boot the app shell ---------------- */

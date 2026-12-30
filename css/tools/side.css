@@ -3,6 +3,8 @@
    with its word under it, then the pages; the open one is a white pill. Phones keep their own bars.
    Each page sets its own grid; this file is only the bar. */
 .t-side { display: none; }
+/* only once signed in (side.js sets body.side-on): never over the sign-in or loading screens */
+body:not(.side-on) .t-side, body:not(.side-on) .t-side__shade { display: none !important; }
 @media (min-width: 1000px) {
   .t-side .more { position: static; }
   .t-side .more__menu, .t-side #moreMenu { position: absolute; inset-inline: 10px; top: auto; bottom: 58px; min-width: 0; width: auto; max-width: none; z-index: 5; box-sizing: border-box; }

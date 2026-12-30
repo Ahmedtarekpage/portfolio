@@ -51,7 +51,7 @@
   }
   function signIn() {
     if (signIn.going) return; signIn.going = true;
-    var back = location.pathname.indexOf("/finance") === 0 ? "finance" : "";
+    var back = location.pathname.indexOf("/admin") === 0 ? "" : encodeURIComponent(location.pathname + location.search + location.hash);
     setTimeout(function () {
       if (back) location.href = "/admin?next=" + back;
       else location.reload(); // /admin shows its own sign-in when the session is gone
