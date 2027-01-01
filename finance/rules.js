@@ -60,7 +60,7 @@ export function essCycle(s, rate, ym) {
   const f = cycleInfo(s, ym).f, all = essFor(s, rate, ym).total, b = cycleBounds(s, ym), k = b.k;
   // أيام اتدفعت مقدّم جوه الدورة (الإيجار مدفوع لحد 4/12 والدورة بدأت 2/12): البند ده ما بيتحسبش فيها
   const paid = s.essentials.reduce((a, e) => a + (prepaid(e, ym) ? 0 : itemFor(s, e, ym) * rate(curOf(e)) * paidDays(s, e, ym) / b.normal), 0);
-  const cut = settledCut(s, rate, ym) - walCarry(s, rate, ym); // the clothes money kept from past cycles stays held
+  const cut = settledCut(s, rate, ym) - WKEYS.reduce((a, k) => a + walCarry(s, rate, ym, k), 0); // the clothes money kept from past cycles stays held
   if (f >= 1) return Math.max(0, all * k - paid - cut);
   const full = essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total;
   return Math.max(0, (full + (all - full) * f) * k - paid - cut);
@@ -78,22 +78,32 @@ export function itemCycleAmt(s, rate, e, ym) {
 /** 👛 "My wallet" (owner, 2027-01-01): one essentials item is his own pocket money, s.wal = { item, clothes, from }. The clothes part
  *  is not spread over days and what is left of it carries to the next cycles (owner's choice); the daily part's leftover goes back
  *  to Essentials when the cycle ends. walCarry = the clothes money kept from the cycles before ym, in AED. */
-export function walCarry(s, rate, ym) {
-  const w = s.wal, e = w && (s.essentials || []).find(x => x.id === w.item); if (!e || !w.from || ym <= w.from) return 0;
-  const cu = curOf(e), pd = paydayOf(s), C = +w.clothes || 0; let k = w.from, bal = 0;
+/* 🎮 the same engine for more than one wallet (owner, 2027-01-01): s.wal = My pocket (clothes envelope, filled first),
+   s.walF = Entertainment (kind 'goal': each move is split, pct to the goal and the rest to the weeks; a week's leftover at the
+   cycle end goes to the goal too). The envelope (clothes or goal) is kept from cycle to cycle. */
+export const WKEYS = ['wal', 'walF'];
+export const walKey = (s, e) => (e ? WKEYS.find(k => s[k] && s[k].item === e.id) || null : null);
+export const walPct = w => (w?.kind === 'goal' ? Math.min(0.95, Math.max(0, w.pct ?? 2 / 3)) : 0);
+/** what goes to the envelope out of F moved in a cycle with item amount A */
+export const walEnvIn = (w, A, F) => (w.kind === 'goal' ? F * walPct(w) : Math.min(+w.clothes || 0, A, F));
+export function walCarry(s, rate, ym, key = 'wal') {
+  const w = s[key], e = w && (s.essentials || []).find(x => x.id === w.item); if (!e || !w.from || ym <= w.from) return 0;
+  const cu = curOf(e), pd = paydayOf(s), inCu = t => (curOf(t) === cu ? +t.amount : t.amount * (t.rate || rate(curOf(t))) / rate(cu)); let k = w.from, bal = 0;
   for (let i = 0; i < 120 && k < ym; i++, k = nextPeriod(k)) {
-    const sp = s.tx.filter(t => t.type === 'expense' && t.item === e.id && t.wk === 'c' && periodOf(t.date, pd) === k).reduce((a, t) => a + (curOf(t) === cu ? +t.amount : t.amount * (t.rate || rate(curOf(t))) / rate(cu)), 0); // same currency: as paid
-    bal = Math.max(0, bal + Math.min(C, itemFor(s, e, k), walFunded(s, k)) - sp); // clothes are filled first from what he moved
+    const mine = s.tx.filter(t => t.type === 'expense' && t.item === e.id && periodOf(t.date, pd) === k), sp = mine.filter(t => t.wk === 'c').reduce((a, t) => a + inCu(t), 0); // same currency: as paid
+    const F = walFunded(s, k, key), eIn = walEnvIn(w, itemFor(s, e, k), F);
+    const back = w.kind === 'goal' ? F - eIn - mine.filter(t => t.wk !== 'c').reduce((a, t) => a + inCu(t), 0) : 0; // the weeks' leftover joins the goal; spending over the weeks came out of it
+    bal = Math.max(0, bal + eIn + back - sp); // clothes are filled first from what he moved; the goal takes its share of each move
   }
   return bal * rate(cu);
 }
-/** what he moved to his own wallet in cycle ym, in the item's currency (a reservation, not an expense: only his spending is) */
-export function walFunded(s, ym) { const w = s.wal; return w ? (w.fund || []).filter(f => f.ym === ym).reduce((a, f) => a + (+f.amount || 0), 0) : 0; }
-export const walExtra = (s, rate, e, ym) => (s.wal && e.id === s.wal.item ? walCarry(s, rate, ym) : 0);
+/** what he moved to that wallet in cycle ym, in the item's currency (a reservation, not an expense: only his spending is) */
+export function walFunded(s, ym, key = 'wal') { const w = s[key]; return w ? (w.fund || []).filter(f => f.ym === ym).reduce((a, f) => a + (+f.amount || 0), 0) : 0; }
+export const walExtra = (s, rate, e, ym) => { const k = walKey(s, e); return k ? walCarry(s, rate, ym, k) : 0; };
 /** what was spent on the item in cycle ym (AED); for My wallet, at least what was moved to it (closing it keeps that for him) */
 export function itemSpent(s, rate, e, ym) {
   const pd = paydayOf(s), sp = s.tx.filter(t => t.type === 'expense' && t.item === e.id && periodOf(t.date, pd) === ym).reduce((a, t) => a + t.amount * (t.rate || rate(curOf(t))), 0);
-  return s.wal && e.id === s.wal.item ? Math.max(sp, walFunded(s, ym) * rate(curOf(e))) : sp;
+  const k = walKey(s, e); return k ? Math.max(sp, walFunded(s, ym, k) * rate(curOf(e))) : sp;
 }
 /** how much the closed items of cycle ym no longer need (AED) */
 export function settledCut(s, rate, ym) {
@@ -773,7 +783,7 @@ export function dayBudget(saved, now = new Date()) {
   const kc = cycleBounds(S, c.ym).k;
   const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => {
     const amt0 = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal) + walExtra(S, rate, e, c.ym), spent = c.mo.items?.[e.id] || 0,
-      settled = e.settled?.ym === c.ym, held = S.wal?.item === e.id ? Math.max(spent, walFunded(S, c.ym) * rate(cOf(e))) : spent, amt = settled ? Math.min(amt0, held) : amt0, saved = amt0 - amt, remain = Math.max(0, amt - spent); // ✓ closed at what was paid
+      settled = e.settled?.ym === c.ym, held = walKey(S, e) ? Math.max(spent, walFunded(S, c.ym, walKey(S, e)) * rate(cOf(e))) : spent, amt = settled ? Math.min(amt0, held) : amt0, saved = amt0 - amt, remain = Math.max(0, amt - spent); // ✓ closed at what was paid
     return { id: e.id, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily, settled, saved };
   }).filter(r => r.amt > 0.005 || r.settled);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);

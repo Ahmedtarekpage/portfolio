@@ -17,7 +17,7 @@ export function pages(u) {
   const form = (title, fields, go1, label, extra = '') => {
     onForm = go1;
     sheet(title, `<div class="form">${fields.filter(Boolean).map(f => f.t === 'chk' ? `<label class="chk2"><input type="checkbox" data-f="${f.id}" ${f.v ? 'checked' : ''}><span><b>${f.l}</b>${f.s ? `<small>${f.s}</small>` : ''}</span></label>`
-      : `<label><span>${f.l}</span>${f.t === 'sel' ? `<select data-f="${f.id}">${f.o.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(f.v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input data-f="${f.id}" type="${f.t === 'date' ? 'date' : 'text'}" ${f.t === 'num' ? 'inputmode="decimal" dir="ltr"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.p || '')}" maxlength="60">`}</label>`).join('')}</div>
+      : `<label><span>${f.l}</span>${f.t === 'sel' ? `<select data-f="${f.id}">${f.o.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(f.v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input data-f="${f.id}" type="${f.t === 'date' ? 'date' : 'text'}" ${f.t === 'num' ? 'inputmode="decimal" dir="ltr"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.p || '')}" maxlength="${f.max || 60}" ${f.ltr ? 'dir="ltr"' : ''}>`}</label>`).join('')}</div>
       <p class="ferr" role="alert"></p><button type="button" class="pri full" data-u="form">${label}</button>${extra}`);
   };
   const val = id => { const x = dlg.querySelector(`[data-f="${id}"]`); return x?.type === 'checkbox' ? x.checked : x?.value ?? ''; };
@@ -63,31 +63,51 @@ export function pages(u) {
   ACT.spsave = () => { spRead(); const rows = SP.rows.filter(r => r.n); if (!rows.length) return; dlg.close(); h.spotsSave(SP.cu, rows); };
   ACT.spoff = () => { dlg.close(); h.spotsSave(SP.cu, []); };
   /* 👛 My wallet settings: which item is his pocket money, and how much of it is clothes */
-  ACT.walset = () => { const s = h.S(), w = s.wal, its = s.essentials.filter(e => !e.part), def = w?.item || (its.find(e => /pocket|جيب|مصروف/i.test(e.name)) || its[0])?.id;
-    form(L('محفظتي', 'My wallet'), [{ id: 'it', l: L('أنهي بند هو مصروفك؟', 'Which item is your pocket money?'), t: 'sel', v: def, o: its.map(e => [e.id, `${e.icon || ''} ${e.name} · ${fmt(+e.amount || 0)} ${CUR[h.cOf(e)]?.s || ''}`]) },
-      { id: 'c', l: L('كام منه للهدوم؟ (الباقي بيتقسم على الأيام)', 'How much of it is for clothes? (the rest is spread over the days)'), t: 'num', v: w ? w.clothes : 1000 }],
-      () => { const it = val('it'), c = num(val('c')), e = s.essentials.find(x => x.id === it); if (!e) return bad(L('اختار بند.', 'Pick an item.')); if (c > (+e.amount || 0)) return bad(L('الهدوم أكتر من البند كله.', 'Clothes are more than the whole item.')); h.walSet({ item: it, clothes: c }); },
-      L('احفظ', 'Save'), w ? `<button type="button" class="sec full" data-u="waloff">${L('وقّف محفظتي', 'Turn off My wallet')}</button>` : ''); };
-  ACT.waloff = () => { dlg.close(); h.walSet(null); };
-  /* 👛 "I moved money to myself" (owner, 2027-01-01): an amount, from where to where. Clothes fill first, then the weeks. */
+  const PCTS = [[1 / 3, L('1/3 للهدف · 2/3 للأسابيع', '1/3 goal · 2/3 weeks')], [1 / 2, L('النص للهدف · النص للأسابيع', 'Half and half')], [2 / 3, L('2/3 للهدف · 1/3 للأسابيع', '2/3 goal · 1/3 weeks')], [3 / 4, L('3/4 للهدف · 1/4 للأسابيع', '3/4 goal · 1/4 weeks')]];
+  const WNm = k => k === 'walF' ? L('الترفيه', 'Entertainment') : L('جيبي', 'My pocket'), WTo = k => (k === 'walF' ? 'للترفيه' : 'لجيبي');
+  ACT.walset = () => { const K = u.wk(), s = h.S(), w = s[K], goal = K === 'walF', other = h.WKEYS.filter(k => k !== K).map(k => s[k]?.item), its = s.essentials.filter(e => !e.part && !other.includes(e.id)),
+      def = w?.item || (its.find(e => goal ? /entertain|ترفيه|fun/i.test(e.name) : /pocket|جيب|مصروف/i.test(e.name)) || its[0])?.id, sel = { id: 'it', l: goal ? L('أنهي بند هو فلوس الترفيه؟', 'Which item is your entertainment money?') : L('أنهي بند هو مصروفك؟', 'Which item is your pocket money?'), t: 'sel', v: def, o: its.map(e => [e.id, `${e.icon || ''} ${e.name} · ${fmt(+e.amount || 0)} ${CUR[h.cOf(e)]?.s || ''}`]) };
+    const off = w ? `<button type="button" class="sec full" data-u="waloff">${L(`وقّف ${WNm(K)}`, `Turn off ${WNm(K)}`)}</button>` : '';
+    if (goal) return form(WNm(K), [sel, { id: 'gn', l: L('الهدف إيه؟', 'What is the goal?'), v: w?.goal?.n || '', p: L('مثال: سفرية، بلايستيشن', 'e.g. a trip, a PlayStation'), max: 60 },
+      { id: 'gt', l: L('محتاج كام للهدف؟', 'How much does the goal need?'), t: 'num', v: w?.goal?.target || '' }, { id: 'gd', l: L('عايز توصله إمتى؟ (اختياري)', 'By when? (optional)'), t: 'date', v: w?.goal?.date || '' },
+      { id: 'pc', l: L('قد إيه من كل تحويل يروح للهدف؟ (الباقي للأسابيع)', 'How much of each move goes to the goal? (the rest is for the weeks)'), t: 'sel', v: String(PCTS.reduce((a, x) => Math.abs(x[0] - (w?.pct ?? 2 / 3)) < Math.abs(a - (w?.pct ?? 2 / 3)) ? x[0] : a, 2 / 3)), o: PCTS.map(([v, n]) => [String(v), n]) }],
+      () => { const it = val('it'), pc = +val('pc'); if (!s.essentials.some(x => x.id === it)) return bad(L('اختار بند.', 'Pick an item.')); if (!val('gn').trim()) return bad(L('اكتب الهدف.', 'Type the goal.')); h.walSet({ item: it, gn: val('gn'), gt: num(val('gt')), gd: val('gd'), pct: pc }, K); }, L('احفظ', 'Save'), off);
+    form(WNm(K), [sel, { id: 'c', l: L('كام منه للهدوم؟ (الباقي بيتقسم على الأيام)', 'How much of it is for clothes? (the rest is spread over the days)'), t: 'num', v: w ? w.clothes : 1000 }],
+      () => { const it = val('it'), c = num(val('c')), e = s.essentials.find(x => x.id === it); if (!e) return bad(L('اختار بند.', 'Pick an item.')); if (c > (+e.amount || 0)) return bad(L('الهدوم أكتر من البند كله.', 'Clothes are more than the whole item.')); h.walSet({ item: it, clothes: c }, K); }, L('احفظ', 'Save'), off); };
+  ACT.waloff = () => { dlg.close(); h.walSet(null, u.wk()); };
+  /* 🛒 the buy list form: name, who it is for, price, link. Only for deciding: nothing here takes money. */
+  const FOR = [['me', L('👤 جيبي', '👤 Me')], ['home', L('🏠 البيت', '🏠 Home')], ['fun', L('🎮 ترفيه', '🎮 Fun')], ['other', L('📦 تاني', '📦 Other')]];
+  ACT.buyadd = id => { const B = h.buyInfo(), b = id && B.list.find(x => x.id === id), cu = b?.cur || h.walInfo('wal')?.cu || h.mainCur();
+    form(b ? L('عدّل', 'Edit') : L('عايز أشتري', 'I want to buy'), [{ id: 'n', l: L('إيه هي؟', 'What is it?'), v: b?.n, p: L('مثال: سماعة', 'e.g. headphones'), max: 80 },
+      { id: 'f', l: L('لمين؟', 'For?'), t: 'sel', v: b?.for || 'me', o: FOR },
+      { id: 'p', l: L(`بكام؟ (${CUR[cu].s})`, `How much? (${CUR[cu].s})`), t: 'num', v: b?.price || '' },
+      { id: 'u', l: L('اللينك لو لقيته (اختياري)', 'The link if you found it (optional)'), v: b?.url, p: 'https://…', max: 500, ltr: 1 }],
+      () => { const n = val('n').trim(); if (!n) return bad(L('اكتب اسمها.', 'Type its name.')); h.buySave({ id: b?.id, n, for: val('f'), price: num(val('p')), url: val('u'), cur: cu }); },
+      b ? L('احفظ', 'Save') : L('ضيفها', 'Add it'), b ? '' : `<p class="m">${L(`بعد ${B.days} أيام هسألك: لسه محتاجها ولا كان ماركتنج بس؟ القايمة دي للقرار بس، مش بتخصم فلوس.`, `After ${B.days} days I will ask: still need it, or was it only marketing? This list is only for deciding; it takes no money.`)}</p>`); };
+  ACT.buybuy = id => { const b = h.buyInfo().list.find(x => x.id === id); if (!b) return;
+    form(L(`اشتريت ${esc(b.n)}`, `Bought ${esc(b.n)}`), [{ id: 'p', l: L(`دفعت كام؟ (${CUR[b.cur]?.s || ''})`, `How much did you pay? (${CUR[b.cur]?.s || ''})`), t: 'num', v: b.price || '' }],
+      () => { h.buySet(id, 'bought', { paid: num(val('p')) }); }, L('✓ اشتريتها', '✓ Bought'), `<p class="m">${L('ده للتحليل بس. لو عايز تسجّله مصروف، سجّله من + زي العادي.', 'This is only for the analytics. To log it as spending, use + as usual.')}</p>`); };
+  /* 👛 "I moved money to my wallet" (owner, 2027-01-01): an amount, from where to where. Pocket: clothes fill first, then the weeks.
+     Entertainment: each move is split, the goal's % and the rest to the weeks. */
   let WF = null;
-  ACT.walfund = () => { const w = h.walInfo(); if (!w) return ACT.walset(); const sp = h.spotsOf(w.cu), main = sp?.list[0]?.id;
-    WF = { w, sp, v: +Math.max(0, w.missing).toFixed(0) || '', from: sp ? (sp.list.find(p => /cib|bank|بنك/i.test(p.n)) || sp.list[sp.list.length - 1]).id : null, to: main }; wfDraw(); };
+  const wfSplit = (w, v) => { const c = w.goal ? v * w.goal.pct : Math.max(0, Math.min(w.C - w.clothesIn, v)); return [c, v - c]; };
+  ACT.walfund = k => { if (k && h.WKEYS.includes(k)) u.setWk(k); const K = u.wk(), w = h.walInfo(K); if (!w) return ACT.walset(); const sp = h.spotsOf(w.cu), main = sp?.list[0]?.id;
+    WF = { K, w, sp, v: +Math.max(0, w.missing).toFixed(0) || '', from: sp ? (sp.list.find(p => /cib|bank|بنك/i.test(p.n)) || sp.list[sp.list.length - 1]).id : null, to: main }; wfDraw(); };
   function wfDraw() {
-    const { w, sp } = WF, cu = w.cu, D = M().DP.sp, short = D && D.nowHave < D.Ec - 0.5, pick = (k, on) => `<div class="chips">${sp.list.map(p => `<button type="button" data-u="${k}" data-id="${p.id}" aria-pressed="${p.id === on}">${esc(p.n)}</button>`).join('')}</div>`;
-    const v = num(WF.v), c = Math.max(0, Math.min(w.C - w.clothesIn, v)), rest = v - c;
-    sheet(L('حوّلت لمحفظتي', 'Moved to my wallet'), `<p class="m">${L(`زي ما البيت بيدفعلك مصروفك. ده مش مصروف: اللي بيتخصم هو اللي بتصرفه بس. حوّلت الدورة دي ${N(w.F, cu)} من ${N(w.A, cu)}.`, `Like the house paying you your pocket money. It is not spending: only what you spend is. Moved this cycle: ${N(w.F, cu)} of ${N(w.A, cu)}.`)}</p>
+    const { w, sp, K } = WF, cu = w.cu, D = M().DP.sp, short = D && D.nowHave < D.Ec - 0.5, pick = (k, on) => `<div class="chips">${sp.list.map(p => `<button type="button" data-u="${k}" data-id="${p.id}" aria-pressed="${p.id === on}">${esc(p.n)}</button>`).join('')}</div>`;
+    const v = num(WF.v), [c, rest] = wfSplit(w, v), nm = WNm(K);
+    sheet(L(`حوّلت ${WTo(WF.K)}`, `Moved to ${nm}`), `<p class="m">${L(`ده مش مصروف: اللي بيتخصم هو اللي بتصرفه بس. حوّلت الدورة دي ${N(w.F, cu)} من ${N(w.A, cu)}.`, `It is not spending: only what you spend is. Moved this cycle: ${N(w.F, cu)} of ${N(w.A, cu)}.`)}</p>
       <div class="pamt"><input id="u2wf" inputmode="decimal" dir="ltr" autocomplete="off" value="${WF.v}" placeholder="0" aria-label="${L('المبلغ', 'Amount')}"><span>${CUR[cu].s}</span></div>
       ${sp && sp.list.length > 1 ? `<h4>${L('من', 'From')}</h4>${pick('wff', WF.from)}<h4>${L('لـ', 'To')}</h4>${pick('wft', WF.to)}` : ''}
-      <div id="u2wfs">${wfSum(v, c, rest, cu, short)}</div>
+      <div id="u2wfs">${wfSum(w, v, c, rest, cu, short)}</div>
       <p class="ferr" role="alert"></p><button type="button" class="pri full" data-u="wfgo">${L('سجّل التحويل', 'Save the move')}</button>`);
   }
-  const wfSum = (v, c, rest, cu, short) => v > 0 ? `<div class="list sumy">${c > 0.5 ? `<div class="row"><span class="g">${L('للهدوم (الأول)', 'To clothes (first)')}</span><b>${N(c, cu)}</b></div>` : ''}${rest > 0.5 ? `<div class="row"><span class="g">${L('للأسابيع بالترتيب', 'To the weeks, in order')}</span><b>${N(rest, cu)}</b></div>` : ''}</div>${short ? `<p class="warn">${L('الأساسيات ناقصة الدورة دي، فالتحويل ده بياكل من فلوس الفواتير.', 'Essentials are short this cycle, so this eats into the bills.')}</p>` : ''}` : '';
-  dlg.addEventListener('input', e => { if (e.target.id !== 'u2wf' || !WF) return; WF.v = e.target.value; const w = WF.w, v = num(WF.v), c = Math.max(0, Math.min(w.C - w.clothesIn, v)), D = M().DP.sp; document.getElementById('u2wfs').innerHTML = wfSum(v, c, v - c, w.cu, D && D.nowHave < D.Ec - 0.5); });
+  const wfSum = (w, v, c, rest, cu, short) => v > 0 ? `<div class="list sumy">${c > 0.5 ? `<div class="row"><span class="g">${w.goal ? L(`🎯 للهدف (${Math.round(w.goal.pct * 100)}%)`, `🎯 To the goal (${Math.round(w.goal.pct * 100)}%)`) : L('للهدوم (الأول)', 'To clothes (first)')}</span><b>${N(c, cu, 0)}</b></div>` : ''}${rest > 0.5 ? `<div class="row"><span class="g">${L('للأسابيع بالترتيب', 'To the weeks, in order')}</span><b>${N(rest, cu, 0)}</b></div>` : ''}</div>${short ? `<p class="warn">${L('الأساسيات ناقصة الدورة دي، فالتحويل ده بياكل من فلوس الفواتير.', 'Essentials are short this cycle, so this eats into the bills.')}</p>` : ''}` : '';
+  dlg.addEventListener('input', e => { if (e.target.id !== 'u2wf' || !WF) return; WF.v = e.target.value; const w = WF.w, v = num(WF.v), [c, rest] = wfSplit(w, v), D = M().DP.sp; document.getElementById('u2wfs').innerHTML = wfSum(w, v, c, rest, w.cu, D && D.nowHave < D.Ec - 0.5); });
   ACT.wff = id => { WF.v = document.getElementById('u2wf')?.value ?? WF.v; WF.from = id; if (WF.to === id) WF.to = WF.sp.list.find(p => p.id !== id)?.id; wfDraw(); };
   ACT.wft = id => { WF.v = document.getElementById('u2wf')?.value ?? WF.v; WF.to = id; if (WF.from === id) WF.from = WF.sp.list.find(p => p.id !== id)?.id; wfDraw(); };
-  ACT.wfgo = () => { const v = num(document.getElementById('u2wf')?.value); if (!(v > 0)) return bad(L('اكتب المبلغ', 'Type the amount')); dlg.close(); const un = h.walFund({ amount: v, from: WF.sp ? WF.from : null, to: WF.sp ? WF.to : null }); if (un) h.toast(L(`حوّلت ${fmt(v, 0)} ${CUR[WF.w.cu].s} لمحفظتك`, `Moved ${fmt(v, 0)} ${CUR[WF.w.cu].s} to your wallet`), un); };
-  ACT.walfdel = id => { const f = (h.S().wal?.fund || []).find(x => x.id === id); if (!f) return; sheet(L('التحويل ده', 'This move'), `<p>${L(`حوّلت ${N(f.amount, h.walInfo()?.cu || 'EGP')} يوم ${h.dayName(new Date(f.date + 'T00:00:00'))}.`, `Moved ${N(f.amount, h.walInfo()?.cu || 'EGP')} on ${h.dayName(new Date(f.date + 'T00:00:00'))}.`)}</p>${btns([[L('سيبه', 'Keep it'), 'data-u="x"', 1], [L('امسح التحويل ده', 'Delete this move'), `data-u="walfdel2" data-id="${id}"`]])}`); };
+  ACT.wfgo = () => { const v = num(document.getElementById('u2wf')?.value); if (!(v > 0)) return bad(L('اكتب المبلغ', 'Type the amount')); dlg.close(); const nm = WNm(WF.K), un = h.walFund({ amount: v, from: WF.sp ? WF.from : null, to: WF.sp ? WF.to : null, key: WF.K }); if (un) h.toast(L(`حوّلت ${fmt(v, 0)} ${CUR[WF.w.cu].s} ${WTo(WF.K)}`, `Moved ${fmt(v, 0)} ${CUR[WF.w.cu].s} to ${nm}`), un); };
+  ACT.walfdel = id => { const K = h.WKEYS.find(k => (h.S()[k]?.fund || []).some(x => x.id === id)), f = K && h.S()[K].fund.find(x => x.id === id); if (!f) return; const cu = h.walInfo(K)?.cu || 'EGP'; sheet(L('التحويل ده', 'This move'), `<p>${L(`حوّلت ${N(f.amount, cu)} يوم ${h.dayName(new Date(f.date + 'T00:00:00'))}.`, `Moved ${N(f.amount, cu)} on ${h.dayName(new Date(f.date + 'T00:00:00'))}.`)}</p>${btns([[L('سيبه', 'Keep it'), 'data-u="x"', 1], [L('امسح التحويل ده', 'Delete this move'), `data-u="walfdel2" data-id="${id}"`]])}`); };
   ACT.walfdel2 = id => { dlg.close(); h.walFundDel(id); };
   let MV = null;
   ACT.spmv = cu => { const b = h.spotBals(cu, wsum(u.natives()[cu] || {})); MV = { cu, b, from: b[0].id, to: b[1].id, v: 0 }; mvDraw(); };
