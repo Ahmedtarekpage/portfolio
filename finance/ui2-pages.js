@@ -32,9 +32,75 @@ export function pages(u) {
     const w = u.natives()[cu] || {}, v = wsum(w), txs = M().S.tx.filter(t => h.cOf(t) === cu || t.to === cu).sort(h.txOrder(M().S.tx)), val = x => cu === h.mainCur() ? '' : `≈ ${E(x * h.rate(cu))}`;
     return `<div class="grid"><div><div class="hero"><span class="m">${L('في المحفظة دي', 'In this wallet')}</span><span class="big n ${v < -0.5 ? 'bad' : ''}">${fmt(v, 0)} <i>${CUR[cu].s}</i></span><small>${val(v)}</small></div>
       <div class="act"><button type="button" class="pri" data-u="spendw" data-id="${cu}">${L('صرفت منها', 'Spend from it')}</button><button type="button" class="sec" data-u="move" data-id="${cu}">${L('حوّل منها', 'Move from it')}</button></div>
+      ${spotsBox(cu, v)}
       <h2>${L('متقسّمة على', 'Split into')}</h2><div class="list">${Object.entries(w).filter(([b, x]) => Math.abs(x) > 0.005 || b === 'essentials').map(([b, x]) => `<div class="row">${I(PK[b][0])}<span class="g"><b>${PK[b][1]()}</b><small>${val(x)}</small></span><b class="${x < 0 ? 'bad' : ''}">${N(x, cu)}</b></div>`).join('')}</div></div>
       <div><h2>${L('حركة المحفظة', 'Wallet entries')}</h2><div class="list">${txs.slice(0, 20).map(u.txRow).join('') || `<div class="row"><span class="g">${L('لسه مفيش حركة بالعملة دي', 'No entries in this currency yet')}</span></div>`}</div></div></div>`;
   };
+  /* 📍 where the money is (owner, 2027-01-01): a list of places, a count, a move. Nothing here changes Essentials or any number. */
+  const SPOT_IDEAS = () => [L('👛 الجيب', '👛 Pocket'), L('📱 فودافون كاش', '📱 Vodafone Cash'), L('🏦 البنك', '🏦 Bank'), L('💳 إنستاباي', '💳 InstaPay'), L('🏠 البيت', '🏠 Home')];
+  const spotsBox = (cu, total) => {
+    const b = h.spotBals(cu, total);
+    if (!b) return `<h2>${L('فلوسك فين؟', 'Where is it?')}</h2><div class="list">${row('wal', L('قسّمها على أماكن', 'Split it by place'), L('الجيب، فودافون كاش، البنك…', 'Pocket, Vodafone Cash, bank…'), '', `data-u="spots" data-id="${cu}"`)}</div>`;
+    return `<h2>${L('فلوسك فين؟', 'Where is it?')}</h2><div class="list">${b.map(p => `<div class="row"><span class="g"><b>${esc(p.n)}</b>${p.main ? `<small>${L('أي حاجة من غير مكان بتتحسب هنا', 'Anything logged without a place counts here')}</small>` : ''}</span><b class="${p.bal < -0.5 ? 'bad' : ''}">${N(p.bal, cu)}</b></div>`).join('')}</div>
+      <div class="act">${b.length > 1 ? `<button type="button" class="sec" data-u="spmv" data-id="${cu}">${L('نقلت فلوس', 'Moved money')}</button>` : ''}<button type="button" class="sec" data-u="spots" data-id="${cu}">${L('عدّها تاني', 'Count again')}</button></div>`;
+  };
+  let SP = null;
+  ACT.spots = cu => { const total = wsum(u.natives()[cu] || {}), b = h.spotBals(cu, total);
+    SP = { cu, total, rows: b ? b.map(p => ({ id: p.id, n: p.n, v: +Math.max(0, p.bal).toFixed(2) })) : [{ n: L('👛 الجيب', '👛 Pocket'), v: +Math.max(0, total).toFixed(2) }] }; spDraw(); };
+  function spDraw() {
+    const { cu, total, rows } = SP, sum = rows.reduce((a, r) => a + (+r.v || 0), 0), diff = sum - total, have = new Set(rows.map(r => r.n));
+    sheet(L('فلوسك فين؟', 'Where is your money?'), `<p class="m">${L('اكتب اللي موجود فعلاً في كل مكان. أول واحد هو الأساسي: أي حاجة تتسجّل من غير مكان بتتحسب عليه.', 'Type what is really in each place. The first is the main one: anything logged without a place counts there.')}</p>
+      <div class="form sprows">${rows.map((r, i) => `<div class="sprow"><input data-sp="n" data-i="${i}" value="${esc(r.n)}" maxlength="40" aria-label="${L('اسم المكان', 'Place name')}"><input data-sp="v" data-i="${i}" inputmode="decimal" dir="ltr" value="${r.v || ''}" placeholder="0" aria-label="${L('المبلغ', 'Amount')}">${rows.length > 1 ? `<button type="button" class="ib" data-u="sprm" data-id="${i}" aria-label="${L('شيل', 'Remove')}">${I('x')}</button>` : ''}</div>`).join('')}</div>
+      <div class="chips">${SPOT_IDEAS().filter(n => !have.has(n)).map(n => `<button type="button" data-u="spadd" data-id="${esc(n)}">+ ${esc(n)}</button>`).join('')}<button type="button" data-u="spadd" data-id="">+ ${L('مكان تاني', 'Another place')}</button></div>
+      <div id="spsum">${spSum(sum, diff, cu)}</div>
+      <button type="button" class="pri full" data-u="spsave">${L('احفظ', 'Save')}</button>${h.spotsOf(cu) ? `<button type="button" class="sec full" data-u="spoff">${L('ما تقسّمش محفظة ال' + CUR[cu].n, 'Stop splitting this wallet')}</button>` : ''}`);
+  }
+  const spSum = (sum, diff, cu) => `<div class="list sumy"><div class="row"><span class="g">${L('المجموع', 'Total')}</span><b>${N(sum, cu)}</b></div></div>${Math.abs(diff) > 0.5 ? `<p class="m">${L(`فلوسي حاسب إن معاك ${N(SP.total, cu)}. ${diff > 0 ? `عدّيت ${N(diff, cu)} زيادة` : `ناقص ${N(-diff, cu)}`}، وده هيتحط على أول مكان. لو الفرق ده حقيقي، صلّحه من "رتّب فلوسي مع البنك".`, `Floosy counts ${N(SP.total, cu)}. You counted ${N(Math.abs(diff), cu)} ${diff > 0 ? 'more' : 'less'}; it goes on the first place. If it is real, fix it with “Match with my bank”.`)}</p>` : ''}`;
+  const spRead = () => dlg.querySelectorAll('[data-sp]').forEach(x => { const r = SP.rows[+x.dataset.i]; if (r) r[x.dataset.sp] = x.dataset.sp === 'v' ? num(x.value) : x.value.trim(); });
+  dlg.addEventListener('input', e => { if (!SP || !e.target.dataset?.sp) return; spRead(); const sum = SP.rows.reduce((a, r) => a + (+r.v || 0), 0), el = document.getElementById('spsum'); if (el) el.innerHTML = spSum(sum, sum - SP.total, SP.cu); });
+  ACT.spadd = n => { spRead(); SP.rows.push({ n: n || '', v: 0 }); spDraw(); dlg.querySelectorAll('[data-sp="' + (n ? 'v' : 'n') + '"]')[SP.rows.length - 1]?.focus(); };
+  ACT.sprm = i => { spRead(); SP.rows.splice(+i, 1); spDraw(); };
+  ACT.spsave = () => { spRead(); const rows = SP.rows.filter(r => r.n); if (!rows.length) return; dlg.close(); h.spotsSave(SP.cu, rows); };
+  ACT.spoff = () => { dlg.close(); h.spotsSave(SP.cu, []); };
+  /* 👛 My wallet settings: which item is his pocket money, and how much of it is clothes */
+  ACT.walset = () => { const s = h.S(), w = s.wal, its = s.essentials.filter(e => !e.part), def = w?.item || (its.find(e => /pocket|جيب|مصروف/i.test(e.name)) || its[0])?.id;
+    form(L('محفظتي', 'My wallet'), [{ id: 'it', l: L('أنهي بند هو مصروفك؟', 'Which item is your pocket money?'), t: 'sel', v: def, o: its.map(e => [e.id, `${e.icon || ''} ${e.name} · ${fmt(+e.amount || 0)} ${CUR[h.cOf(e)]?.s || ''}`]) },
+      { id: 'c', l: L('كام منه للهدوم؟ (الباقي بيتقسم على الأيام)', 'How much of it is for clothes? (the rest is spread over the days)'), t: 'num', v: w ? w.clothes : 1000 }],
+      () => { const it = val('it'), c = num(val('c')), e = s.essentials.find(x => x.id === it); if (!e) return bad(L('اختار بند.', 'Pick an item.')); if (c > (+e.amount || 0)) return bad(L('الهدوم أكتر من البند كله.', 'Clothes are more than the whole item.')); h.walSet({ item: it, clothes: c }); },
+      L('احفظ', 'Save'), w ? `<button type="button" class="sec full" data-u="waloff">${L('وقّف محفظتي', 'Turn off My wallet')}</button>` : ''); };
+  ACT.waloff = () => { dlg.close(); h.walSet(null); };
+  /* 👛 "I moved money to myself" (owner, 2027-01-01): an amount, from where to where. Clothes fill first, then the weeks. */
+  let WF = null;
+  ACT.walfund = () => { const w = h.walInfo(); if (!w) return ACT.walset(); const sp = h.spotsOf(w.cu), main = sp?.list[0]?.id;
+    WF = { w, sp, v: +Math.max(0, w.missing).toFixed(0) || '', from: sp ? (sp.list.find(p => /cib|bank|بنك/i.test(p.n)) || sp.list[sp.list.length - 1]).id : null, to: main }; wfDraw(); };
+  function wfDraw() {
+    const { w, sp } = WF, cu = w.cu, D = M().DP.sp, short = D && D.nowHave < D.Ec - 0.5, pick = (k, on) => `<div class="chips">${sp.list.map(p => `<button type="button" data-u="${k}" data-id="${p.id}" aria-pressed="${p.id === on}">${esc(p.n)}</button>`).join('')}</div>`;
+    const v = num(WF.v), c = Math.max(0, Math.min(w.C - w.clothesIn, v)), rest = v - c;
+    sheet(L('حوّلت لمحفظتي', 'Moved to my wallet'), `<p class="m">${L(`زي ما البيت بيدفعلك مصروفك. ده مش مصروف: اللي بيتخصم هو اللي بتصرفه بس. حوّلت الدورة دي ${N(w.F, cu)} من ${N(w.A, cu)}.`, `Like the house paying you your pocket money. It is not spending: only what you spend is. Moved this cycle: ${N(w.F, cu)} of ${N(w.A, cu)}.`)}</p>
+      <div class="pamt"><input id="u2wf" inputmode="decimal" dir="ltr" autocomplete="off" value="${WF.v}" placeholder="0" aria-label="${L('المبلغ', 'Amount')}"><span>${CUR[cu].s}</span></div>
+      ${sp && sp.list.length > 1 ? `<h4>${L('من', 'From')}</h4>${pick('wff', WF.from)}<h4>${L('لـ', 'To')}</h4>${pick('wft', WF.to)}` : ''}
+      <div id="u2wfs">${wfSum(v, c, rest, cu, short)}</div>
+      <p class="ferr" role="alert"></p><button type="button" class="pri full" data-u="wfgo">${L('سجّل التحويل', 'Save the move')}</button>`);
+  }
+  const wfSum = (v, c, rest, cu, short) => v > 0 ? `<div class="list sumy">${c > 0.5 ? `<div class="row"><span class="g">${L('للهدوم (الأول)', 'To clothes (first)')}</span><b>${N(c, cu)}</b></div>` : ''}${rest > 0.5 ? `<div class="row"><span class="g">${L('للأسابيع بالترتيب', 'To the weeks, in order')}</span><b>${N(rest, cu)}</b></div>` : ''}</div>${short ? `<p class="warn">${L('الأساسيات ناقصة الدورة دي، فالتحويل ده بياكل من فلوس الفواتير.', 'Essentials are short this cycle, so this eats into the bills.')}</p>` : ''}` : '';
+  dlg.addEventListener('input', e => { if (e.target.id !== 'u2wf' || !WF) return; WF.v = e.target.value; const w = WF.w, v = num(WF.v), c = Math.max(0, Math.min(w.C - w.clothesIn, v)), D = M().DP.sp; document.getElementById('u2wfs').innerHTML = wfSum(v, c, v - c, w.cu, D && D.nowHave < D.Ec - 0.5); });
+  ACT.wff = id => { WF.v = document.getElementById('u2wf')?.value ?? WF.v; WF.from = id; if (WF.to === id) WF.to = WF.sp.list.find(p => p.id !== id)?.id; wfDraw(); };
+  ACT.wft = id => { WF.v = document.getElementById('u2wf')?.value ?? WF.v; WF.to = id; if (WF.from === id) WF.from = WF.sp.list.find(p => p.id !== id)?.id; wfDraw(); };
+  ACT.wfgo = () => { const v = num(document.getElementById('u2wf')?.value); if (!(v > 0)) return bad(L('اكتب المبلغ', 'Type the amount')); dlg.close(); const un = h.walFund({ amount: v, from: WF.sp ? WF.from : null, to: WF.sp ? WF.to : null }); if (un) h.toast(L(`حوّلت ${fmt(v, 0)} ${CUR[WF.w.cu].s} لمحفظتك`, `Moved ${fmt(v, 0)} ${CUR[WF.w.cu].s} to your wallet`), un); };
+  ACT.walfdel = id => { const f = (h.S().wal?.fund || []).find(x => x.id === id); if (!f) return; sheet(L('التحويل ده', 'This move'), `<p>${L(`حوّلت ${N(f.amount, h.walInfo()?.cu || 'EGP')} يوم ${h.dayName(new Date(f.date + 'T00:00:00'))}.`, `Moved ${N(f.amount, h.walInfo()?.cu || 'EGP')} on ${h.dayName(new Date(f.date + 'T00:00:00'))}.`)}</p>${btns([[L('سيبه', 'Keep it'), 'data-u="x"', 1], [L('امسح التحويل ده', 'Delete this move'), `data-u="walfdel2" data-id="${id}"`]])}`); };
+  ACT.walfdel2 = id => { dlg.close(); h.walFundDel(id); };
+  let MV = null;
+  ACT.spmv = cu => { const b = h.spotBals(cu, wsum(u.natives()[cu] || {})); MV = { cu, b, from: b[0].id, to: b[1].id, v: 0 }; mvDraw(); };
+  function mvDraw() {
+    const { cu, b, from, to } = MV, pick = (k, on) => `<div class="chips">${b.map(p => `<button type="button" data-u="${k}" data-id="${p.id}" aria-pressed="${p.id === on}">${esc(p.n)}</button>`).join('')}</div>`;
+    sheet(L('نقلت فلوس', 'Moved money'), `<p class="m">${L('زي ما تسحب من فودافون كاش للجيب. ده بيغيّر مكان الفلوس بس، مش أي رقم تاني.', 'Like cashing out Vodafone Cash to your pocket. It only changes where the money is, nothing else.')}</p>
+      <h4>${L('من', 'From')}</h4>${pick('spf', from)}<h4>${L('لـ', 'To')}</h4>${pick('spt', to)}
+      <div class="pamt"><input id="u2spm" inputmode="decimal" dir="ltr" autocomplete="off" value="${MV.v || ''}" placeholder="0" aria-label="${L('المبلغ', 'Amount')}"><span>${CUR[cu].s}</span></div>
+      <p class="ferr" role="alert">${from === to ? L('اختار مكانين مختلفين', 'Pick two different places') : ''}</p><button type="button" class="pri full" data-u="spgo">${L('انقل', 'Move')}</button>`);
+  }
+  ACT.spf = id => { MV.v = num(document.getElementById('u2spm')?.value); MV.from = id; if (MV.to === id) MV.to = MV.b.find(p => p.id !== id)?.id; mvDraw(); };
+  ACT.spt = id => { MV.v = num(document.getElementById('u2spm')?.value); MV.to = id; if (MV.from === id) MV.from = MV.b.find(p => p.id !== id)?.id; mvDraw(); };
+  ACT.spgo = () => { const v = num(document.getElementById('u2spm')?.value); if (!(v > 0) || MV.from === MV.to) return; dlg.close(); h.spotMove(MV.cu, MV.from, MV.to, v); };
   const px = k => { const v = h.rate(k) / h.rate(h.mainCur()); return `${v.toLocaleString('en-US', { maximumFractionDigits: v < 1 ? 4 : 2 })} ${CUR[h.mainCur()].s}`; };
   ACT.rate = k => {
     const inv = k === 'EGP', v = inv ? h.rate('AED') / h.rate('EGP') : h.rate(k) / h.rate('AED');
@@ -87,11 +153,15 @@ export function pages(u) {
   /* a bill paid in part (owner, 2027-01-01: "write the part, then say it completed it or part is still remaining") */
   const isPart = () => Y.due > 0 && Y.from !== 'out' && Y.val > 0 && Y.val < Y.due - 0.005;
   ACT.pst = v => { Y.st = +v; payDraw(); };
+  ACT.pspot = id => { Y.spot = id; payDraw(); };
+  const paySpots = p => { const sp = p && Y.due > 0 && h.spotsOf(p.cu); if (!sp || sp.list.length < 2) return ''; const on = sp.list.some(x => x.id === Y.spot) ? Y.spot : h.spotLast(p.cu);
+    return `<h4>${L('دفعت منين؟', 'Paid from where?')}</h4><div class="chips">${sp.list.map(x => `<button type="button" data-u="pspot" data-id="${x.id}" aria-pressed="${x.id === on}">${esc(x.n)}</button>`).join('')}</div>`; };
   function payDraw() {
     const { a, p, w, err, eat } = payState(), part = isPart();
     dlg.querySelectorAll('.rd').forEach(b => { const x = Y.ps.find(q => q.k === b.dataset.id), no = x && h.inCur(a, Y.cu, x.cu) > x.v + 0.01; b.setAttribute('aria-checked', b.dataset.id === Y.from); b.classList.toggle('no', !!no); });
     dlg.querySelectorAll('.pq button').forEach(b => b.setAttribute('aria-pressed', Math.abs(+b.dataset.id - a) < 0.005));
     document.getElementById('u2ps').innerHTML = err ? `<p class="ferr" role="alert">${a > 0 ? err : ''}</p>` : `<div class="list sumy">${p ? chg(`${CUR[p.cu].f} ${WN(p.cu)}`, wsum(Y.wal[p.cu]), wsum(Y.wal[p.cu]) - w, p.cu) : `<div class="row"><span class="g">${Y.noW || L('محافظك مش هتتغيّر', 'Your wallets stay the same')}</span></div>`}${Y.max ? chg(L('الباقي من الدين', 'Left of the debt'), Y.max, Math.max(0, Y.max - a), Y.cu) : ''}</div>${p && p.cu !== Y.cu ? `<p class="m">${L(`هيتخصم ${N(w, p.cu)} بسعر النهارده.`, `${N(w, p.cu)} will be taken, at today's rate.`)}</p>` : ''}${eat ? `<p class="warn">${L(`هتاكل ${N(eat / h.rate(h.mainCur()), h.mainCur(), 0)} من مصاريف الدورة دي.`, `This eats ${N(eat / h.rate(h.mainCur()), h.mainCur(), 0)} of this cycle's bills and food.`)}</p>` : ''}`;
+    if (!err) document.getElementById('u2ps').insertAdjacentHTML('afterbegin', paySpots(p));
     if (part && !err) document.getElementById('u2ps').insertAdjacentHTML('afterbegin', `<h4>${L(`دفعت جزء من ${N(Y.due, Y.cu)}. كده خلص؟`, `You paid part of ${N(Y.due, Y.cu)}. Is it done?`)}</h4><div class="list" role="radiogroup">${[[1, L('✓ خلص بكده', '✓ Done at this'), L(`الـ${N(Y.due - a, Y.cu)} الباقيين مش هيتحسبوا عليك الدورة دي`, `The ${N(Y.due - a, Y.cu)} left stops counting this cycle`)], [0, L('لسه فاضل منه', 'More is still to pay'), L(`هيفضل عليك ${N(Y.due - a, Y.cu)} وتدفعهم بعدين`, `${N(Y.due - a, Y.cu)} stays due, pay it later`)]].map(([k, t, s]) => `<button type="button" role="radio" class="row rd" data-u="pst" data-id="${k}" aria-checked="${Y.st === k}"><i class="dotr"></i><span class="g"><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`);
     const g = dlg.querySelector('[data-u=paygo]'); g.disabled = !!err || (part && Y.st == null); g.innerHTML = a > 0 ? `${Y.verb} <span class="n">${fmt(a, 2)} ${CUR[Y.cu].s}</span>` : Y.verb;
   }
@@ -101,7 +171,7 @@ export function pages(u) {
   dlg.addEventListener('keydown', e => { if (e.target.id === 'u2pa' && e.key === 'Enter') { e.preventDefault(); ACT.paygo(); } });
   const done = (undo, said, rows, sc) => { Y = { ...(Y || {}), undo }; sheet(L('تم', 'Done'), `${sc ? `<p class="said">${said}</p>${payScene(sc, { N, esc, I })}` : `<div class="okb">${I('ok')}<strong>${said}</strong></div>`}${rows ? `<div class="list sumy">${rows}</div>` : ''}${btns([[L('تمام', 'OK'), 'data-u="x"', 1], [L('تراجع', 'Undo'), 'data-u="payundo"']])}`); if (sc) playScene(dlg, { N }); };
   ACT.paygo = () => {
-    const { p, err } = payState(); if (err) return; if (isPart() && Y.st == null) return; const b4 = h.walletBals(), part = isPart(), undo = Y.go({ amount: Y.val, from: Y.from, ...(part ? { settle: Y.st === 1, open: Y.st === 0 } : {}) }); if (!undo) return dlg.close();
+    const { p, err } = payState(); if (err) return; if (isPart() && Y.st == null) return; const b4 = h.walletBals(), part = isPart(), sp0 = p && Y.due > 0 && h.spotsOf(p.cu), undo = Y.go({ amount: Y.val, from: Y.from, ...(sp0 && sp0.list.length > 1 ? { spot: sp0.list.some(x => x.id === Y.spot) ? Y.spot : h.spotLast(p.cu) } : {}), ...(part ? { settle: Y.st === 1, open: Y.st === 0 } : {}) }); if (!undo) return dlg.close();
     const af = h.walletBals();
 const A = p && wsum(b4[p.cu]), B = p && wsum(af[p.cu]), to = Y.to?.(Y.val);
     done(undo, Y.said(Y.val), p && to ? `<div class="row"><span class="g">${PK[p.b][1]()} (${WN(p.cu)})</span><span class="ba"><small>${N(b4[p.cu][p.b], p.cu)}</small>${I('ch', 'ch')}<b>${N(af[p.cu][p.b], p.cu)}</b></span></div>` : `${p ? chg(`${CUR[p.cu].f} ${WN(p.cu)}`, A, B, p.cu) : `<div class="row"><span class="g">${L('محافظك زي ما هي', 'Your wallets are unchanged')}</span></div>`}${Y.after ? Y.after() : ''}`, p && to ? { from: { ic: CUR[p.cu].f, t: WN(p.cu), a: A, b: B, cu: p.cu, bar: [100, A > 0 ? B / A * 100 : 0] }, to } : null);
@@ -117,7 +187,7 @@ const A = p && wsum(b4[p.cu]), B = p && wsum(af[p.cu]), to = Y.to?.(Y.val);
   ACT.pay = id => {
     const x = h.itemDue(id); if (!x) return; const { e, cu, amt, paid } = x, nm = esc(e.name);
     const mr = M().items.find(y => y.e.id === id)?.r, canSettle = mr && !mr.settled && mr.remain > 0.5;
-    if (paid) { const t = x.mine[0]; return sheet(`${e.icon || ''} ${nm}`, `<p>${t ? L(`اتدفع ${N(t.amount, h.cOf(t))} يوم ${h.dayName(new Date(t.date + 'T00:00:00'))}.`, `${N(t.amount, h.cOf(t))} paid on ${h.dayName(new Date(t.date + 'T00:00:00'))}.`) : L(`مدفوع لحد آخر ${h.monthName(month(e.paidTo))}، ومش محسوب على محافظك.`, `Paid until the end of ${h.monthName(month(e.paidTo))}, not counted on your wallets.`)}</p><p class="m">${t ? L('لو لغيته، الفلوس بترجع للمحفظة والبند بيتحسب عليك تاني.', 'If you cancel it, the money goes back to the wallet and the item counts again.') : L('لو لغيته، البند بيتحسب عليك تاني الدورة دي.', 'If you cancel it, the item counts again this cycle.')}</p>${canSettle ? `<p class="m">${L(`لسه متحسب عليك ${N(x.amt, cu)} منه. لو اللي دفعته كفّى، دوس "خلص بكده".`, `${N(x.amt, cu)} of it still counts. If what you paid was enough, tap “Done at this”.`)}</p>` : ''}${btns([canSettle ? [L('✓ خلص بكده', '✓ Done at this'), `data-u="settle" data-id="${id}"`, 1] : [L('سيبه مدفوع', 'Keep it paid'), 'data-u="x"', 1], canSettle && [L('لسه فاضل منه', 'More is still to pay'), `data-u="x"`], [L('الغي الدفع', 'Cancel the payment'), `data-u="unpay" data-id="${id}"`]])}`); }
+    if (paid) { const t = x.mine[0]; return sheet(`${e.icon || ''} ${nm}`, `<p>${t ? L(`اتدفع ${N(t.amount, h.cOf(t))} يوم ${h.dayName(new Date(t.date + 'T00:00:00'))}.`, `${N(t.amount, h.cOf(t))} paid on ${h.dayName(new Date(t.date + 'T00:00:00'))}.`) : L(`مدفوع لحد آخر ${h.monthName(month(e.paidTo))}، ومش محسوب على محافظك.`, `Paid until the end of ${h.monthName(month(e.paidTo))}, not counted on your wallets.`)}</p><p class="m">${t ? L('لو لغيته، الفلوس بترجع للمحفظة والبند بيتحسب عليك تاني.', 'If you cancel it, the money goes back to the wallet and the item counts again.') : L('لو لغيته، البند بيتحسب عليك تاني الدورة دي.', 'If you cancel it, the item counts again this cycle.')}</p>${canSettle ? `<p class="m">${L(`لسه متحسب عليك ${N(x.amt, cu)} منه. لو اللي دفعته كفّى، دوس "خلص بكده".`, `${N(x.amt, cu)} of it still counts. If what you paid was enough, tap “Done at this”.`)}</p>` : ''}${btns([canSettle ? [L('✓ خلص بكده', '✓ Done at this'), `data-u="settle" data-id="${id}"`, 1] : [L('سيبه مدفوع', 'Keep it paid'), 'data-u="x"', 1], canSettle && [L('لسه فاضل منه', 'More is still to pay'), `data-u="x"`], mr?.settled && [L('رجّعه لمبلغه كامل', 'Back to its full amount'), `data-u="unsettle" data-id="${id}"`], [L('الغي الدفع', 'Cancel the payment'), `data-u="unpay" data-id="${id}"`]])}`); }
     paySheet({ title: L(`ادفع ${nm}`, `Pay ${nm}`), sub: L('دفعته كله؟ دوس ادفع. دفعت جزء؟ اكتب اللي دفعته.', 'Paid it all? Tap Pay. Paid part? Type what you paid.'), cu, amt, due: amt, only: ['essentials'], wal: h.walletBals(), verb: L('ادفع', 'Pay'),
       outT: L('اتدفعت من برّه', 'Paid from elsewhere'), outS: L('أو اتدفعت قبل كده', 'or it was paid before'), noW: L('محافظك مش هتتغيّر، والبند هيبقى مدفوع', 'Your wallets stay the same and the item is marked paid'), go: y => h.payItemNow({ id, ...y }), to: () => ({ ic: e.icon || '🧾', t: e.name, ok: 1 }), said: a => L(`${nm}: اتدفع ${N(a, cu)}`, `${nm}: ${N(a, cu)} paid`) });
   };

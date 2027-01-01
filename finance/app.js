@@ -1,7 +1,7 @@
 import { initLang, L, LOC, EN_N } from './i18n.js';
 import { needsSnap, snapOk, snapOf, snapIn, howOf, sinceOf, cycleInfo, cycleBounds, paidDays, EARLY_DAYS, NEXT_DAYS, RES_FROM, resDays, FUN_DEBT, FUN_SAFE, INV_SAFE, STAGE3,
   allocate, replay, essentialsTotal, spareAmount, splitIncome, essNextDays, essNextParts, prepaid, essCycle, SAD_DEBT, SAFE_MONTHS, nextPeriod, essFor, lifeMonthly, holdingValue,
-  expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf,
+  expectedIncome, sideAverage, sideHalf, AVG_MIN, stableStreak, addMonths, OZ, periodOf, paydayOf, debtList, curOf as cOf, essOf, slice, countries, whereOn, itemFor, sitOn, amtAt, isDynamic, homeOf, walExtra, walCarry, walFunded,
 } from './rules.js';
 import { JOKES, GREET, RISK, VIDEO } from './content.js';
 import { sfx, VOLS, haptic } from './sfx.js';
@@ -1854,6 +1854,7 @@ function MCn(aed, d = 0) { return fmt(aed * mainK().k, d); }
 
 function render() {
   if (!TXSEEN) seenTx();
+  if (S.wal && FILE.ok && !FILE.missing && S.wal.seen < periodOf(today(), paydayOf(S))) setTimeout(walClose, 0); // 👛 a cycle ended: note it once
   { const t = document.querySelector('.pulse-tt'); if (t) t.textContent = L('قرشي', 'My money'); const u = document.querySelector('.pulse-st'); if (u) u.textContent = L('الأسعار لايف', 'Live prices'); }
   try { let ch = false; (S.debts || []).forEach(d => { const en = d.kind === 'person' && EN_NAME[String(d.name || '').trim()]; if (en) { d.name = en; ch = true; } }); if (ch) setTimeout(save, 0); } catch {}
   try { setTimeout(renderDebtBar, 0); } catch {}
@@ -1994,11 +1995,97 @@ function essSplit(c) {
 }
 
 /** what the simple layout (ui2.js) can log without the chat questions: same entries as flowSpend */
-function logSpend({ item, amount, cur, desc, from }) {
+function logSpend({ item, amount, cur, desc, from, spot, wk }) {
   if (from && from !== cur) { desc = [desc, `${fmt(amount, 2)} ${CUR[cur].s}`].filter(Boolean).join(' · '); amount = inCur(amount, cur, from); cur = from; } // paid with another wallet: that one goes down
   const e = item && S.essentials.find(x => x.id === item), bucket = e ? 'essentials' : 'reward', undo = JSON.stringify(S);
-  S.tx.push({ id: uid(), date: today(), type: 'expense', bucket, item: e ? e.id : null, amount, cur, rate: rate(cur), cat: BX[bucket].n, sub: e ? e.name : '', note: e ? e.name : BX[bucket].n, ...(desc ? { desc: desc.slice(0, 140) } : {}) });
+  S.tx.push({ id: uid(), date: today(), type: 'expense', bucket, item: e ? e.id : null, amount, cur, rate: rate(cur), cat: BX[bucket].n, sub: e ? e.name : '', note: e ? e.name : BX[bucket].n, ...(desc ? { desc: desc.slice(0, 140) } : {}), ...spotTag(cur, spot), ...(wk === 'c' && e && e.id === S.wal?.item ? { wk: 'c' } : {}) });
   save(); render(); sfx.spend(); return undo;
+}
+/* 👛 My wallet (owner, 2027-01-01): "my wallet has a budget, My Pocket + Clothes, 1000 for clothes and 2000 for the month, split into
+   weeks: today you can pay X and this week Y; a day I did not spend makes the next days bigger". All in the item's currency. */
+function walInfo() {
+  const w = S.wal, e = w && S.essentials.find(x => x.id === w.item); if (!e) return null;
+  const cu = cOf(e), pd = paydayOf(S), t0 = today(), ym = periodOf(t0, pd), bd = cycleBounds(S, ym), inCu = t => (cOf(t) === cu ? +t.amount : t.amount * (t.rate || rate(cOf(t))) / rate(cu));
+  const mine = S.tx.filter(t => t.type === 'expense' && t.item === e.id && periodOf(t.date, pd) === ym), dly = mine.filter(t => t.wk !== 'c');
+  const A = itemFor(S, e, ym), C = Math.min(+w.clothes || 0, A), settled = e.settled?.ym === ym;
+  // owner, 2027-01-01: "what I really moved to myself": clothes are filled first, then the weeks in order
+  const F = walFunded(S, ym), cF = Math.min(C, F), pool = F - cF, D = settled ? Math.max(0, F - C) : Math.max(0, A - C);
+  // weeks of 7 days from the cycle start; the last one takes the rest (owner's choice), each week's share by its days
+  const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()), start = day(bd.start), end = day(bd.end), total = Math.max(1, Math.round((end - start) / 864e5));
+  const now = new Date(t0 + 'T00:00:00'), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let left = pool, run = 0, cur = 0; const W = [];
+  for (let i = 0; i < 4; i++) {
+    const a = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7 * i), z = i === 3 ? end : new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7 * (i + 1));
+    const n = Math.max(1, Math.round((z - a) / 864e5)), target = D * n / total, fill = Math.max(0, Math.min(target, left)); left -= fill;
+    const from = iso(a), to = iso(new Date(z.getTime() - 864e5)), spent = dly.filter(t => t.date >= from && t.date <= to).reduce((x, t) => x + inCu(t), 0);
+    const have = fill + run, isNow = now >= a && now < z; if (isNow) cur = i;
+    W.push({ i, from, to, days: n, target, fill, have, spent, left: have - spent, now: isNow, past: now >= z });
+    if (now >= z) run = have - spent; // a week that ended: what was left (or over) goes to the next
+  }
+  const wk = W[cur], spentToday = dly.filter(t => t.date === t0).reduce((a, t) => a + inCu(t), 0), wdl = Math.max(1, Math.round((new Date(wk.to + 'T00:00:00') - now) / 864e5) + 1);
+  const perDay = Math.max(0, wk.have - (wk.spent - spentToday)) / wdl, carry = walCarry(S, rate, ym) / rate(cu), spentC = mine.filter(t => t.wk === 'c').reduce((a, t) => a + inCu(t), 0);
+  const inW = {}; for (const f of (w.fund || [])) if (f.ym === ym) inW[f.to || ''] = (inW[f.to || ''] || 0) + (+f.amount || 0);
+  for (const t of mine) inW[t.spot || ''] = (inW[t.spot || ''] || 0) - inCu(t);
+  const spots = spotsOf(cu), where = Object.entries(inW).filter(([, v]) => Math.abs(v) > 0.5).map(([id, v]) => ({ id, n: spots?.list.find(p => p.id === id)?.n || L('مش محدد', 'Not set'), v }));
+  const weeksHave = W.reduce((a, x) => a + x.fill, 0) - W.reduce((a, x) => a + x.spent, 0);
+  return { e, cu, ym, A, C, D, F, settled, have: F - mine.reduce((a, t) => a + inCu(t), 0), where, weeksHave, spentD: dly.reduce((a, t) => a + inCu(t), 0), spentC, spentToday, perDay, today: perDay - spentToday, week: wk.have - wk.spent, wd: wdl, dl: Math.max(1, Math.round((end - now) / 864e5)),
+    weeks: W, week1: cur + 1, clothesLeft: carry + cF - spentC, clothesIn: cF, carry, missing: Math.max(0, A - F), fund: (w.fund || []).filter(f => f.ym === ym).slice().reverse(),
+    tx: mine.slice().reverse(), log: (w.log || []).slice().reverse() };
+}
+/** moved money from the house to his own wallet (owner: "like I paid myself"): a reservation, no expense; the places move too */
+function walFund({ amount, from, to }) {
+  const w = S.wal, e = w && S.essentials.find(x => x.id === w.item); if (!e || !(amount > 0)) return null;
+  const undo = JSON.stringify(S), cu = cOf(e), ym = periodOf(today(), paydayOf(S)), id = uid(), sp = spotsOf(cu);
+  (w.fund ??= []).push({ id, ym, date: today(), amount: +amount, ...(from ? { from } : {}), ...(to ? { to } : {}) });
+  if (sp && from && to && from !== to) S.spotMv = [...(S.spotMv || []), { cu, g: sp.g, from, to, amount: +amount, date: today(), fund: id }];
+  save(); render(); sfx.ok(); return undo;
+}
+function walFundDel(id) {
+  const w = S.wal; if (!w) return; const undo = JSON.stringify(S);
+  w.fund = (w.fund || []).filter(f => f.id !== id); S.spotMv = (S.spotMv || []).filter(m => m.fund !== id);
+  save(); render(); toast(L('اتشال', 'Removed'), undo);
+}
+function walSet(x) {
+  const undo = JSON.stringify(S), ym = periodOf(today(), paydayOf(S));
+  if (!x) delete S.wal; else S.wal = { ...(S.wal?.item === x.item ? S.wal : { from: ym, seen: ym, log: [] }), item: x.item, clothes: Math.max(0, +x.clothes || 0) };
+  save(); render(); sfx.ok(); toast(L('اتحفظ', 'Saved'), undo);
+}
+/** a cycle ended: what was left of the daily part went back to Essentials; it is written down once, as "done partly" */
+function walClose() {
+  const w = S.wal, e = w && S.essentials.find(x => x.id === w.item); if (!e || !w.seen) return;
+  const pd = paydayOf(S), ym = periodOf(today(), pd), cu = cOf(e); if (w.seen >= ym) return;
+  for (let k = w.seen, i = 0; k < ym && i < 24; k = nextPeriod(k), i++) {
+    const A = itemFor(S, e, k), F = walFunded(S, k), D = Math.max(0, F - Math.min(+w.clothes || 0, A, F)), spent = S.tx.filter(t => t.type === 'expense' && t.item === e.id && t.wk !== 'c' && periodOf(t.date, pd) === k).reduce((a, t) => a + (cOf(t) === cu ? +t.amount : t.amount * (t.rate || rate(cOf(t))) / rate(cu)), 0);
+    (w.log ??= []).push({ ym: k, budget: +D.toFixed(2), moved: +F.toFixed(2), spent: +spent.toFixed(2), back: +Math.max(0, D - spent).toFixed(2), miss: +Math.max(0, A - F).toFixed(2) });
+  }
+  w.seen = ym; save(); render();
+}
+/* 📍 where the money really is (owner, 2027-01-01: "in my Egyptian wallet 1000 is in Vodafone Cash, 1000 in my pocket…, with no
+   complexity"). Only places, never purposes: Essentials, Safety… are untouched. S.spots[cu] = { g, list: [{ id, n, v }] }, v = what
+   was counted there at count g. An entry logged with a place moves that place; the FIRST place holds the rest (bills, transfers,
+   anything logged without a place), so the places always add up to the wallet. Counting again starts a new g. */
+const spotsOf = cu => (S.spots && S.spots[cu]?.list?.length ? S.spots[cu] : null);
+const spotTag = (cu, id) => { const sp = spotsOf(cu); if (!sp || !id || !sp.list.some(p => p.id === id)) return {}; S.spotLast = { ...(S.spotLast || {}), [cu]: id }; return { spot: id, sg: sp.g }; };
+function spotBals(cu, total) {
+  const sp = spotsOf(cu); if (!sp) return null;
+  const mv = (S.spotMv || []).filter(m => m.cu === cu && m.g === sp.g);
+  const rest = sp.list.slice(1).map(p => { let v = +p.v || 0;
+    for (const t of S.tx) if (t.spot === p.id && t.sg === sp.g && cOf(t) === cu) v += (t.type === 'income' ? 1 : -1) * (+t.amount || 0);
+    for (const m of mv) v += (m.to === p.id ? m.amount : 0) - (m.from === p.id ? m.amount : 0);
+    return { ...p, bal: v }; });
+  return [{ ...sp.list[0], bal: total - rest.reduce((a, p) => a + p.bal, 0), main: true }, ...rest];
+}
+function spotsSave(cu, list) {
+  const undo = JSON.stringify(S), old = S.spots?.[cu];
+  S.spots = { ...(S.spots || {}) };
+  if (!list.length) delete S.spots[cu]; else S.spots[cu] = { g: (old?.g || 0) + 1, list: list.map(p => ({ id: p.id || uid(), n: String(p.n).slice(0, 40), v: +p.v || 0 })) };
+  S.spotMv = (S.spotMv || []).filter(m => m.cu !== cu);
+  save(); render(); sfx.ok(); toast(L('اتحفظ', 'Saved'), undo);
+}
+function spotMove(cu, from, to, amount) {
+  const sp = spotsOf(cu); if (!sp || from === to || !(amount > 0)) return;
+  const undo = JSON.stringify(S); S.spotMv = [...(S.spotMv || []), { cu, g: sp.g, from, to, amount: +amount, date: today() }];
+  save(); render(); sfx.ok(); toast(L('اتنقلت', 'Moved'), undo);
 }
 /* 🔁 repeating expenses (owner, 2026-12-20): S.recur = [{ id, name, item | null, amount, cur, day, auto, from, last }].
    auto: logged by itself on its day. Otherwise it waits in the alerts for one tap. `last` = the last month handled. */
@@ -2139,13 +2226,13 @@ function itemDue(id) {
   const cu = cOf(e), mine = S.tx.filter(t => t.epaid === ym && t.item === id), spent = S.tx.filter(t => t.type === 'expense' && t.item === id && periodOf(t.date, paydayOf(S)) === ym).reduce((a, t) => a + t.amount * (t.rate || rate(cOf(t))), 0) / rate(cu);
   return { e, ym, cu, amt: +Math.max(0, itemFor(S, e, ym) - spent).toFixed(2), paid: prepaid(e, ym) || mine.length > 0, mine };
 }
-function payItemNow({ id, amount, from, settle, open }) {
+function payItemNow({ id, amount, from, settle, open, spot }) {
   const x = itemDue(id), undo = JSON.stringify(S); if (!x) return null; const { e, ym, cu } = x;
   if (settle) e.settled = { ym }; // ✓ paid less than the budget and that was enough: done at this
   else if (e.settled?.ym === ym) delete e.settled;
   if (from === 'out') { if (!(e.paidTo && nextPeriod(e.paidTo) >= ym)) e.paidFrom = ym; e.paidTo = ym; delete e.paidUntil; }
   else { const [w, b] = from.split(':'), full = cycleInfo(S, ym).f < 1 && !e.full1; if (full) e.full1 = true; // paid in one go, so this short first cycle counts it whole
-    S.tx.push({ id: uid(), date: today(), type: 'expense', bucket: b, amount: inCur(amount, cu, w), cur: w, rate: rate(w), cat: BX[b].n, item: e.id, note: e.name, ...(open ? {} : { epaid: ym }), ...(full ? { epfull: true } : {}) }); } // open = part paid, the rest still due
+    S.tx.push({ id: uid(), date: today(), type: 'expense', bucket: b, amount: inCur(amount, cu, w), cur: w, rate: rate(w), cat: BX[b].n, item: e.id, note: e.name, ...spotTag(w, spot), ...(open ? {} : { epaid: ym }), ...(full ? { epfull: true } : {}) }); } // open = part paid, the rest still due
   save(); render(); sfx.ok(); return undo;
 }
 const undoTo = u => { S = JSON.parse(u); save(); render(); };
@@ -2576,8 +2663,8 @@ function dailyPlan(c, raw = false) {
   if (!S.dailyInit) { S.dailyInit = true; for (const e of S.essentials) if (/أكل|اكل|food|grocer|مواصلات|transport|معيشة|living|خروج|entertain|بقالة|سوبر/i.test(e.name)) e.daily = true; }
   const kc = cycleBounds(S, c.ym).k; // دورة أطول/أقصر من شهر عادي (المرتب جه بدري): كل بند بعدد أيامها
   const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => { // 🙈 متشال لحد آخر الدورة من "رتّب فلوسي"
-    const amt0 = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0,
-      settled = e.settled?.ym === c.ym, amt = settled ? Math.min(amt0, spent) : amt0, saved = amt0 - amt, remain = Math.max(0, amt - spent); // ✓ closed at what was paid
+    const amt0 = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal) + walExtra(S, rate, e, c.ym), spent = c.mo.items?.[e.id] || 0,
+      settled = e.settled?.ym === c.ym, held = S.wal?.item === e.id ? Math.max(spent, walFunded(S, c.ym) * rate(cOf(e))) : spent, amt = settled ? Math.min(amt0, held) : amt0, saved = amt0 - amt, remain = Math.max(0, amt - spent); // ✓ closed at what was paid
     return { id: e.id, icon: e.icon || '🧾', name: e.name, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily, settled, saved };
   }).filter(r => r.amt > 0.005 || r.settled);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
@@ -3526,7 +3613,7 @@ async function flowIncome(kind, preset, opt = {}) {
       opens = a === 'y';
     }
   }
-  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
+  const tx = { id: uid(), date: opt.date || today(), type: 'income', kind, amount: m.amount, cur, rate: rate(cur), ...spotTag(cur, opt.spot), Efix: S.essentials.filter(e => cOf(e) === cur && !isDynamic(e)).reduce((a, e) => a + (+e.amount || 0), 0), sad: +S.sadaqa || 0, cat, sub, note, done: {}, ...(opens != null ? { opens } : {}) };
   // قبل التسجيل: شاشة التوزيع خطوة بخطوة (توافق أو تعدّل كل بند)
   if (!opt.auto) {
     const R0 = ctx().R; // الديون قبل الدخل ده
@@ -5231,7 +5318,8 @@ U2 = ui2({ L, esc, MC, MCn, fmt, CUR, sfx, plural, dayName, monthName, addMonths
   safeDate: c => { try { const d = spareDates(c).at(c.R.lastSpare); return d ? monthName(d) : ''; } catch { return ''; } }, nextDays: () => cycleBounds(S, nextPeriod(periodOf(today(), paydayOf(S)))).normal,
   incomeCats: () => cats().income.map(x => x.n), showAll: () => { S.view = 'ALL'; save(); render(); }, shark: () => SX.open(), flow: k => trigger(k), moveFrom: cu => { UI.xfer = { from: cu }; trigger('transfer'); }, dailyDetails, haveDetails, debtDetails, editTx, essExtra, paidToggle, settleItem, openEss, rebalance, logSpend, wait7,
   stats: analyticsData, essHeld, toast, replayNow: () => replay(S, rate), setLeft: (id, v) => { const undo = JSON.stringify(S); setDebtLeft(id, v); save(); render(); toast(L('اتحفظ', 'Saved'), undo); }, report: cycleReport, months: c => Object.keys(c.R.months).sort(), debtFree: debtFreeDate, recurs: recurList, recurDue, recurAct, fwdPath, funGoals, funSave, funPut, funBuy, funHeld, placeView, placeGo, places: () => places(), flowParts, flowDemo, moveNow, payPockets, payDebtNow, itemDue, payItemNow, undoTo, walletBals, inCur, debtFirst, debtNew, debtEdit, debtPop, dAvatar, dInst, dDate, dWhen, dPaid, holdingValue, holdingSave, setRate, receiptAdd, receiptGet, inside, offline, FILE, DKIND_N, netLine: () => AH, log: { filterTx, LH, csv: f => logCSV(S.tx, f, LH()) }, save, BX, itemFor, cycleStart: () => LH().cycleStart(),
-  logIncome: (m, o) => flowIncome('side', m, o).catch(e => console.error(e)) });
+  logIncome: (m, o) => flowIncome('side', m, o).catch(e => console.error(e)),
+  spotsOf, spotBals, spotsSave, spotMove, walInfo, walSet, walClose, walFund, walFundDel, periodLabel, spotLast: cu => S.spotLast?.[cu] || spotsOf(cu)?.list[0]?.id || null });
 if (HOSTED && FILE.missing) firstRun();
 SG = suggestions({ L, esc, fmt, CUR, sfx, toast, S: () => S, pinOk, reload: reloadFile, busy: () => !HOSTED || !FILE.ok || FILE.missing || offline.dirty() || SX.isOpen() });
 if (pinOk()) setTimeout(() => SG.check('boot'), 2500); // the PIN was already entered in this tab (page reloaded)
