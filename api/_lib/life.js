@@ -131,6 +131,19 @@ export function contribution(h, count, value) {
   return c * amount;
 }
 
+// what one logged day really added: kept with the tick (added) since 2027-01-01; older rows from the habit as it is
+const addedOf = (h, l) => (l.added != null ? Number(l.added) : contribution(h, l.count, l.value));
+
+// Before a habit changes or goes, its older ticks (from before `added` was kept) get what they added written down,
+// and where a direct tick went, so the change can't rewrite the past (2027-01-01 audit).
+async function freezeLogs(sql, h) {
+  const rows = await sql`SELECT day::text AS day, count, value, goal_id FROM habit_log WHERE habit_id = ${h.id} AND (added IS NULL OR (goal_id IS NULL AND ygoal_id IS NULL))`;
+  if (!rows.length) return;
+  const days = rows.map((r) => r.day.slice(0, 10)), adds = rows.map((r) => contribution(h, r.count, r.value));
+  await sql.query(`UPDATE habit_log l SET added = COALESCE(l.added, u.a), ygoal_id = CASE WHEN l.goal_id IS NULL THEN COALESCE(l.ygoal_id, $4::int) ELSE l.ygoal_id END
+    FROM unnest($2::date[], $3::numeric[]) AS u(d, a) WHERE l.habit_id = $1 AND l.day = u.d`, [h.id, days, adds, h.year_goal_id || null]);
+}
+
 // insert or update with only the given columns, through the tagged template (values are always parameters)
 async function upsertRow(sql, table, id, fields, extra) {
   const all = { ...fields, ...extra };
@@ -154,7 +167,12 @@ async function logGoal(sql, goalId, day) {
 // the quarter goal a habit's day goes into: its own goal, else the first goal under its year goal whose quarter
 // holds that day, else none (the year goal counts it itself)
 async function goalFor(sql, h, day) {
-  if (h.goal_id) return h.goal_id;
+  // (2027-01-01 audit) its own quarter goal only for a day inside that quarter; after it, like any other day
+  if (h.goal_id) {
+    const [own] = await sql`SELECT g.id FROM goals g JOIN quarter_categories c ON c.id = g.category_id JOIN quarters q ON q.id = c.quarter_id
+      WHERE g.id = ${h.goal_id} AND ${day}::date BETWEEN q.start_date AND q.end_date`;
+    if (own) return own.id;
+  }
   if (!h.year_goal_id) return null;
   const [g] = await sql`SELECT g.id FROM goals g JOIN quarter_categories c ON c.id = g.category_id JOIN quarters q ON q.id = c.quarter_id
     WHERE g.year_goal_id = ${h.year_goal_id} AND ${day}::date BETWEEN q.start_date AND q.end_date
@@ -170,7 +188,7 @@ async function getYear(sql, year) {
   const habits = catIds.length ? await sql`SELECT * FROM habits WHERE cat_id = ANY(${catIds}) ORDER BY position, id` : [];
   const hIds = habits.map((h) => h.id), yIds = ygoals.map((g) => g.id);
   const logs = hIds.length
-    ? await sql`SELECT habit_id, day::text AS day, count, value, goal_id FROM habit_log WHERE habit_id = ANY(${hIds}) AND day BETWEEN ${from}::date AND ${to}::date ORDER BY day`
+    ? await sql`SELECT habit_id, day::text AS day, count, value, goal_id, added, ygoal_id FROM habit_log WHERE habit_id = ANY(${hIds}) AND day BETWEEN ${from}::date AND ${to}::date ORDER BY day`
     : [];
   const measures = yIds.length
     ? await sql`SELECT year_goal_id, day::text AS day, value FROM year_measures WHERE year_goal_id = ANY(${yIds}) ORDER BY day`
@@ -185,9 +203,9 @@ async function getYear(sql, year) {
   const direct = new Map();
   for (const l of logs) {
     if (l.goal_id) continue;
-    const h = byH.get(l.habit_id);
-    if (!h || !h.year_goal_id) continue;
-    direct.set(h.year_goal_id, (direct.get(h.year_goal_id) || 0) + contribution(h, l.count, l.value));
+    const h = byH.get(l.habit_id), yg = l.ygoal_id || (h && h.year_goal_id);
+    if (!h || !yg) continue;
+    direct.set(yg, (direct.get(yg) || 0) + addedOf(h, l));
   }
   const year_goals = ygoals.map((g) => {
     const linked = quarterGoals.filter((q) => q.year_goal_id === g.id);
@@ -196,7 +214,7 @@ async function getYear(sql, year) {
       const m = measures.filter((x) => x.year_goal_id === g.id);
       current = m.length ? Number(m[m.length - 1].value) : g.start_value == null ? null : Number(g.start_value);
     } else {
-      current = linked.reduce((s, q) => s + Number(q.current || 0), 0) + (direct.get(g.id) || 0);
+      current = linked.reduce((s, q) => s + Number(q.current || 0), 0) + (direct.get(g.id) || 0) + Number(g.kept || 0);
     }
     return { ...g, current, linked_ids: linked.map((q) => q.id) };
   });
@@ -215,13 +233,17 @@ async function tick(sql, b) {
   const [h] = await sql`SELECT * FROM habits WHERE id = ${hid}`;
   if (!h) bad("That habit does not exist");
   const count = int(b.count ?? 0, "count", 0, 500) ?? 0;
-  const value = h.input === "value" ? num(b.value, "value", 0) : null;
-  const [old] = await sql`SELECT count, value, goal_id FROM habit_log WHERE habit_id = ${hid} AND day = ${day}::date`;
+  // a tick habit with every prayer keeps which dots are on (a bit each) in value, so any one can be ticked alone
+  const value = h.input === "value" ? num(b.value, "value", 0) : h.timing === "each_prayer" && b.value != null ? int(b.value, "value", 0, 2 ** 30) : null;
+  const [old] = await sql`SELECT count, value, goal_id, added, ygoal_id FROM habit_log WHERE habit_id = ${hid} AND day = ${day}::date`;
   const goalId = old ? old.goal_id : await goalFor(sql, h, day);
-  const delta = contribution(h, count, value) - (old ? contribution(h, old.count, old.value) : 0);
-  const [log] = await sql`INSERT INTO habit_log (habit_id, day, count, value, goal_id) VALUES (${hid}, ${day}::date, ${count}, ${value}, ${goalId})
-    ON CONFLICT (habit_id, day) DO UPDATE SET count = EXCLUDED.count, value = EXCLUDED.value
-    RETURNING habit_id, day::text AS day, count, value, goal_id`;
+  // (2027-01-01 audit) the change is measured against what this day really added before, not the habit's settings today
+  const added = contribution(h, count, value);
+  const delta = added - (old ? addedOf(h, old) : 0);
+  const ygoal = goalId ? null : old && old.ygoal_id ? old.ygoal_id : h.year_goal_id || null;
+  const [log] = await sql`INSERT INTO habit_log (habit_id, day, count, value, goal_id, added, ygoal_id) VALUES (${hid}, ${day}::date, ${count}, ${value}, ${goalId}, ${added}, ${ygoal})
+    ON CONFLICT (habit_id, day) DO UPDATE SET count = EXCLUDED.count, value = EXCLUDED.value, added = EXCLUDED.added, ygoal_id = EXCLUDED.ygoal_id
+    RETURNING habit_id, day::text AS day, count, value, goal_id, added, ygoal_id`;
   if (goalId && delta) {
     await sql`UPDATE goals SET current = current + ${delta} WHERE id = ${goalId}`;
     await logGoal(sql, goalId, day);
@@ -352,6 +374,15 @@ export async function handleLife(sql, req) {
     const id = req.query.id ? int(req.query.id, "id", 1, 2e9) : null;
     if (req.method === "DELETE") {
       if (!id) bad("id is required");
+      if (kind === "habit") {
+        // (2027-01-01 audit) what it added straight to a year goal stays there (quarter goals already keep theirs)
+        const [h] = await sql`SELECT * FROM habits WHERE id = ${id}`;
+        if (h) {
+          await freezeLogs(sql, h);
+          await sql`UPDATE year_goals g SET kept = g.kept + s.a FROM (SELECT ygoal_id, SUM(added) AS a FROM habit_log
+            WHERE habit_id = ${id} AND goal_id IS NULL AND ygoal_id IS NOT NULL GROUP BY ygoal_id) s WHERE g.id = s.ygoal_id`;
+        }
+      }
       await sql.query(`DELETE FROM ${table} WHERE id = $1`, [id]);
       return [200, { ok: true }];
     }
@@ -388,6 +419,7 @@ export async function handleLife(sql, req) {
       if (f.until_goal_id) { const [x] = await sql`SELECT id FROM year_goals WHERE id = ${f.until_goal_id}`; if (!x) bad("That year goal does not exist"); }
       if (f.follow_habit_id) { const [x] = await sql`SELECT id FROM habits WHERE id = ${f.follow_habit_id}`; if (!x || x.id === id) bad("Pick another habit to follow"); }
     }
+    if (kind === "habit" && req.method === "PATCH") { const [h0] = await sql`SELECT * FROM habits WHERE id = ${id}`; if (h0) await freezeLogs(sql, h0); }
     const row = await upsertRow(sql, table, id, f, extra);
     if (!row) return [404, { error: "Not found" }];
     return [req.method === "POST" ? 201 : 200, { row }];

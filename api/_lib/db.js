@@ -670,6 +670,12 @@ async function migrate(sql) {
     goal_id INTEGER REFERENCES goals(id) ON DELETE SET NULL,
     PRIMARY KEY (habit_id, day)
   )`;
+  // (2027-01-01 audit) what the tick really added, kept with it: changing a habit's amount later no longer rewrites
+  // the past, and the year goal a direct tick went to (a habit moved to another goal leaves its old ticks where they were)
+  await sql`ALTER TABLE habit_log ADD COLUMN IF NOT EXISTS added NUMERIC`;
+  await sql`ALTER TABLE habit_log ADD COLUMN IF NOT EXISTS ygoal_id INTEGER REFERENCES year_goals(id) ON DELETE SET NULL`;
+  // what deleted habits had added straight to a year goal: deleting a habit keeps the progress it made
+  await sql`ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS kept NUMERIC NOT NULL DEFAULT 0`;
 }
 
 /* The schema's fingerprint: a hash of the migration code itself. A cold start reads one row and, when the

@@ -320,3 +320,7 @@ dialog.g-scope h3 { font: 600 22px var(--serif); }
   .g3d, .g-leg__bar i, .g-bar i, .g-check, .g-card, #gClimber, .g-prog__bar i { transition: none; }
   .gv__lvl, .gv__wave, .gv__bub, .gv.is-pop { animation: none; }
 }
+/* (2027-01-01) the offer to split the one-habit "Pray in the masjid" into one habit per prayer */
+.g-split { grid-column: 1 / -1; margin: 0 0 6px; padding: 12px 14px; border-radius: 16px; background: rgba(43, 182, 115, 0.1); border: 1px solid rgba(43, 182, 115, 0.35); font: 500 13.5px/1.5 var(--font-ui); }
+.g-split p { margin: 0 0 8px; }
+.g-split__acts { display: flex; flex-wrap: wrap; gap: 8px; }

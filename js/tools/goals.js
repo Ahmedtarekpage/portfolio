@@ -148,8 +148,38 @@
   }
 
   function load() {
-    return api(life("year&year=" + S.year)).then((d) => { S.data = d; index(); render(); });
+    return api(life("year&year=" + S.year)).then((d) => { S.data = d; index(); render(); weekSync(); });
   }
+
+  /* ---------------- My week is the one place prayers and azkar are ticked (2027-01-01 audit) ----------------
+     A habit that is the same thing as a row of My week (a prayer in the masjid, the morning or evening azkar) follows
+     that row's ✓ on the Today card: ticked there, it is ticked here. Today and yesterday only. A tick made on another
+     page (/now) is picked up the next time this page opens; a habit ticked here by hand is never unticked by the week
+     unless its row is unticked there. */
+  const AZ_RE = /azkar|adhkar|أذكار|اذكار/i;
+  function linkOf(h) {
+    if (!h || h.input === "value" || h.freq === "per_week" || h.follow_habit_id) return null;
+    const s = h.name || "";
+    if (AZ_RE.test(s)) return /masaa|evening|مسا/i.test(s) ? "az:masaa" : /sabah|morning|صباح/i.test(s) ? "az:sabah" : null;
+    if (h.timing === "prayer" && h.prayer && /masjid|mosque|مسجد|جماعة/i.test(s)) return "pray:" + h.prayer;
+    return null;
+  }
+  const wkPrev = new Map();
+  function weekSync() {
+    if (!S.data || !window.MyWeek || !window.MyWeek.linked || !(window.MyWeek.loaded && window.MyWeek.loaded())) return;
+    const t = todayISO();
+    [addDays(t, -1), t].forEach((day) => {
+      const now = new Set(window.MyWeek.linked(day)), prev = wkPrev.get(day);
+      wkPrev.set(day, now);
+      S.data.habits.forEach((h) => {
+        const L = linkOf(h); if (!L || !isActive(h, day) || !isDue(h, day)) return;
+        const on = now.has(L), isOn = frac(h, logOf(h, day)) >= 1;
+        if (prev ? on !== prev.has(L) && on !== isOn : on && !isOn) setLog(h, day, on ? perDay(h, day) : 0, null);
+      });
+    });
+  }
+  window.addEventListener("myweek:change", () => setTimeout(weekSync, 0));
+  window.addEventListener("myweek:ready", () => setTimeout(weekSync, 0));
 
   /* ---------------- the numbers ---------------- */
   const logOf = (h, day) => S.logs.get(h.id + "|" + day) || null;
@@ -165,7 +195,9 @@
     if (h.active_from && day < String(h.active_from).slice(0, 10)) return false;
     if (h.active_to && day > String(h.active_to).slice(0, 10)) return false;
     const until = h.until_goal_id && S.yg.get(h.until_goal_id);
-    if (until && ygPct(until) >= 1 && day > reachedOn(until)) return false;
+    // (2027-01-01 audit) a sum goal has no "reached on" day: once reached, the habit stops from the next day on, and
+    // today too unless today's tick is the one that reached it
+    if (until && ygPct(until) >= 1 && (until.kind === "measure" ? day > reachedOn(until) : day > todayISO() || (day === todayISO() && !((logOf(h, day) || {}).count > 0 || (logOf(h, day) || {}).value > 0)))) return false;
     return true;
   }
   // the day a measure goal first hit its target (its readings), or today for a sum goal
@@ -612,6 +644,9 @@
     if (rest.length && S.filter === "all") html += '<details class="g-rest"><summary>' + esc(T("Not due today", "مش عليك النهارده")) + " (" + rest.length + ')</summary><div class="g-cards">' + rest.map((h) => habitCard(h, day, canTick)).join("") + "</div></details>";
     if (!html) html = '<p class="muted g-empty">' + esc(!all.length ? (S.data.habits.length ? T("No habits on this day.", "مفيش عادات في اليوم ده.") : T("No habits yet. Add them in “My year”: after Fajr, with every prayer, or any time.", "لسه مفيش عادات. ضيفها من «السنة»: بعد الفجر، مع كل صلاة، أو في أي وقت."))
       : S.filter === "done" ? T("Nothing done yet. The first tick starts the climb.", "لسه ماخلصتش حاجة. أول علامة بتبدأ الطلعة.") : T("All done for today 🎉", "خلصت كل حاجة النهارده 🎉")) + "</p>";
+    const op = oldPrayer();
+    if (op && day === t && !splitNo()) html = '<div class="g-split"><p>🕌 ' + esc(T("“" + op.name + "” is one habit for all 5 prayers, so a tick can't say which prayer it was. Make it 5 habits, one per prayer? The old one stops (nothing is deleted, its history stays), and each prayer's ✓ in My week ticks its habit.", "«" + op.name + "» عادة واحدة للخمس صلوات، فالعلامة مش بتقول أنهي صلاة. أخليها 5 عادات، عادة لكل صلاة؟ القديمة تقف (مفيش حاجة بتتمسح وتاريخها بيفضل)، وعلامة كل صلاة في «أسبوعي» بتعلّم على عادتها.")) +
+      '</p><div class="g-split__acts"><button type="button" class="btn btn--primary btn--sm" data-split="' + op.id + '">' + esc(T("Make 5 habits", "اعملهم 5 عادات")) + '</button><button type="button" class="btn btn--ghost btn--sm" data-split-no>' + esc(T("Not now", "مش دلوقتي")) + "</button></div></div>" + html;
     if (isRest(day)) html = '<p class="g-rest-note">🌿 ' + esc(T("Rest week between cycles: only worship and health today. The rest come back when the next cycle starts.", "أسبوع راحة بين الدورات: العبادة والصحة بس النهارده. الباقي يرجع مع أول الدورة الجاية.")) + "</p>" + html;
     $("#gTimeline").innerHTML = html;
     renderHero();
@@ -622,7 +657,9 @@
   function renderMini() {
     const box = $("#gMini"); if (!box) return;
     const day = todayISO();
-    const due = S.data.habits.filter((h) => isActive(h, day) && S.cat.has(h.cat_id) && isDue(h, day));
+    const due0 = S.data.habits.filter((h) => isActive(h, day) && S.cat.has(h.cat_id) && isDue(h, day));
+    // the prayers and azkar are ticked on the day above (My week): not shown twice
+    const due = due0.filter((h) => !linkOf(h)), linked = due0.length - due.length;
     box.hidden = !due.length;
     if (!due.length) return;
     due.sort((x, y) => { const r = (h) => h.timing === "any" ? 2e9 : h.timing === "each_prayer" ? 1e9 : (habitStart(h) ?? 1e9); return r(x) - r(y); });
@@ -630,7 +667,8 @@
     $("#gMiniSum").textContent = T(done + " of " + due.length + " done", done + " من " + due.length + " خلصوا");
     const show = todo.length ? todo : due;
     $("#gMiniCards").innerHTML = show.map((h) => habitCard(h, day, true, h.timing === "prayer" || h.timing === "fixed" ? habitStart(h) : null)).join("") +
-      (todo.length && done ? '<p class="muted g-hint g-empty">' + esc(T(done + " done today are in My year.", done + " خلصوا النهارده، تلاقيهم في سنتي.")) + "</p>" : "");
+      (todo.length && done ? '<p class="muted g-hint g-empty">' + esc(T(done + " done today are in My year.", done + " خلصوا النهارده، تلاقيهم في سنتي.")) + "</p>" : "") +
+      (linked ? '<p class="muted g-hint g-empty">🕌 ' + esc(T("Prayers and azkar are ticked on the day above; their habits follow.", "الصلاة والأذكار بتتعلّم في اليوم اللي فوق، وعاداتها بتمشي معاها.")) + "</p>" : "");
   }
 
   function habitCard(h, day, canTick, startM, badge) {
@@ -649,10 +687,10 @@
         '<small class="g-wk">' + esc(T("today", "النهارده")) + "</small>";
       top = '<span class="g-check' + (done ? " is-on" : "") + '" aria-hidden="true">✓</span>';
     } else if (perDay(h, day) > 1) {
-      const n = perDay(h, day), cnt = l ? l.count : 0;
+      const n = perDay(h, day), mk = maskOf(h, l);
       const lab = h.timing === "each_prayer" ? PRAYER_KEYS.map((k) => pName(k, day)) : [];
-      ctl = '<span class="g-dots">' + Array.from({ length: n }, (_, i) => '<button type="button" class="g-dot' + (i < cnt ? " is-on" : "") + '" data-dot="' + i + '" data-h="' + h.id + '"' + dis +
-        ' title="' + esc(lab[i] || "+") + '" aria-label="' + esc((lab[i] || T("Extra", "زيادة")) + " " + (i + 1)) + '" aria-pressed="' + (i < cnt) + '">' + esc(lab[i] ? lab[i].slice(0, 1) : "+") + "</button>").join("") + "</span>";
+      ctl = '<span class="g-dots">' + Array.from({ length: n }, (_, i) => '<button type="button" class="g-dot' + ((mk >> i) & 1 ? " is-on" : "") + '" data-dot="' + i + '" data-h="' + h.id + '"' + dis +
+        ' title="' + esc(lab[i] || "+") + '" aria-label="' + esc((lab[i] || T("Extra", "زيادة")) + " " + (i + 1)) + '" aria-pressed="' + !!((mk >> i) & 1) + '">' + esc(lab[i] ? lab[i].slice(0, 1) : "+") + "</button>").join("") + "</span>";
       top = '<span class="g-check' + (done ? " is-on" : "") + '" aria-hidden="true">✓</span>';
     } else {
       top = '<button type="button" class="g-check' + (done ? " is-on" : "") + '" data-tick="' + h.id + '"' + dis + ' aria-pressed="' + done + '" aria-label="' + esc(T("Done: ", "خلصت: ") + h.name) + '">✓</button>';
@@ -692,10 +730,23 @@
     queue.set(h.id, p);
   }
   $("#gFilter").addEventListener("click", (ev) => { const b = ev.target.closest("[data-f]"); if (b) { S.filter = b.dataset.f; renderTimeline(); } });
+  // which dots are on: a habit with every prayer keeps them as bits (value), so Asr can be ticked without Fajr;
+  // a count from before that shows as the first dots
+  function maskOf(h, l) {
+    if (!l) return 0;
+    if (h.timing === "each_prayer" && h.input !== "value" && l.value != null) return +l.value || 0;
+    return (1 << Math.min(l.count || 0, 30)) - 1;
+  }
+  const bits = (m) => { let n = 0; for (; m; m &= m - 1) n++; return n; };
   function onTick(ev, day) {
     const b = ev.target.closest("button"); if (!b || b.disabled) return;
     if (b.dataset.tick) { const h = S.habit.get(+b.dataset.tick), l = logOf(h, day); setLog(h, day, l && l.count >= 1 ? 0 : 1, null); }
-    else if (b.dataset.dot) { const h = S.habit.get(+b.dataset.h), i = +b.dataset.dot, cnt = (logOf(h, day) || { count: 0 }).count; setLog(h, day, cnt === i + 1 ? i : i + 1, null); }
+    else if (b.dataset.dot) {
+      const h = S.habit.get(+b.dataset.h), i = +b.dataset.dot, l = logOf(h, day), cnt = (l || { count: 0 }).count;
+      // (2027-01-01 audit) a dot is its own prayer: tapping Asr ticks Asr only, not Fajr and Dhuhr with it
+      if (h.timing === "each_prayer") { const m = maskOf(h, l) ^ (1 << i); setLog(h, day, bits(m), m); }
+      else setLog(h, day, cnt === i + 1 ? i : i + 1, null);
+    }
     else if (b.dataset.step) { const h = S.habit.get(+b.dataset.h), cnt = (logOf(h, day) || { count: 0 }).count; setLog(h, day, Math.max(0, cnt + +b.dataset.step), null); }
   }
   function onValue(ev, day) {
@@ -703,7 +754,34 @@
     const h = S.habit.get(+inp.dataset.val), v = inp.value === "" ? null : Math.max(0, +inp.value);
     setLog(h, day, 0, v);
   }
-  $("#gTimeline").addEventListener("click", (ev) => onTick(ev, S.day));
+  // the old "Pray in the masjid" (one habit, every prayer) that is still on
+  function oldPrayer() {
+    const t = todayISO();
+    return (S.data.habits || []).find((h) => h.timing === "each_prayer" && h.input !== "value" && /masjid|mosque|مسجد/i.test(h.name || "") && !(h.active_to && String(h.active_to).slice(0, 10) <= t)) || null;
+  }
+  const splitNo = () => { try { return localStorage.getItem("goals-split-no") === todayISO(); } catch (e) { return false; } };
+  function splitPrayer(h, btn) {
+    const t = todayISO(), l = logOf(h, t), from = l && l.count > 0 ? addDays(t, 1) : t; // a day already ticked finishes on the old one
+    const af = h.active_from && String(h.active_from).slice(0, 10) > from ? String(h.active_from).slice(0, 10) : from;
+    const have = new Set(S.data.habits.map((x) => nameKey(x.name)));
+    if (btn) btn.disabled = true;
+    let p = Promise.resolve();
+    PRAYER5.forEach(([k, en]) => {
+      const name = en + " in the masjid"; if (have.has(nameKey(name))) return;
+      p = p.then(() => api(life("habit"), { method: "POST", body: { cat_id: h.cat_id, year_goal_id: h.year_goal_id || null, goal_id: h.goal_id || null, name, icon: h.icon || "🕌",
+        timing: "prayer", prayer: k, rel: "after", offset_min: 0, duration_min: 30, freq: h.freq === "days" ? "days" : "daily", days: h.days || null, per_day: 1, input: "tick",
+        counts: "each", amount: num(h.amount ?? 1) || 1, active_from: af, active_to: h.active_to || null, rest_pause: !!h.rest_pause } }));
+    });
+    p.then(() => api(life("habit&id=" + h.id), { method: "PATCH", body: { active_to: addDays(af, -1) } }))
+      .then(() => { toast(T("Done: 5 habits, one per prayer", "تمام: 5 عادات، عادة لكل صلاة")); return load(); })
+      .catch((e) => { toast(e.message, true); load(); });
+  }
+  $("#gTimeline").addEventListener("click", (ev) => {
+    const sb = ev.target.closest("[data-split]"), sn = ev.target.closest("[data-split-no]");
+    if (sb) { const h = S.habit.get(+sb.dataset.split); if (h) splitPrayer(h, sb); return; }
+    if (sn) { try { localStorage.setItem("goals-split-no", todayISO()); } catch (e) {} renderTimeline(); return; }
+    onTick(ev, S.day);
+  });
   $("#gTimeline").addEventListener("change", (ev) => onValue(ev, S.day));
   if ($("#gMiniCards")) {
     $("#gMiniCards").addEventListener("click", (ev) => onTick(ev, todayISO()));
@@ -1091,6 +1169,7 @@
      2027 cycles (gym 3 days from C2, 5 days from C4, fasting Mon/Thu from C5, Quran from C6). Year targets keep
      Q1's pace for the year (5 a week × 48 weeks of the 8 cycles); each one can be changed after. Nothing is
      added before the popup is approved, and a name already there is left alone. */
+  const PRAYER5 = [["fajr", "Fajr", "الفجر"], ["dhuhr", "Dhuhr", "الظهر"], ["asr", "Asr", "العصر"], ["maghrib", "Maghrib", "المغرب"], ["isha", "Isha", "العشاء"]];
   const SEED = [
     { name: "🕌 Religion", icon: "🕌", color: "#2bb673", shape: "gem", goals: [
       { ref: "r1", title: "Prayers in the masjid", kind: "sum", target: 1825, unit: "prayers", quarter_titles: ["Prayers in the masjid (5 a day)"] },
@@ -1099,7 +1178,8 @@
       { ref: "r4", title: "Fasting Monday and Thursday (from C5)", kind: "sum", target: 52, unit: "fasts" },
       { ref: "r5", title: "Quran, 20 minutes a day (from C6)", kind: "sum", target: 141, unit: "days" }],
       habits: [
-        { name: "Pray in the masjid", icon: "🕌", timing: "each_prayer", per_day: 5, counts: "each", amount: 1, goal_ref: "r1" },
+        // (2027-01-01 audit) one habit per prayer, at its own time, so each is ticked on its own (and by My week's ✓)
+        ...PRAYER5.map(([k, en]) => ({ name: en + " in the masjid", icon: "🕌", timing: "prayer", prayer: k, rel: "after", offset_min: 0, duration_min: 30, counts: "each", amount: 1, goal_ref: "r1" })),
         { name: "Azkar El-Sabah", icon: "📿", timing: "prayer", prayer: "fajr", rel: "after", duration_min: 10, counts: "day", goal_ref: "r2" },
         { name: "Azkar El-Masaa", icon: "📿", timing: "prayer", prayer: "asr", rel: "after", duration_min: 10, counts: "day", goal_ref: "r3" },
         { name: "Fasting Monday and Thursday", icon: "🌙", freq: "days", days: [1, 4], active_from: "2027-07-02", counts: "day", goal_ref: "r4" },
@@ -1214,9 +1294,11 @@
 
   // in the rest weeks only worship and health go on, and not the gym (owner, 2026-12-30)
   function seedBody() {
+    // the old one-habit "Pray in the masjid" still there: its split (the card on the day) makes the five, not the seed
+    const old = oldPrayer();
     return SEED.map((c) => {
       const keep = /religion|health/i.test(c.name);
-      return Object.assign({}, c, { habits: c.habits.map((h) => Object.assign({ rest_pause: !keep || /gym|hiit/i.test(h.name) }, h)) });
+      return Object.assign({}, c, { habits: c.habits.filter((h) => !(old && h.timing === "prayer" && /in the masjid$/.test(h.name))).map((h) => Object.assign({ rest_pause: !keep || /gym|hiit/i.test(h.name) }, h)) });
     });
   }
 

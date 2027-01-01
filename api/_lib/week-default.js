@@ -62,15 +62,16 @@ function seed() {
   // a normal work day: the office around Dhuhr and lunch, then business blocks between Asr, Maghrib and the drive home
   var day = function (rows) {
     return [
-      d("w", "10:00", "12:25", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1 }),
+      d("w", "10:00", "12:25", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1, anc: { from: "10:00", before: "dhuhr" } }),
       d("w", "12:40", "13:10", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)", { cat: "food", anc: LUNCH }),
       d("w", "13:10", "14:45", "🏢 Part-time job work, then wrap up", "🏢 شغل البارت تايم وبعدين قفّل", { cat: "office", pomo: 1, anc: { after: "dhuhr", gap: 30, from: "13:10", before: "asr", to: "14:45" } })
     ].concat(rows);
   };
   return { v: WEEK_V, jobs: { daily: 5, log: {} }, meetings: [],
     myday: [
-      d("m", "05:35", "05:40", "⏰ Wake up: water, wudu, walk to the masjid", "⏰ صحيان: مية، وضوء، والمشي للمسجد", { on: ALL, anc: { before: "fajr", len: 5 } }),
-      d("m", "05:55", "06:15", "📿 Morning azkar and Quran", "📿 أذكار الصباح وقرآن", { on: ALL, anc: { after: "fajr", len: 20, to: "06:15" } }),
+      d("m", "05:35", "05:40", "⏰ Wake up: water, wudu, walk to the masjid", "⏰ صحيان: مية، وضوء، والمشي للمسجد", { on: ALL, cat: "life", anc: { before: "fajr", len: 5 } }),
+      d("m", "05:55", "06:15", "📿 Morning azkar and Quran", "📿 أذكار الصباح وقرآن", { on: ALL, anc: { after: "fajr", len: 20 } }),
+      d("f", "15:40", "15:50", "📿 Evening azkar", "📿 أذكار المسا", { on: ALL, cat: "deen", zk: "masaa", anc: { after: "asr", len: 10 } }),
       // owner, 2026-12-07: gym 3 mornings (the day off and two work days), sport 2 nights inside the free time; the other mornings rest
       // owner, 2026-12-22: gym 3 mornings, sport 1 night (the day off, after Isha); no block on the other days
       d("m", "06:15", "07:45", "🏋️ Gym (1 h 30)", "🏋️ جيم (ساعة ونص)", { cat: "fitness", on: [0, 1, 3], life: "gym" }),
@@ -96,7 +97,7 @@ function seed() {
       4: day([B(EDIT, "14:45", "15:25", A1), B(EDIT, "15:40", "17:30", A2), B(EDIT, "17:45", "18:50", A3), B(EDIT, "19:20", "21:45", A4)]),
       // Friday: the Jumu'ah moves the office to 15:05, so block 2 runs to 22:05; analysis 3 h, script 3 h
       5: [
-        d("w", "10:00", "12:40", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1 }),
+        d("w", "10:00", "12:40", "🏢 Part-time job: the urgent things first, then the day's work", "🏢 البارت تايم: المستعجل الأول وبعدين شغل اليوم", { cat: "office", pomo: 1, anc: { from: "10:00", before: "dhuhr" } }),
         d("w", "13:15", "13:45", "🍽️ Lunch (30 min)", "🍽️ غدا (30 دقيقة)", { cat: "food", anc: { after: "dhuhr", len: 30, from: "13:15" } }),
         d("w", "13:45", "15:05", "🏢 Part-time job work, then wrap up", "🏢 شغل البارت تايم وبعدين قفّل", { cat: "office", pomo: 1, anc: { after: "dhuhr", gap: 30, from: "13:45", before: "asr", to: "15:05" } }),
         B(ANALYSIS, "15:05", "15:25", { from: "15:05", before: "asr" }), B(ANALYSIS, "15:40", "17:30", A2), B(ANALYSIS, "17:45", "18:35", { after: "maghrib", before: "isha", gb: 30 }), B(NEXT, "18:35", "18:50", { before: "isha", gb: 15, len: 15 }),

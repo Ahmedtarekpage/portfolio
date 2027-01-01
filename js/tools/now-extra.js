@@ -101,7 +101,7 @@ window.WeekNow = function (X) {
      and one marked missed (✗), are left out; one ticked done is kept, dimmed (done: true). */
   function nowItems(day) {
     var d = day || dayAt(0), dow = d.getDay(), key = iso(d), o = X.W.dates && X.W.dates[key];
-    var rows = o ? o.myday.concat(o.work) : X.W.myday.filter(function (x) { return onDay(x, dow); }).concat(X.W.days[tpl(dow)] || []);
+    var rows = o && Array.isArray(o.myday) ? o.myday.concat(o.work || []) : X.W.myday.filter(function (x) { return onDay(x, dow); }).concat(X.W.days[tpl(dow)] || []);
     if (before(key)) rows = [];   // before the plan starts: only prayers and meetings
     rows = anchorRows ? anchorRows(rows, dow, key) : rows;
     var done = (o && o.done) || {}, miss = (o && o.miss) || {};
@@ -1222,10 +1222,8 @@ window.WeekNow = function (X) {
     if (!id || !X.W) return;
     var day = dayAt(0), k = iso(day), dow = day.getDay();
     if (!X.W.dates) X.W.dates = {};
-    if (!X.W.dates[k]) {
-      var copy = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
-      X.W.dates[k] = { myday: (X.W.myday || []).filter(function (x) { return onDay(x, dow); }).map(copy), work: ((X.W.days || {})[tpl(dow)] || []).map(copy), done: {} };
-    }
+    if (!X.W.dates[k]) X.W.dates[k] = { done: {} }; // (2027-01-01) a tick alone doesn't copy the day: it keeps following My week
+    void dow;
     var o = X.W.dates[k], nw = new Date(), at = nw.getHours() * 60 + nw.getMinutes() || 1; if (!o.done) o.done = {};
     var was = !!o.done[id];
     if (was) delete o.done[id]; else { if (o.miss) delete o.miss[id]; o.done[id] = at; }

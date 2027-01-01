@@ -1422,6 +1422,8 @@ html:not([data-theme="light"]) .plan-meets__row { background: rgba(255, 255, 255
 #weekCard .tdy-more { flex: none; appearance: none; cursor: pointer; width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--glass-brd); background: var(--wash); color: var(--ink); font: 800 1.05rem/1 var(--font-ui); letter-spacing: 0.04em; }
 #weekCard .tdy-more.is-on { background: var(--ink); color: var(--bg); border-color: transparent; }
 #weekCard .tdy-as { margin: 6px 0 0; font-size: 0.78rem; }
+#weekCard .tdy-own { margin: 6px 0 0; font-size: 0.78rem; color: var(--muted, #8a8f98); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+#weekCard .tdy-own .linkbtn { background: none; border: 0; padding: 2px 0; color: var(--accent, #6c8cff); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 #weekCard .tdy-days { display: grid; grid-template-columns: 30px repeat(7, minmax(0, 1fr)) 30px; gap: 4px; align-items: center; margin: 8px 0 0; }
 #weekCard .tdy-arrow { appearance: none; cursor: pointer; height: 40px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 700 1.05rem var(--font-ui); padding: 0; }
 #weekCard .tdy-arrow:hover { color: var(--ink); background: var(--wash); }

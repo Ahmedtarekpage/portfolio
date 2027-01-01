@@ -100,8 +100,10 @@ export function ui2(h) {
   /* 👛 the wallets (owner, 2027-01-01): 👤 My pocket (clothes envelope) and 🎮 Entertainment (a goal takes its share of each move) */
   let WKY = 'wal';
   const WN = k => k === 'walF' ? L('الترفيه', 'Entertainment') : L('جيبي', 'My pocket'), WI = k => k === 'walF' ? '🎮' : '👤';
-  const meBox = () => h.WKEYS.map(k => { const w = h.walInfo(k); if (!w) return ''; const t = Math.max(0, w.today);
-    return `<button type="button" class="mebox" data-u="wopen" data-id="${k}"><span class="g"><small>${WI(k)} ${WN(k)} · ${L('النهارده', 'today')}</small><b>${WN2(t, w.cu, w.today < -0.5 ? 'bad' : '')}</b></span><span class="g e"><small>${w.goal ? `🎯 ${esc(w.goal.n) || L('الهدف', 'Goal')}` : L('الأسبوع ده', 'This week')}</small><b>${w.goal ? WN2(Math.max(0, w.goal.have), w.cu) : WN2(Math.max(0, w.week), w.cu)}</b></span>${I('ch', 'ch')}</button>`; }).join('') + buyHome();
+  const meBox = () => h.WKEYS.map(k => { const w = h.walInfo(k); if (!w) return ''; const t = Math.max(0, w.today), g = w.goal;
+    if (g) { const have = Math.max(0, g.have), pc = g.target > 0.5 ? Math.min(100, Math.round(have / g.target * 100)) : 0; // 🎮 a goal, not a daily allowance (owner)
+      return `<button type="button" class="mebox goalb" data-u="wopen" data-id="${k}"><span class="g"><small>🎯 ${esc(g.n) || L('الهدف', 'Goal')}</small><b>${WN2(have, w.cu)}</b>${g.target > 0.5 ? `<span class="ibar">${bar(pc / 100, g.done ? 'g' : '')}<small class="n">${pc}%</small></span><small>${L(`اتحوّش من ${WN2(g.target, w.cu)}`, `saved of ${WN2(g.target, w.cu)}`)}</small>` : ''}</span><span class="g e"><small>${g.done ? L('🎉 وصلت', '🎉 Reached') : g.months ? L('هتوصل بعد', 'Reached in') : ''}</small><b>${g.done ? '' : g.months ? L(`${g.months} ${g.months === 1 ? 'شهر' : 'شهور'}`, `${g.months} mo`) : ''}</b></span>${I('ch', 'ch')}</button>`; }
+    return `<button type="button" class="mebox" data-u="wopen" data-id="${k}"><span class="g"><small>${WI(k)} ${WN(k)} · ${L('النهارده', 'today')}</small><b>${WN2(t, w.cu, w.today < -0.5 ? 'bad' : '')}</b></span><span class="g e"><small>${L('الأسبوع ده', 'This week')}</small><b>${WN2(Math.max(0, w.week), w.cu)}</b></span>${I('ch', 'ch')}</button>`; }).join('') + buyHome();
   /* 🛒 buy list (owner: "not inside the wallet, it is for all; only for taking buying decisions consciously"): nothing here is an expense */
   let BF = 'all';
   const FOR = { me: ['👤', L('جيبي', 'Me')], home: ['🏠', L('البيت', 'Home')], fun: ['🎮', L('ترفيه', 'Fun')], other: ['📦', L('تاني', 'Other')] };

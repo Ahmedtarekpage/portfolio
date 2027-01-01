@@ -290,3 +290,4 @@ body.lt #fpop,body.lt .fpop{--u:#f3f5fa;--s1:#fff;--s2:#e4e9f4;--ln:#d5dceb;--tx
 #u2dlg a.lnk,dialog a.lnk{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;margin-top:10px}dialog a.lnk small{opacity:.7}
 dialog a.lnk,dialog a.lnk:visited{color:var(--tx,#e8ecf5);font-weight:700}
 #u2 .wseg{margin-bottom:12px}#u2 .bfor{margin-bottom:8px;flex-wrap:wrap}#u2 .goalr .ibar{margin-top:6px}
+#u2 .mebox.goalb .g:first-child{flex:1}#u2 .mebox.goalb b small{font-weight:600;color:var(--mt);font-size:12px}#u2 .mebox.goalb .ibar{display:flex;align-items:center;gap:8px;margin-top:6px}#u2 .mebox.goalb .ibar .bar{flex:1;margin:0}#u2 .mebox.goalb .ibar small{font-size:12px;font-weight:700;color:var(--mt)}

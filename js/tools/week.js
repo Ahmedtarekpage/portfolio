@@ -343,7 +343,7 @@
   }
   function dayEvents(off) {
     var d = dayAt(off), dow = d.getDay(), key = iso(d), essDay = !isFull(key);
-    var o = W.dates && W.dates[key], rows = anchorRows(o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow, key);
+    var o = W.dates && W.dates[key], oc = ownDay(key), rows = anchorRows(oc ? oc.myday.concat(oc.work || []) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow, key);
     var done = (o && o.done) || {}, ev = [];
     rows.forEach(function (x) {
       if (!x.from || !x.to || x._z) return;
@@ -827,15 +827,26 @@
   var mode = "week", viewOff = 0;   // in the Today tab: 0 = today, 1 = tomorrow
   function viewDow() { return (((todayDow() + viewOff) % 7) + 7) % 7; }
   function todayKey() { return iso(dayAt(viewOff)); }
-  function curOv() { return mode === "today" && W.dates ? W.dates[todayKey()] || null : null; }
+  function curOv() { return mode === "today" ? ownDay(todayKey()) : null; }
+  /* (2027-01-01) a day's ticks alone (done / miss) no longer copy the day: W.dates[k] = { done } follows the week,
+     so a later change in My week still reaches it. Only a real change to the day's rows makes its own copy (myday + work). */
+  function ownDay(k) { var o = W && W.dates && W.dates[k]; return o && Array.isArray(o.myday) ? o : null; }
+  function tickDay(k) { if (!W.dates) W.dates = {}; if (!W.dates[k]) W.dates[k] = { done: {} }; if (!W.dates[k].done) W.dates[k].done = {}; return W.dates[k]; }
+  function fillDay(k, dow) {
+    if (!W.dates) W.dates = {};
+    var o = W.dates[k] || (W.dates[k] = { done: {} });
+    if (!Array.isArray(o.myday)) {
+      var copy = function (x) { var c = JSON.parse(JSON.stringify(x)); delete c.on; delete c.eve; delete c.noeve; return c; };
+      o.myday = W.myday.filter(function (x) { return onDay(x, dow); }).map(copy); o.work = (W.days[tpl(dow)] || []).map(copy); if (!o.done) o.done = {};
+    }
+    return o;
+  }
   function ensureOv() {
     if (mode !== "today") return null;
     if (!W.dates) W.dates = {};
     var k = todayKey();
-    if (!W.dates[k]) {
-      var copy = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
-      W.dates[k] = { myday: W.myday.filter(function (x) { return onDay(x, viewDow()); }).map(copy),
-        work: (W.days[tpl(viewDow())] || []).map(copy), done: {} };
+    if (!ownDay(k)) {
+      fillDay(k, viewDow());
       // keep two weeks of days
       var cut = iso(dayAt(-120)); Object.keys(W.dates).forEach(function (d) { if (d < cut) delete W.dates[d]; });
     }
@@ -856,7 +867,7 @@
   function canTick() { return mode === "today" ? viewOff <= 0 : weekToday(); }
   // a block's tick on the day on screen: "done" (ticked), "auto" (ended, counts as done), "miss" (✗), "" (open)
   function tickState(id, end) {
-    var o = curOv() || (weekToday() && W.dates ? W.dates[iso(new Date())] : null), key = mode === "today" ? todayKey() : iso(new Date());
+    var key = mode === "today" ? todayKey() : iso(new Date()), o = (mode === "today" || weekToday()) && W.dates ? W.dates[key] || null : null;
     if (o && o.done && o.done[id]) return "done";
     if (o && o.miss && o.miss[id]) return "miss";
     var tk = iso(new Date()), nowM = new Date().getHours() * 60 + new Date().getMinutes();
@@ -867,7 +878,7 @@
     var tip = st === "auto" ? T("Counted as done (it ended). Tap: mark missed", "محسوب خلص (وقته خلص). دوس: فاتني") : st === "miss" ? T("Missed. Tap: done", "فاتني. دوس: خلصت") : st === "done" ? T("Done. Tap: undo", "خلصت. دوس: رجّعه") : label;
     return '<button type="button" class="iconbtn day-tick' + (on ? " is-on" : "") + (st === "auto" ? " is-auto" : "") + (st === "miss" ? " is-miss" : "") + '" data-done="' + esc(id) + '" data-end="' + (end != null ? end : "") + '" aria-pressed="' + on + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (st === "miss" ? "✗" : on ? "✓" : "○") + "</button>";
   }
-  function isDone(id) { var o = curOv() || (weekToday() && W.dates ? W.dates[iso(new Date())] : null); return !!(o && o.done && o.done[id]); }
+  function isDone(id) { var o = mode === "today" ? W.dates && W.dates[todayKey()] : weekToday() && W.dates ? W.dates[iso(new Date())] : null; return !!(o && o.done && o.done[id]); }
 
   /* ---------- storage ---------- */
   function adopt(d) {
@@ -913,6 +924,9 @@
       if (W.weekend) fresh.weekend = W.weekend;
       if (W.modes) fresh.modes = W.modes;
       if (W.fresh1221) fresh.fresh1221 = true;
+      // (2027-01-01 audit) his settings survive a rebuild too: lengths, switches, the mode he is in, his cards
+      ["essSet", "opts", "cardOv", "wzPlan", "masaa1", "fix0101"].forEach(function (f) { if (W[f] != null) fresh[f] = W[f]; });
+      if (W.mode && W.mode !== "part" && W.modes && W.modes.part) { fresh.modes = Object.assign({}, W.modes); fresh.modes[W.mode] = { days: W.days, myday: W.myday, lbl: W.lbl }; }
       // past days keep what happened; today and later follow the new week (prayer ticks kept)
       if (W.dates) { var tk = iso(new Date()); fresh.dates = {}; Object.keys(W.dates).forEach(function (k) {
         if (k < tk) fresh.dates[k] = W.dates[k];
@@ -922,12 +936,33 @@
       W = fresh; moved = true;
     }
     if (!Array.isArray(W.myday)) { W.myday = seed().myday; moved = true; }
+    if (!W.fix0101) { /* (2027-01-01 audit) once, only rows still as they came from the default week:
+      the morning azkar lost its old 06:15 cap (it hid the azkar every winter day); the wake-up is "life", not prayer;
+      the first office block ends before Dhuhr (or Jumu'ah) instead of a fixed time */
+      var fx = function (rows) { (rows || []).forEach(function (x) {
+        if (!x) return; var a = x.anc, en = x.en || "";
+        if (a && a.after === "fajr" && a.to === "06:15" && AZ_RE.test(en + " " + (x.ar || ""))) delete a.to;
+        if (!x.cat && x.top == null && /^⏰ Wake up/.test(en)) x.cat = "life";
+        if (!a && x.from === "10:00" && /^(12:25|12:40)$/.test(x.to || "") && /^🏢 Part-time job: the urgent things first/.test(en) && (x.text == null || x.text === en)) x.anc = { from: "10:00", before: "dhuhr" };
+      }); };
+      var fxW = function (wk) { if (!wk) return; fx(wk.myday); Object.keys(wk.days || {}).forEach(function (k) { fx(wk.days[k]); }); };
+      fxW(W); Object.keys(W.modes || {}).forEach(function (m) { fxW(W.modes[m]); });
+      var tf0 = iso(new Date()); Object.keys(W.dates || {}).forEach(function (k) { if (k >= tf0 && W.dates[k]) { fx(W.dates[k].myday); fx(W.dates[k].work); } });
+      W.fix0101 = 1; moved = true;
+    }
+    if (!W.masaa1) { // 📿 once (2027-01-01): the evening azkar after Asr, only where there is none; nothing else changes
+      var hasZ = function (rows) { return (rows || []).some(function (x) { return x && (x.zk === "masaa" || MASAA_RE.test((x.en || "") + " " + (x.ar || "") + " " + (x.text || ""))); }); };
+      var addZ = function (rows, dated) { if (!Array.isArray(rows) || hasZ(rows)) return; var z = masaaRow(); if (dated) delete z.on; rows.push(z); };
+      addZ(W.myday); Object.keys(W.modes || {}).forEach(function (m) { if (W.modes[m]) addZ(W.modes[m].myday); });
+      var tz0 = iso(new Date()); Object.keys(W.dates || {}).forEach(function (k) { if (k >= tz0 && W.dates[k]) addZ(W.dates[k].myday, true); });
+      W.masaa1 = 1; moved = true;
+    }
     if (!W.life1222e) { lifeFix(); W.life1222 = W.life1222b = W.life1222c = W.life1222d = W.life1222e = 1; moved = true; }
     applyLbl();
     if (W.pendDone) { // today's prayer ticks carried into the new week
       var pk = iso(new Date()), pw = tpl(new Date().getDay()), cp = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
       W.dates = W.dates || {};
-      W.dates[pk] = { myday: W.myday.filter(function (x) { return onDay(x, new Date().getDay()); }).map(cp), work: (W.days[pw] || []).map(cp), done: W.pendDone };
+      W.dates[pk] = { done: W.pendDone }; void pw; void cp;
       delete W.pendDone; moved = true;
     }
     /* (owner, 2026-12-04: "the exception: tomorrow has to be next Monday") Saturday 5 Dec 2026 runs
@@ -1042,6 +1077,7 @@
       b.dates = b.dates || {};
       Object.keys(m.dates).forEach(function (k) {
         if (!t.dates[k] || b.dates[k]) return;
+        if (!Array.isArray(m.dates[k] && m.dates[k].myday) || !Array.isArray(t.dates[k].myday)) { b.dates[k] = { done: {} }; return; } // a ticks-only day on one side
         var dow = new Date(k + "T12:00:00").getDay(), cp = function (x) { var o = clone(x); delete o.on; delete o.eve; delete o.noeve; return o; };
         b.dates[k] = { myday: (b.myday || []).filter(function (x) { return onDay(x, dow); }).map(cp), work: (b.days[tpl(dow)] || []).map(cp), done: {} };
       });
@@ -1226,21 +1262,31 @@
      its from / to are worked out here from that day's prayer windows, every time the day is drawn or
      counted. A block a prayer leaves less than 5 min for is off that day (zero length, x._z). A block whose
      time the owner sets by hand (edit, a clash fix, Auto-fix, quick add) loses its anchor and stays put. */
+  /* 🕌 (owner, 2027-01-01) what comes right after a prayer goes first, the rest of that time waits for it: the morning
+     azkar after Fajr, the evening azkar after Asr, lunch after Dhuhr, dinner after Maghrib ("leads"). Gym after Fajr waits
+     for the azkar, the Asr block for the evening azkar, the Maghrib block for dinner. Free time after Isha starts when the
+     last block after Isha ends, and nothing after Isha runs past bedtime (summer: Fajr early, Isha late). */
+  var AZ_RE = /azkar|adhkar|أذكار|اذكار/i, MASAA_RE = /masaa|evening azkar|أذكار المسا|اذكار المسا|أذكار المساء/i;
+  function isLead(x) { var a = x && x.anc; return !!(a && a.after && !a.before && !(+a.gap) && !a.free && (x.zk || x.life === "meal" || AZ_RE.test((x.en || "") + " " + (x.ar || "") + " " + (x.text || "")))); }
+  function leadLen(x) { return x.life === "meal" ? E("meal") : +x.anc.len || 10; }
+  // all the rows of that day (its own copy, else the week's), so a lead in the morning rows holds a block in the work rows
+  function dayRowsOf(dow, key) { var o = key && ownDay(key); return o ? (o.myday || []).concat(o.work || []) : (W.myday || []).filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []); }
   function anchorRows(rows, dow, key) {
-    var P = null;
-    rows.forEach(function (x) {
-      if (x && x.life === "meal" && !x.anc && x.from) x.to = hhmm(mins(x.from) + E("meal"));
-      var a = x && x.anc; if (!a || typeof a !== "object") return;
+    var P = null, all = null, bed = null;
+    var prep = function () {
+      if (P) return; P = {}; prayers(dow, key).forEach(function (p) { P[p.k] = p; });
+      all = dayRowsOf(dow, key).slice(); rows.forEach(function (r) { if (all.indexOf(r) < 0 && onDay(r, dow)) all.push(r); });
+      var nk = key ? (function () { var d0 = new Date(key + "T12:00:00"); d0.setDate(d0.getDate() + 1); return iso(d0); })() : undefined;
+      bed = Math.min(1439, prayers((dow + 1) % 7, nk)[0].at - E("sleep") + 1440);
+    };
+    var lead = function (x, p) { // minutes to wait after prayer p: the leads before x (a lead), or all of them (any other block)
+      var L = all.filter(function (r) { return isLead(r) && r.anc.after === p; }), i = L.indexOf(x), n = 0;
+      (i > -1 ? L.slice(0, i) : L).forEach(function (r) { n += leadLen(r); }); return n;
+    };
+    var span = function (x) {
+      var a = x.anc;
       if (x.life === "gym" || x.life === "sport" || x.life === "meal") a = Object.assign({}, a, { len: x.life === "meal" ? E("meal") : E("fitness") });
-      if (!P) { P = {}; prayers(dow, key).forEach(function (p) { P[p.k] = p; }); }
-      if (a.free && P.isha) {
-        var nk = key ? (function () { var d0 = new Date(key + "T12:00:00"); d0.setDate(d0.getDate() + 1); return iso(d0); })() : undefined;
-        var bed = Math.min(1439, prayers((dow + 1) % 7, nk)[0].at - E("sleep") + 1440);
-        var fs0 = P.isha.at + E("afterIsha"); if (dow === offDay()) fs0 = Math.max(fs0, P.isha.to + E("fitness"));
-        Object.defineProperty(x, "_z", { value: bed - fs0 < 5, writable: true, configurable: true, enumerable: false });
-        x.from = hhmm(fs0); x.to = hhmm(Math.max(fs0, bed)); return;
-      }
-      var s = a.after && P[a.after] ? P[a.after].to + (+a.gap || 0) : null;
+      var s = a.after && P[a.after] ? P[a.after].to + Math.max(+a.gap || 0, lead(x, a.after)) : null;
       // gap: the minutes after the prayer (or before it, for a block with only before); gb: before it, when both
       var e = a.before && P[a.before] ? P[a.before].from - (a.gb != null ? +a.gb : a.after ? 0 : +a.gap || 0) : null;
       var f0 = a.from ? mins(a.from) : null, t0 = a.to ? mins(a.to) : null;
@@ -1248,13 +1294,31 @@
       var en = e != null ? (t0 != null ? Math.min(e, t0) : e) : null;
       if (st == null && en != null && a.len) st = en - a.len;
       if (en == null && st != null) en = a.len ? (t0 != null ? Math.min(st + a.len, t0) : st + a.len) : t0;
-      if (st == null || en == null) return;
-      var off = en - st < 5;
-      Object.defineProperty(x, "_z", { value: off, writable: true, configurable: true, enumerable: false });
-      x.from = hhmm(st); x.to = hhmm(off ? st : Math.min(1439, en));
+      if (st != null && en != null && a.after === "isha") en = Math.min(en, bed); // never past bedtime
+      return st == null || en == null ? null : [st, en];
+    };
+    var setZ = function (x, v) { Object.defineProperty(x, "_z", { value: v, writable: true, configurable: true, enumerable: false }); };
+    var free = [];
+    rows.forEach(function (x) {
+      if (x && x.life === "meal" && !x.anc && x.from) x.to = hhmm(mins(x.from) + E("meal"));
+      var a = x && x.anc; if (!a || typeof a !== "object") return;
+      prep();
+      if (a.free) { free.push(x); return; }
+      var sp = span(x); if (!sp) return;
+      // a block set from the prayer AFTER it (say "15 min before Isha") still never sits on a lead (dinner after Maghrib)
+      if (!isLead(x)) all.forEach(function (r) { if (isLead(r) && onDay(r, dow)) { var ls = span(r); if (ls && ls[0] < sp[1] && sp[0] < ls[1]) sp = [Math.max(sp[0], ls[1]), sp[1]]; } });
+      var off = sp[1] - sp[0] < 5; setZ(x, off);
+      x.from = hhmm(sp[0]); x.to = hhmm(off ? sp[0] : Math.min(1439, sp[1]));
+    });
+    free.forEach(function (x) {
+      if (!P.isha) return;
+      var fs0 = P.isha.at + E("afterIsha"); if (dow === offDay()) fs0 = Math.max(fs0, P.isha.to + E("fitness"));
+      all.forEach(function (r) { if (r !== x && r.anc && r.anc.after === "isha" && !r.anc.free && onDay(r, dow)) { var sp = span(r); if (sp && sp[1] - sp[0] >= 5) fs0 = Math.max(fs0, sp[1]); } });
+      setZ(x, bed - fs0 < 5); x.from = hhmm(fs0); x.to = hhmm(Math.max(fs0, bed));
     });
     return rows;
   }
+  function masaaRow() { return { id: uid(), sec: "f", zk: "masaa", cat: "deen", from: "15:40", to: "15:50", en: "📿 Evening azkar", ar: "📿 أذكار المسا", on: [0, 1, 2, 3, 4, 5, 6], anc: { after: "asr", len: 10 } }; }
   function unanchor(x) { if (x && x.anc) { delete x.anc; if (x._z) x._z = false; } }
   function live0(x) { return !x._z; }
   // minutes per category over the 24 hours of a day: the rows, prayers and meetings on top, sleep around them
@@ -1321,8 +1385,8 @@
      the blocks ticked ✓ (a ticked block counts its whole planned time). */
   function hm2(n) { n = Math.round(n); var h = Math.floor(Math.abs(n) / 60), m = Math.abs(n) % 60; return (n < 0 ? "−" : "") + (h ? h + T("h", "س") : "") + (h && m ? " " : "") + (m || !h ? m + T("m", "د") : ""); }
   function planOf(key) {
-    var d = new Date(key + "T12:00:00"), dow = d.getDay(), o = W.dates && W.dates[key];
-    var rows = anchorRows(o ? o.myday.concat(o.work) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow, key);
+    var d = new Date(key + "T12:00:00"), dow = d.getDay(), o = W.dates && W.dates[key], oc = ownDay(key);
+    var rows = anchorRows(oc ? oc.myday.concat(oc.work || []) : W.myday.filter(function (x) { return onDay(x, dow); }).concat(W.days[tpl(dow)] || []), dow, key);
     var items = [];
     /* (2026-12-21, audit G5) the day's client meetings from the Clients page count too, as 🤝 Client meetings
        (their 15-min prep with them): done only once a lesson record exists for it (logged: true, the same hours
@@ -1339,7 +1403,7 @@
       if (c === "client" && spans.some(function (w) { return a < w[1] && b > w[0]; })) return;
       items.push({ id: x.id, cat: c, top: topOf(x), a: a, b: b });
     });
-    prayers(dow).forEach(function (p) { items.push({ id: "pray:" + p.k, cat: "deen", top: "deen", a: p.from, b: p.to }); });
+    prayers(dow, key).forEach(function (p) { items.push({ id: "pray:" + p.k, cat: "deen", top: "deen", a: p.from, b: p.to }); });
     var ctop = topOf({ cat: "client" });
     mt.forEach(function (p) {
       var it = { id: (p.kind === "prep" ? "prep:" : "meet:") + p.api, cat: "client", top: ctop, a: p.from, b: p.to, meet: p };
@@ -1363,7 +1427,7 @@
     var t = into || {};
     pl.items.forEach(function (x) {
       var c = t[x.cat] || (t[x.cat] = { plan: 0, due: 0, done: 0 }), len = x.b - x.a;
-      c.plan += len; c.due += Math.max(0, Math.min(upto, x.b) - x.a);
+      c.plan += len; c.due += pl.done[x.id] ? len : Math.max(0, Math.min(upto, x.b) - x.a); // ticked early: it is due too
       if (pl.done[x.id]) { var dl = x.dl != null ? x.dl : len; c.done += dl; if (x.prep) c.prep = (c.prep || 0) + dl; }
     });
     return t;
@@ -1646,7 +1710,7 @@
     for (var d = new Date(qStart() + "T12:00:00"); iso(d) <= today; d.setDate(d.getDate() + 1)) {
       var k = iso(d), pl = planOf(k), upto = k === today ? nowM : 1440;
       pl.items.forEach(function (x) {
-        var due = Math.max(0, Math.min(upto, x.b) - x.a), dn = pl.done[x.id] ? x.b - x.a : 0;
+        var dn = pl.done[x.id] ? x.b - x.a : 0, due = dn || Math.max(0, Math.min(upto, x.b) - x.a); // ticked early: it is due too
         if (!due && !dn) return;
         all.due += due; all.done += dn;
         if (x.top && per[x.top]) { per[x.top].due += due; per[x.top].done += dn; }
@@ -1655,14 +1719,7 @@
     return { all: all, per: per };
   }
   /* the day's own copy for any date (the Top 3 toggle in My week ticks today's real day) */
-  function ovFor(k) {
-    if (!W.dates) W.dates = {};
-    if (!W.dates[k]) {
-      var dow = new Date(k + "T12:00:00").getDay(), copy = function (x) { var o = JSON.parse(JSON.stringify(x)); delete o.on; delete o.eve; delete o.noeve; return o; };
-      W.dates[k] = { myday: W.myday.filter(function (x) { return onDay(x, dow); }).map(copy), work: (W.days[tpl(dow)] || []).map(copy), done: {} };
-    }
-    return W.dates[k];
-  }
+  function ovFor(k) { return fillDay(k, new Date(k + "T12:00:00").getDay()); }
   function top3Panel() {
     var key = mode === "today" ? todayKey() : iso(dateOf(sel)), isT = key === iso(new Date());
     var pl = planOf(key), can = mode === "today" ? viewOff <= 0 : isT, q = quarterTally();
@@ -2514,7 +2571,7 @@
       try { console.error("My week:", err); } catch (x) {}
       host.innerHTML = '<div class="week-err"><b>⚠️ ' + esc(T("This part could not be drawn", "الجزء ده ما اتعرضش")) + '</b><code dir="ltr">' + esc(String(err && err.message || err)) + "</code>" +
         '<div class="week-err__acts"><button type="button" class="btn btn--ghost btn--sm" data-view="0">☀️ ' + esc(T("Back to today", "ارجع للنهارده")) + "</button>" +
-        (W && W.dates && W.dates[todayKey()] ? '<button type="button" class="btn btn--ghost btn--sm" data-reset-today>↺ ' + esc(T("Take this day from the week again", "رجّع اليوم ده زي الأسبوع")) + "</button>" : "") +
+        (W && ownDay(todayKey()) ? '<button type="button" class="btn btn--ghost btn--sm" data-reset-today>↺ ' + esc(T("Take this day from the week again", "رجّع اليوم ده زي الأسبوع")) + "</button>" : "") +
         '<button type="button" class="btn btn--ghost btn--sm" data-reload>⟳ ' + esc(T("Reload", "اعمل ريفريش")) + "</button></div></div>";
     }
     if (qv || qf) { var q2 = host.querySelector("[data-qa] input"); if (q2) { q2.value = qv; if (qf) { try { q2.focus({ preventScroll: true }); q2.setSelectionRange(qs[0], qs[1]); } catch (e) {} } } }
@@ -2639,7 +2696,7 @@
       var d = new Date(start); d.setDate(start.getDate() + i);
       var n = d.getDay(), off = offOf(d), x = DAY[asOf(d)], on = off === viewOff, out = off < OFF_MIN || off > OFF_MAX, k = iso(d);
       var what = before(k) ? T("No plans", "مفيش خطة") : k < PLAN_START ? T("Planning only", "تخطيط بس") : x.ico + " " + T(x.fen, x.far);
-      return '<button type="button" role="tab" class="tdy-d' + (on ? " is-on" : "") + (off === 0 ? " is-today" : "") + (before(k) ? " is-noplan" : "") + (W.dates && W.dates[k] ? " has-own" : "") +
+      return '<button type="button" role="tab" class="tdy-d' + (on ? " is-on" : "") + (off === 0 ? " is-today" : "") + (before(k) ? " is-noplan" : "") + (ownDay(k) ? " has-own" : "") +
         '" data-daygo="' + off + '" aria-selected="' + on + '"' + (out ? " disabled" : "") + ' title="' + esc(T(DAY[n].en, DAY[n].ar) + " " + d.getDate() + " " + mon(d) + " · " + what) + '">' +
         "<small>" + esc(I18N_AR() ? DAY_SHORT_AR[n] : DAY[n].en.slice(0, 2)) + "</small><b>" + d.getDate() + "</b></button>";
     }).join("");
@@ -2652,6 +2709,8 @@
       jump + '<span class="muted week__status" role="status">' + esc(status) + "</span>" +
       '<button type="button" class="tdy-more' + (TPAN === "menu" ? " is-on" : "") + '" data-tpanel="menu" aria-expanded="' + (TPAN === "menu") + '" aria-controls="tdyPanel" aria-label="' + esc(T("More: edit the week, calendars, settings", "أكتر: عدّل الأسبوع، الكالندر، الإعدادات")) + '" title="' + esc(T("More", "أكتر")) + '">⋯</button></div>' +
       (asTag || tzAway() ? '<div class="tdy-as">' + (asTag || "") + tzTag() + "</div>" : "") +
+      // (2027-01-01) a day with its own changes no longer follows My week: say so, with the way back (ticks stay)
+      (ownDay(todayKey()) && viewOff >= 0 ? '<div class="tdy-own"><span>✎ ' + esc(T("This day has its own changes, so edits in My week don't reach it.", "اليوم ده ليه تعديلاته، فتعديلات «أسبوعي» مش بتوصله.")) + '</span> <button type="button" class="linkbtn" data-reset-today>↺ ' + esc(T("Take it from the week again", "رجّعه زي الأسبوع")) + "</button></div>" : "") +
       '<div class="tdy-days" role="tablist" aria-label="' + esc(T("The days of this week", "أيام الأسبوع ده")) + '">' +
         '<button type="button" class="tdy-arrow" data-dayjump="-1" aria-label="' + esc(T("Previous day", "اليوم اللي قبله")) + '">' + (ar ? "→" : "←") + "</button>" + pills +
         '<button type="button" class="tdy-arrow" data-dayjump="1" aria-label="' + esc(T("Next day", "اليوم اللي بعده")) + '">' + (ar ? "←" : "→") + "</button></div></div>";
@@ -2676,7 +2735,7 @@
     for (var i = 0; i < lead; i++) cells += "<span></span>";
     for (var dd = 1; dd <= days; dd++) {
       var d = new Date(y, m, dd, 12), off = offOf(d), k = iso(d), out = off < OFF_MIN || off > OFF_MAX;
-      cells += '<button type="button" class="dpk-day' + (off === 0 ? " is-today" : "") + (off === viewOff ? " is-on" : "") + (tpl(d.getDay()) === 0 ? " dpk-off" : "") + (W.dates && W.dates[k] ? " has-own" : "") +
+      cells += '<button type="button" class="dpk-day' + (off === 0 ? " is-today" : "") + (off === viewOff ? " is-on" : "") + (tpl(d.getDay()) === 0 ? " dpk-off" : "") + (ownDay(k) ? " has-own" : "") +
         '" data-daygo="' + off + '"' + (out ? " disabled" : "") + ' aria-label="' + esc(T(DAY[d.getDay()].en, DAY[d.getDay()].ar) + " " + dd + " " + title) + '">' + dd + "</button>";
     }
     return '<div class="dpk-pop" role="dialog" aria-label="' + esc(T("Pick a day", "اختار يوم")) + '">' +
@@ -2700,7 +2759,7 @@
        whatever part it was added to; the day off has no Work rows at all. */
     var isWorkRow = function (x) { return WORK_PART.test(catOf(x)); };
     var put = function (k, x) { groups[k].push({ x: x }); };
-    mdRows().filter(function (x) { return shown(x) && !(x.inbox && !x.from); }).forEach(function (x) { put(isWorkRow(x) || x.sec === "w" ? "w" : x.sec === "m" ? "m" : "f", x); });
+    mdRows().filter(function (x) { return shown(x) && !(x.inbox && !x.from); }).forEach(function (x) { put(x.zk === "masaa" ? (free ? "f" : secOf(mins(x.from))) : isWorkRow(x) || x.sec === "w" ? "w" : x.sec === "m" ? "m" : "f", x); });
     work().forEach(function (x) {
       if (x._z) return;
       if (essOnly() && !ESS_CATS[catOf(x)]) return; // 3+ days ahead: the essentials only
@@ -3063,10 +3122,24 @@
   };
   // every block of My week on that date, as tasks for the Today tab (prayers, meetings and the
   // free-time fillers are not rows; the morning azkar is already Today's own)
+  /* (2027-01-01) My week is the one place prayers and azkar are ticked; goals.js follows: the keys ticked done on a
+     date, as "pray:<prayer>", "az:sabah" (the morning azkar) and "az:masaa" (the evening azkar) */
+  window.MyWeek.linked = function (date) {
+    if (!W || !W.dates || !W.dates[date]) return [];
+    var dn = W.dates[date].done || {}, out = [];
+    Object.keys(dn).forEach(function (id) { if (dn[id] && /^pray:/.test(id)) out.push(id); });
+    dayRowsOf(new Date(date + "T12:00:00").getDay(), date).forEach(function (x) {
+      if (!x || !dn[x.id]) return;
+      var s = (x.en || "") + " " + (x.ar || "") + " " + (x.text || "");
+      if (x.zk === "masaa" || MASAA_RE.test(s)) out.push("az:masaa");
+      else if (AZ_RE.test(s) && ((x.anc && x.anc.after === "fajr") || /morning|sabah|صباح/i.test(s))) out.push("az:sabah");
+    });
+    return out;
+  };
   window.MyWeek.today = function (date) {
     if (!W) return null;
     if (before(date)) return [];
-    var dow = new Date(date + "T12:00:00").getDay(), own = W.dates && W.dates[date];
+    var dow = new Date(date + "T12:00:00").getDay(), own = ownDay(date);
     return anchorRows(own ? own.myday.concat(own.work) : rowsOf(dow), dow, date).filter(function (x) { return x.from && x.to && !x._z && !/^📿 Morning azkar/.test(x.en || ""); }).map(function (x) {
       var cat = catOf(x), name = x.text || T(x.en, x.ar), m = name.match(/^(\S+)\s+(.*)$/);
       var lead = m && !/[A-Za-z0-9\u0600-\u06FF]/.test(m[1]) ? m[1] : "";
@@ -3334,7 +3407,7 @@
     if ((b = t.closest("[data-sec-info]"))) { var sik = b.getAttribute("data-sec-info"); if (SUMON[sik]) delete SUMON[sik]; else SUMON[sik] = 1; render(); var sib = host.querySelector('[data-sec-info="' + sik + '"]'); if (sib) try { sib.focus({ preventScroll: true }); } catch (x) {} return; }
     if ((b = t.closest("[data-top3]"))) {
       var tk = b.getAttribute("data-top3"), k3 = b.getAttribute("data-top3-key") || todayKey(), pl3 = planOf(k3), ids = pl3.items.filter(function (x) { return x.top === tk; }).map(function (x) { return x.id; });
-      var ov3 = mode === "today" ? ensureOv() : ovFor(k3); if (!ov3.done) ov3.done = {};
+      var ov3 = tickDay(mode === "today" ? todayKey() : k3);
       var eff3 = pl3.done, allOn = ids.length && ids.every(function (id) { return eff3[id]; }), nw3 = new Date(), at = nw3.getHours() * 60 + nw3.getMinutes() || 1;
       // off: the ticks go, and a block that only counted by itself (ended) is marked missed
       ids.forEach(function (id) { if (allOn) { delete ov3.done[id]; if (eff3[id] === "auto") { if (!ov3.miss) ov3.miss = {}; ov3.miss[id] = 1; } } else { if (ov3.miss) delete ov3.miss[id]; if (!ov3.done[id]) ov3.done[id] = at; } });
@@ -3343,7 +3416,7 @@
     if ((b = t.closest("[data-done]"))) {
       // ○ → ✓; an ended block: auto ✓ → ✗ missed → ✓ done → auto ✓ again
       var did = b.getAttribute("data-done"), de = b.getAttribute("data-end"), st0 = tickState(did, de ? +de : null);
-      var ov = mode === "today" ? ensureOv() : ovFor(iso(new Date())); if (!ov.done) ov.done = {};
+      var ov = tickDay(mode === "today" ? todayKey() : iso(new Date()));
       var nw = new Date(), at0 = nw.getHours() * 60 + nw.getMinutes() || 1;
       if (st0 === "done") delete ov.done[did];
       else if (st0 === "auto") { if (!ov.miss) ov.miss = {}; ov.miss[did] = 1; }
@@ -3351,7 +3424,7 @@
       save(); return render();
     }
     if ((b = t.closest("[data-sec-all]"))) {
-      var ova = ensureOv(); if (!ova.done) ova.done = {};
+      var ova = tickDay(todayKey());
       var snapD = JSON.stringify(ova.done), snapM = JSON.stringify(ova.miss || {}), kA = todayKey(), nA = 0, nwA = new Date(), atA = nwA.getHours() * 60 + nwA.getMinutes() || 1;
       b.getAttribute("data-sec-all").split(",").forEach(function (id) { if (!id) return; if (ova.miss) delete ova.miss[id]; if (!ova.done[id]) { ova.done[id] = atA; nA++; } });
       save(); render();
@@ -3406,7 +3479,7 @@
     if ((b = t.closest("[data-daygo]"))) { viewOff = Math.max(OFF_MIN, Math.min(OFF_MAX, +b.getAttribute("data-daygo"))); CALP.open = false; CALP.ym = ""; editing = null; return render(); }
     if (CALP.open && !t.closest(".dpk-pop")) { CALP.open = false; CALP.ym = ""; render(); }
     if ((b = t.closest("[data-dayjump]"))) { viewOff = Math.max(-120, Math.min(60, viewOff + +b.getAttribute("data-dayjump"))); editing = null; return render(); }
-    if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again?", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟"))) return; if (todayKey() === "2026-12-05") W.x1205off = 1; delete W.dates[todayKey()]; save(); return render(); }
+    if (t.closest("[data-reset-today]")) { if (!window.confirm(T("Undo this day's changes and take it from the week again? Your ticks stay.", "ترجع اليوم ده زي الأسبوع وتلغي تعديلاته؟ العلامات اللي علّمتها هتفضل."))) return; if (todayKey() === "2026-12-05") W.x1205off = 1; var rk = todayKey(), ro = W.dates[rk], keepT = ro && (ro.done || ro.miss) ? { done: ro.done || {}, miss: ro.miss } : null; if (keepT && !keepT.miss) delete keepT.miss; if (keepT) W.dates[rk] = keepT; else delete W.dates[rk]; save(); return render(); }
     if ((b = t.closest("[data-gc-cal]")) && b.tagName === "INPUT") {
       var picked = [].slice.call(host.querySelectorAll("[data-gc-cal]")).filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute("data-gc-cal"); });
       (GC.cals || []).forEach(function (c) { c.on = picked.indexOf(c.id) > -1; });

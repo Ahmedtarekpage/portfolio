@@ -1083,8 +1083,8 @@
         '<label><span>' + T("Jumu'ah khutba", "خطبة الجمعة") + '</span><input type="time" name="jumuah" value="' + esc(set.jumuah || "") + '" /></label>' +
         '<div class="prayer-bar__btns"><button type="submit" class="btn btn--primary btn--sm">' + T("Save", "حفظ") + '</button>' +
         '<button type="button" class="btn btn--ghost btn--sm" data-prayer="off">' + T("Turn off", "اقفلها") + '</button></div>' +
-        '<p class="muted prayer-bar__hint">' + T("Minutes from adhan to iqama at your mosque. Each prayer gets the half hour the iqama falls in.",
-          "الدقايق من الأذان للإقامة في مسجدك. كل صلاة بتاخد نص الساعة اللي الإقامة جواها.") + '</p>' +
+        '<p class="muted prayer-bar__hint">' + T("Minutes from adhan to iqama at your mosque. Each prayer gets 30 minutes, from about 10 minutes before the iqama.",
+          "الدقايق من الأذان للإقامة في مسجدك. كل صلاة بتاخد 30 دقيقة، من قبل الإقامة بحوالي 10 دقايق.") + '</p>' +
       '</form>';
   }
 
@@ -1626,7 +1626,7 @@
   }
 
   function goalPct(g) {
-    return Number(g.target) > 0 ? Math.min(100, Math.round((Number(g.current) / Number(g.target)) * 100)) : 0;
+    return Number(g.target) > 0 ? Math.max(0, Math.min(100, Math.round((Number(g.current) / Number(g.target)) * 100))) : 0;
   }
 
   // weighted by target, so a 500-target goal counts more than a 10-target one —
@@ -1634,7 +1634,8 @@
   function combinedGoalsPct(goals) {
     if (!goals || !goals.length) return null;
     var sumCurrent = 0, sumTarget = 0;
-    goals.forEach(function (g) { sumCurrent += Number(g.current) || 0; sumTarget += Number(g.target) || 0; });
+    // (2027-01-01 audit) each goal counts up to its own target, so one goal done twice over cannot hide the others
+    goals.forEach(function (g) { var t = Number(g.target) || 0; sumCurrent += Math.max(0, Math.min(t, Number(g.current) || 0)); sumTarget += t; });
     return sumTarget > 0 ? Math.min(100, Math.round((sumCurrent / sumTarget) * 100)) : 0;
   }
 
