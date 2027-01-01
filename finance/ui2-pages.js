@@ -67,7 +67,7 @@ export function pages(u) {
   const FLOORS = ['growth', 'goal', 'reward', 'stability', 'essentials']; // which money to offer first: the food money last
   function paySheet(o) {
     const ps = h.payPockets(o.cu, o.only), enough = p => h.inCur(o.amt, o.cu, p.cu) <= p.v + 0.01, by = (o.only ? ['essentials'] : FLOORS).flatMap(b => ps.filter(p => p.b === b));
-    Y = { ...o, ps, from: (by.find(enough) || by.slice().sort((a, b) => b.v * h.rate(b.cu) - a.v * h.rate(a.cu))[0])?.k || 'out', val: h.locked() ? 0 : +o.amt.toFixed(2) };
+    Y = { ...o, st: null, ps, from: (by.find(enough) || by.slice().sort((a, b) => b.v * h.rate(b.cu) - a.v * h.rate(a.cu))[0])?.k || 'out', val: h.locked() ? 0 : +o.amt.toFixed(2) };
     const gs = [...new Set(ps.map(p => p.cu))];
     sheet(o.title, `<p class="m psub">${o.sub}</p><div class="pamt"><input id="u2pa" inputmode="decimal" dir="ltr" autocomplete="off" aria-label="${L('المبلغ', 'Amount')}" value="${Y.val || ''}" placeholder="0"><span>${CUR[o.cu].s}</span></div>
       ${o.quick?.length > 1 && !h.locked() ? `<div class="chips pq">${o.quick.map(([n, v]) => `<button type="button" data-u="pq" data-id="${v}">${n} <span class="n">${fmt(v, 2)}</span></button>`).join('')}</div>` : ''}
@@ -84,12 +84,16 @@ export function pages(u) {
     const eat = p?.b === 'essentials' && !Y.only && essLeft < need - 1 ? need - essLeft : 0;
     return { a, p, w, err, eat };
   }
+  /* a bill paid in part (owner, 2027-01-01: "write the part, then say it completed it or part is still remaining") */
+  const isPart = () => Y.due > 0 && Y.from !== 'out' && Y.val > 0 && Y.val < Y.due - 0.005;
+  ACT.pst = v => { Y.st = +v; payDraw(); };
   function payDraw() {
-    const { a, p, w, err, eat } = payState();
+    const { a, p, w, err, eat } = payState(), part = isPart();
     dlg.querySelectorAll('.rd').forEach(b => { const x = Y.ps.find(q => q.k === b.dataset.id), no = x && h.inCur(a, Y.cu, x.cu) > x.v + 0.01; b.setAttribute('aria-checked', b.dataset.id === Y.from); b.classList.toggle('no', !!no); });
     dlg.querySelectorAll('.pq button').forEach(b => b.setAttribute('aria-pressed', Math.abs(+b.dataset.id - a) < 0.005));
     document.getElementById('u2ps').innerHTML = err ? `<p class="ferr" role="alert">${a > 0 ? err : ''}</p>` : `<div class="list sumy">${p ? chg(`${CUR[p.cu].f} ${WN(p.cu)}`, wsum(Y.wal[p.cu]), wsum(Y.wal[p.cu]) - w, p.cu) : `<div class="row"><span class="g">${Y.noW || L('محافظك مش هتتغيّر', 'Your wallets stay the same')}</span></div>`}${Y.max ? chg(L('الباقي من الدين', 'Left of the debt'), Y.max, Math.max(0, Y.max - a), Y.cu) : ''}</div>${p && p.cu !== Y.cu ? `<p class="m">${L(`هيتخصم ${N(w, p.cu)} بسعر النهارده.`, `${N(w, p.cu)} will be taken, at today's rate.`)}</p>` : ''}${eat ? `<p class="warn">${L(`هتاكل ${N(eat / h.rate(h.mainCur()), h.mainCur(), 0)} من مصاريف الدورة دي.`, `This eats ${N(eat / h.rate(h.mainCur()), h.mainCur(), 0)} of this cycle's bills and food.`)}</p>` : ''}`;
-    const g = dlg.querySelector('[data-u=paygo]'); g.disabled = !!err; g.innerHTML = a > 0 ? `${Y.verb} <span class="n">${fmt(a, 2)} ${CUR[Y.cu].s}</span>` : Y.verb;
+    if (part && !err) document.getElementById('u2ps').insertAdjacentHTML('afterbegin', `<h4>${L(`دفعت جزء من ${N(Y.due, Y.cu)}. كده خلص؟`, `You paid part of ${N(Y.due, Y.cu)}. Is it done?`)}</h4><div class="list" role="radiogroup">${[[1, L('✓ خلص بكده', '✓ Done at this'), L(`الـ${N(Y.due - a, Y.cu)} الباقيين مش هيتحسبوا عليك الدورة دي`, `The ${N(Y.due - a, Y.cu)} left stops counting this cycle`)], [0, L('لسه فاضل منه', 'More is still to pay'), L(`هيفضل عليك ${N(Y.due - a, Y.cu)} وتدفعهم بعدين`, `${N(Y.due - a, Y.cu)} stays due, pay it later`)]].map(([k, t, s]) => `<button type="button" role="radio" class="row rd" data-u="pst" data-id="${k}" aria-checked="${Y.st === k}"><i class="dotr"></i><span class="g"><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`);
+    const g = dlg.querySelector('[data-u=paygo]'); g.disabled = !!err || (part && Y.st == null); g.innerHTML = a > 0 ? `${Y.verb} <span class="n">${fmt(a, 2)} ${CUR[Y.cu].s}</span>` : Y.verb;
   }
   ACT.payfrom = k => { Y.from = k; payDraw(); };
   ACT.pq = v => { Y.val = +v; document.getElementById('u2pa').value = v; payDraw(); };
@@ -97,7 +101,7 @@ export function pages(u) {
   dlg.addEventListener('keydown', e => { if (e.target.id === 'u2pa' && e.key === 'Enter') { e.preventDefault(); ACT.paygo(); } });
   const done = (undo, said, rows, sc) => { Y = { ...(Y || {}), undo }; sheet(L('تم', 'Done'), `${sc ? `<p class="said">${said}</p>${payScene(sc, { N, esc, I })}` : `<div class="okb">${I('ok')}<strong>${said}</strong></div>`}${rows ? `<div class="list sumy">${rows}</div>` : ''}${btns([[L('تمام', 'OK'), 'data-u="x"', 1], [L('تراجع', 'Undo'), 'data-u="payundo"']])}`); if (sc) playScene(dlg, { N }); };
   ACT.paygo = () => {
-    const { p, err } = payState(); if (err) return; const b4 = h.walletBals(), undo = Y.go({ amount: Y.val, from: Y.from }); if (!undo) return dlg.close();
+    const { p, err } = payState(); if (err) return; if (isPart() && Y.st == null) return; const b4 = h.walletBals(), part = isPart(), undo = Y.go({ amount: Y.val, from: Y.from, ...(part ? { settle: Y.st === 1, open: Y.st === 0 } : {}) }); if (!undo) return dlg.close();
     const af = h.walletBals();
 const A = p && wsum(b4[p.cu]), B = p && wsum(af[p.cu]), to = Y.to?.(Y.val);
     done(undo, Y.said(Y.val), p && to ? `<div class="row"><span class="g">${PK[p.b][1]()} (${WN(p.cu)})</span><span class="ba"><small>${N(b4[p.cu][p.b], p.cu)}</small>${I('ch', 'ch')}<b>${N(af[p.cu][p.b], p.cu)}</b></span></div>` : `${p ? chg(`${CUR[p.cu].f} ${WN(p.cu)}`, A, B, p.cu) : `<div class="row"><span class="g">${L('محافظك زي ما هي', 'Your wallets are unchanged')}</span></div>`}${Y.after ? Y.after() : ''}`, p && to ? { from: { ic: CUR[p.cu].f, t: WN(p.cu), a: A, b: B, cu: p.cu, bar: [100, A > 0 ? B / A * 100 : 0] }, to } : null);
@@ -112,8 +116,9 @@ const A = p && wsum(b4[p.cu]), B = p && wsum(af[p.cu]), to = Y.to?.(Y.val);
   const needNow = () => M().items.reduce((a, x) => a + (x.r && !x.paid ? Math.max(0, x.r.remain) : 0), 0) * h.rate(h.mainCur()); // model numbers are in the main currency
   ACT.pay = id => {
     const x = h.itemDue(id); if (!x) return; const { e, cu, amt, paid } = x, nm = esc(e.name);
-    if (paid) { const t = x.mine[0]; return sheet(`${e.icon || ''} ${nm}`, `<p>${t ? L(`اتدفع ${N(t.amount, h.cOf(t))} يوم ${h.dayName(new Date(t.date + 'T00:00:00'))}.`, `${N(t.amount, h.cOf(t))} paid on ${h.dayName(new Date(t.date + 'T00:00:00'))}.`) : L(`مدفوع لحد آخر ${h.monthName(month(e.paidTo))}، ومش محسوب على محافظك.`, `Paid until the end of ${h.monthName(month(e.paidTo))}, not counted on your wallets.`)}</p><p class="m">${t ? L('لو لغيته، الفلوس بترجع للمحفظة والبند بيتحسب عليك تاني.', 'If you cancel it, the money goes back to the wallet and the item counts again.') : L('لو لغيته، البند بيتحسب عليك تاني الدورة دي.', 'If you cancel it, the item counts again this cycle.')}</p>${btns([[L('سيبه مدفوع', 'Keep it paid'), 'data-u="x"', 1], [L('الغي الدفع', 'Cancel the payment'), `data-u="unpay" data-id="${id}"`]])}`); }
-    paySheet({ title: L(`ادفع ${nm}`, `Pay ${nm}`), sub: L('فاتورة الدورة دي. لو الرقم اختلف، عدّله.', 'This cycle\'s bill. Change the number if it was different.'), cu, amt, only: ['essentials'], wal: h.walletBals(), verb: L('ادفع', 'Pay'),
+    const mr = M().items.find(y => y.e.id === id)?.r, canSettle = mr && !mr.settled && mr.remain > 0.5;
+    if (paid) { const t = x.mine[0]; return sheet(`${e.icon || ''} ${nm}`, `<p>${t ? L(`اتدفع ${N(t.amount, h.cOf(t))} يوم ${h.dayName(new Date(t.date + 'T00:00:00'))}.`, `${N(t.amount, h.cOf(t))} paid on ${h.dayName(new Date(t.date + 'T00:00:00'))}.`) : L(`مدفوع لحد آخر ${h.monthName(month(e.paidTo))}، ومش محسوب على محافظك.`, `Paid until the end of ${h.monthName(month(e.paidTo))}, not counted on your wallets.`)}</p><p class="m">${t ? L('لو لغيته، الفلوس بترجع للمحفظة والبند بيتحسب عليك تاني.', 'If you cancel it, the money goes back to the wallet and the item counts again.') : L('لو لغيته، البند بيتحسب عليك تاني الدورة دي.', 'If you cancel it, the item counts again this cycle.')}</p>${canSettle ? `<p class="m">${L(`لسه متحسب عليك ${N(x.amt, cu)} منه. لو اللي دفعته كفّى، دوس "خلص بكده".`, `${N(x.amt, cu)} of it still counts. If what you paid was enough, tap “Done at this”.`)}</p>` : ''}${btns([canSettle ? [L('✓ خلص بكده', '✓ Done at this'), `data-u="settle" data-id="${id}"`, 1] : [L('سيبه مدفوع', 'Keep it paid'), 'data-u="x"', 1], canSettle && [L('لسه فاضل منه', 'More is still to pay'), `data-u="x"`], [L('الغي الدفع', 'Cancel the payment'), `data-u="unpay" data-id="${id}"`]])}`); }
+    paySheet({ title: L(`ادفع ${nm}`, `Pay ${nm}`), sub: L('دفعته كله؟ دوس ادفع. دفعت جزء؟ اكتب اللي دفعته.', 'Paid it all? Tap Pay. Paid part? Type what you paid.'), cu, amt, due: amt, only: ['essentials'], wal: h.walletBals(), verb: L('ادفع', 'Pay'),
       outT: L('اتدفعت من برّه', 'Paid from elsewhere'), outS: L('أو اتدفعت قبل كده', 'or it was paid before'), noW: L('محافظك مش هتتغيّر، والبند هيبقى مدفوع', 'Your wallets stay the same and the item is marked paid'), go: y => h.payItemNow({ id, ...y }), to: () => ({ ic: e.icon || '🧾', t: e.name, ok: 1 }), said: a => L(`${nm}: اتدفع ${N(a, cu)}`, `${nm}: ${N(a, cu)} paid`) });
   };
   ACT.unpay = id => { dlg.close(); h.paidToggle(id); };

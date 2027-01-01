@@ -60,9 +60,31 @@ export function essCycle(s, rate, ym) {
   const f = cycleInfo(s, ym).f, all = essFor(s, rate, ym).total, b = cycleBounds(s, ym), k = b.k;
   // أيام اتدفعت مقدّم جوه الدورة (الإيجار مدفوع لحد 4/12 والدورة بدأت 2/12): البند ده ما بيتحسبش فيها
   const paid = s.essentials.reduce((a, e) => a + (prepaid(e, ym) ? 0 : itemFor(s, e, ym) * rate(curOf(e)) * paidDays(s, e, ym) / b.normal), 0);
-  if (f >= 1) return Math.max(0, all * k - paid);
+  const cut = settledCut(s, rate, ym);
+  if (f >= 1) return Math.max(0, all * k - paid - cut);
   const full = essFor({ ...s, essentials: s.essentials.filter(e => e.full1) }, rate, ym).total;
-  return Math.max(0, (full + (all - full) * f) * k - paid);
+  return Math.max(0, (full + (all - full) * f) * k - paid - cut);
+}
+/** ✓ "done at what I paid" (owner, 2027-01-01: "I put the worst case, 1500 for bills, but 1000 was enough, so I want to mark it
+ *  done"): e.settled = { ym } closes the item for that one cycle at what was spent on it; the rest stops being needed, so the
+ *  cycle's total and what is missing go down. The next cycle counts the full amount again. */
+export const isSettled = (e, ym) => !!e && e.settled?.ym === ym;
+/** what the item needs in cycle ym (AED), the same way the day plan counts it */
+export function itemCycleAmt(s, rate, e, ym) {
+  if (prepaid(e, ym)) return 0;
+  const ci = cycleInfo(s, ym), b = cycleBounds(s, ym), part = ci.since && ci.f < 1;
+  return itemFor(s, e, ym) * rate(curOf(e)) * Math.max(0, (part && !e.full1 ? ci.f : 1) * b.k - paidDays(s, e, ym) / b.normal);
+}
+/** what was spent on the item in cycle ym (AED) */
+export function itemSpent(s, rate, e, ym) {
+  const pd = paydayOf(s);
+  return s.tx.filter(t => t.type === 'expense' && t.item === e.id && periodOf(t.date, pd) === ym).reduce((a, t) => a + t.amount * (t.rate || rate(curOf(t))), 0);
+}
+/** how much the closed items of cycle ym no longer need (AED) */
+export function settledCut(s, rate, ym) {
+  let cut = 0;
+  for (const e of s.essentials || []) if (isSettled(e, ym)) cut += Math.max(0, itemCycleAmt(s, rate, e, ym) - itemSpent(s, rate, e, ym));
+  return cut;
 }
 /** كام يوم من دورة ym البند ده مدفوع فيه مقدّم (طلب صاحب الحساب، 2026-12-02: "دافع الإيجار لحد 4/12، يبقى محتاجه من 5"):
  *  paidTo = آخر دورة اتدفعت، يعني لحد اليوم اللي قبل يوم القبض اللي بعدها (4/12). لو الدورة بدأت قبل كده (المرتب جه بدري)،
@@ -735,9 +757,10 @@ export function dayBudget(saved, now = new Date()) {
   if (!S.dailyInit) { S.dailyInit = true; for (const e of S.essentials) if (/أكل|اكل|food|grocer|مواصلات|transport|معيشة|living|خروج|entertain|بقالة|سوبر/i.test(e.name)) e.daily = true; }
   const kc = cycleBounds(S, c.ym).k;
   const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => {
-    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
-    return { id: e.id, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily };
-  }).filter(r => r.amt > 0.005);
+    const amt0 = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0,
+      settled = e.settled?.ym === c.ym, amt = settled ? Math.min(amt0, spent) : amt0, saved = amt0 - amt, remain = Math.max(0, amt - spent); // ✓ closed at what was paid
+    return { id: e.id, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily, settled, saved };
+  }).filter(r => r.amt > 0.005 || r.settled);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
   if (S.dailyFun !== false) { const remain = Math.max(0, c.R.rewardAED) - funHeld(c.R); rows.push({ id: 'fun', amt: remain, spent: 0, remain, normal: null, today: remain / daysLeft, fun: true }); }
   const offRemain = off.reduce((a, r) => a + r.remain, 0), funNeg = Math.min(0, c.R.rewardAED || 0);

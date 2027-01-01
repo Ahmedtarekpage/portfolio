@@ -2139,14 +2139,24 @@ function itemDue(id) {
   const cu = cOf(e), mine = S.tx.filter(t => t.epaid === ym && t.item === id), spent = S.tx.filter(t => t.type === 'expense' && t.item === id && periodOf(t.date, paydayOf(S)) === ym).reduce((a, t) => a + t.amount * (t.rate || rate(cOf(t))), 0) / rate(cu);
   return { e, ym, cu, amt: +Math.max(0, itemFor(S, e, ym) - spent).toFixed(2), paid: prepaid(e, ym) || mine.length > 0, mine };
 }
-function payItemNow({ id, amount, from }) {
+function payItemNow({ id, amount, from, settle, open }) {
   const x = itemDue(id), undo = JSON.stringify(S); if (!x) return null; const { e, ym, cu } = x;
+  if (settle) e.settled = { ym }; // ✓ paid less than the budget and that was enough: done at this
+  else if (e.settled?.ym === ym) delete e.settled;
   if (from === 'out') { if (!(e.paidTo && nextPeriod(e.paidTo) >= ym)) e.paidFrom = ym; e.paidTo = ym; delete e.paidUntil; }
   else { const [w, b] = from.split(':'), full = cycleInfo(S, ym).f < 1 && !e.full1; if (full) e.full1 = true; // paid in one go, so this short first cycle counts it whole
-    S.tx.push({ id: uid(), date: today(), type: 'expense', bucket: b, amount: inCur(amount, cu, w), cur: w, rate: rate(w), cat: BX[b].n, item: e.id, note: e.name, epaid: ym, ...(full ? { epfull: true } : {}) }); }
+    S.tx.push({ id: uid(), date: today(), type: 'expense', bucket: b, amount: inCur(amount, cu, w), cur: w, rate: rate(w), cat: BX[b].n, item: e.id, note: e.name, ...(open ? {} : { epaid: ym }), ...(full ? { epfull: true } : {}) }); } // open = part paid, the rest still due
   save(); render(); sfx.ok(); return undo;
 }
 const undoTo = u => { S = JSON.parse(u); save(); render(); };
+/** ✓ done at what was paid, this cycle only (owner, 2027-01-01); on = false opens it again at its full amount */
+function settleItem(id, on) {
+  const e = S.essentials.find(x => x.id === id), ym = periodOf(today(), paydayOf(S)); if (!e) return;
+  const undo = JSON.stringify(S);
+  if (on) e.settled = { ym }; else delete e.settled;
+  save(); render(); sfx.ok();
+  toast(on ? L(`✓ «${esc(e.name)}» خلص بكده الدورة دي`, `✓ “${esc(e.name)}” is done at this, this cycle`) : L(`«${esc(e.name)}» رجع لمبلغه كامل`, `“${esc(e.name)}” is back to its full amount`), undo);
+}
 function debtFirst(id) { const a = debts(), i = a.findIndex(d => d.id === id); if (i < 1) return; const undo = JSON.stringify(S); a.unshift(a.splice(i, 1)[0]); save(); render(); toast(L('بقى أول دين بيتسدّ', 'This debt is now paid first'), undo); }
 function debtNew(x) { const undo = JSON.stringify(S), nd = { id: uid(), since: today(), ...x, ...(x.kind === 'person' ? { hide: true, av: 'm' } : {}) }; debts().push(nd); save(); render(); toast(L('الدين اتضاف', 'Debt added'), undo); }
 function holdingSave(id, x) { const undo = JSON.stringify(S), h = S.holdings.find(q => q.id === id); if (!x) S.holdings = S.holdings.filter(q => q !== h); else if (h) Object.assign(h, x); else S.holdings.push({ id: uid(), ...x }); save(); render(); toast(L('اتحفظ', 'Saved'), undo); }
@@ -2232,6 +2242,7 @@ function paidToggle(id) {
   const mine = S.tx.filter(t => t.epaid === ym && t.item === id), undo = JSON.stringify(S);
   if (prepaid(e, ym) || mine.length) {
     if (mine.some(t => t.epfull)) delete e.full1;
+    if (e.settled?.ym === ym) delete e.settled;
     S.tx = S.tx.filter(t => !mine.includes(t)); delete e.paidTo; delete e.paidUntil; delete e.paidFrom;
     save(); render(); sfx.select(); return toast(L(`⬜ «${esc(e.name)}» مش مدفوع، بيتحسب تاني`, `⬜ “${esc(e.name)}” is not paid, it counts again`), undo);
   }
@@ -2565,9 +2576,10 @@ function dailyPlan(c, raw = false) {
   if (!S.dailyInit) { S.dailyInit = true; for (const e of S.essentials) if (/أكل|اكل|food|grocer|مواصلات|transport|معيشة|living|خروج|entertain|بقالة|سوبر/i.test(e.name)) e.daily = true; }
   const kc = cycleBounds(S, c.ym).k; // دورة أطول/أقصر من شهر عادي (المرتب جه بدري): كل بند بعدد أيامها
   const all = S.essentials.filter(e => !prepaid(e, c.ym) && e.outside?.ym !== c.ym).map(e => { // 🙈 متشال لحد آخر الدورة من "رتّب فلوسي"
-    const amt = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0, remain = Math.max(0, amt - spent);
-    return { id: e.id, icon: e.icon || '🧾', name: e.name, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily };
-  }).filter(r => r.amt > 0.005);
+    const amt0 = itemFor(S, e, c.ym) * rate(cOf(e)) * Math.max(0, (part && !e.full1 ? cyc.f : 1) * kc - paidDays(S, e, c.ym) / cycleBounds(S, c.ym).normal), spent = c.mo.items?.[e.id] || 0,
+      settled = e.settled?.ym === c.ym, amt = settled ? Math.min(amt0, spent) : amt0, saved = amt0 - amt, remain = Math.max(0, amt - spent); // ✓ closed at what was paid
+    return { id: e.id, icon: e.icon || '🧾', name: e.name, amt, spent, remain, normal: amt / Math.max(1, span), today: remain / daysLeft, daily: !!e.daily, settled, saved };
+  }).filter(r => r.amt > 0.005 || r.settled);
   const rows = all.filter(r => r.daily), off = all.filter(r => !r.daily);
   if (S.dailyFun !== false) { const remain = Math.max(0, c.R.rewardAED) - funHeld(c.R); rows.push({ id: 'fun', icon: '🎉', name: B.reward.n, amt: remain, spent: 0, remain, normal: null, today: remain / daysLeft, fun: true }); }
   // الحد الأقصى في اليوم من الأساسيات كلها مع بعض (مش كل بند لوحده): الفاضل للدورة دي (ومعاه اللي فوق المطلوب)
@@ -5217,7 +5229,7 @@ function firstRun() {
 U2 = ui2({ L, esc, MC, MCn, fmt, CUR, sfx, plural, dayName, monthName, addMonths, today, rate, cOf, prepaid, txOrder, mainK, mainCur, inView, dailyPlan, todos, debts, dLeft, dNext, dNm,
   S: () => S, view: cardView, placeN: c => PLACE_N[c] || CUR[c]?.n || c, page: () => UI.page || 'home', locked: () => LOCK, sit: () => sitOn(S, today()), houseGoal: HOUSE_GOAL, jar: () => { const R = replay(S, rate); return R.rewardAED > 0 ? R.rewardAED - funHeld(R) : R.rewardAED; },
   safeDate: c => { try { const d = spareDates(c).at(c.R.lastSpare); return d ? monthName(d) : ''; } catch { return ''; } }, nextDays: () => cycleBounds(S, nextPeriod(periodOf(today(), paydayOf(S)))).normal,
-  incomeCats: () => cats().income.map(x => x.n), showAll: () => { S.view = 'ALL'; save(); render(); }, shark: () => SX.open(), flow: k => trigger(k), moveFrom: cu => { UI.xfer = { from: cu }; trigger('transfer'); }, dailyDetails, haveDetails, debtDetails, editTx, essExtra, paidToggle, openEss, rebalance, logSpend, wait7,
+  incomeCats: () => cats().income.map(x => x.n), showAll: () => { S.view = 'ALL'; save(); render(); }, shark: () => SX.open(), flow: k => trigger(k), moveFrom: cu => { UI.xfer = { from: cu }; trigger('transfer'); }, dailyDetails, haveDetails, debtDetails, editTx, essExtra, paidToggle, settleItem, openEss, rebalance, logSpend, wait7,
   stats: analyticsData, essHeld, toast, replayNow: () => replay(S, rate), setLeft: (id, v) => { const undo = JSON.stringify(S); setDebtLeft(id, v); save(); render(); toast(L('اتحفظ', 'Saved'), undo); }, report: cycleReport, months: c => Object.keys(c.R.months).sort(), debtFree: debtFreeDate, recurs: recurList, recurDue, recurAct, fwdPath, funGoals, funSave, funPut, funBuy, funHeld, placeView, placeGo, places: () => places(), flowParts, flowDemo, moveNow, payPockets, payDebtNow, itemDue, payItemNow, undoTo, walletBals, inCur, debtFirst, debtNew, debtEdit, debtPop, dAvatar, dInst, dDate, dWhen, dPaid, holdingValue, holdingSave, setRate, receiptAdd, receiptGet, inside, offline, FILE, DKIND_N, netLine: () => AH, log: { filterTx, LH, csv: f => logCSV(S.tx, f, LH()) }, save, BX, itemFor, cycleStart: () => LH().cycleStart(),
   logIncome: (m, o) => flowIncome('side', m, o).catch(e => console.error(e)) });
 if (HOSTED && FILE.missing) firstRun();
