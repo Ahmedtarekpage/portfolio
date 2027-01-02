@@ -217,7 +217,7 @@ export async function gcal(req, res, sql) {
 
   if (act === "callback") {
     const st = verifyToken(String(q.state || ""));
-    const back = (why) => { res.statusCode = 302; res.setHeader("Location", "/time?gcal=" + why); return res.end(); };
+    const back = (why) => { res.statusCode = 302; res.setHeader("Location", "/time2?gcal=" + why); return res.end(); };
     if (!st || st.t !== "gcal") return back("expired");
     if (q.error || !q.code) return back("cancelled");
     const r = await fetch("https://oauth2.googleapis.com/token", {

@@ -55,6 +55,9 @@
   $("#langBtn").addEventListener("click", function () { try { localStorage.setItem("pt-lang", AR ? "en" : "ar"); } catch (e) {} location.reload(); });
 
   var token = new URLSearchParams(location.search).get("token") || decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
+  // a link pasted with the message after it ("…/c/<token> Hi Anfaal! …"): only the token, and the address is cleaned
+  var tok0 = token; token = ((token || "").trim().match(/^[A-Za-z0-9_-]+/) || [""])[0];
+  if (token && tok0 !== token && /^\/c\//.test(location.pathname)) try { history.replaceState(null, "", "/c/" + token + location.search + location.hash); } catch (e) {}
   // 👁 Ahmed's preview from his admin page (owner, 2026-12-21): the same page, read-only
   var PREVIEW = new URLSearchParams(location.search).has("preview");
   var base = "/api/share?token=" + encodeURIComponent(token) + (PREVIEW ? "&preview=1" : "");

@@ -223,7 +223,7 @@
     var old = { finance: "/finance", now: "/now", goals: "/goals" }[n];
     if (old) return old;
     // one sign-in for every page: /time, /desk, /dashboard… send you here and get you back, hash and all
-    return /^\/(time|desk|dashboard|finance|now|goals|estate)(?:[/?#]|$)/.test(n) && !/[\\]|\/\//.test(n) ? n : "";
+    return /^\/(time2?|desk|dashboard|finance|now|goals|estate)(?:[/?#]|$)/.test(n) && !/[\\]|\/\//.test(n) ? n : "";
   })(new URLSearchParams(location.search).get("next"));
 
   function boot() {

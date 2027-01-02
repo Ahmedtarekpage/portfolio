@@ -31,14 +31,15 @@
     ["home", "Home", "الرئيسية", "/admin"],
     ["now", "Now", "دلوقتي", "/now"],
     ["clients", "Clients", "العملاء", "/admin#clients"],
-    ["time", "Time", "الوقت", "/time", [["today", "Today", "النهارده"], ["week", "My week", "أسبوعي"], ["life", "My year", "سنتي"], ["quarter", "Quarter", "ربع السنة"],
-      ["plan", "Plan", "الخطة"], ["days", "Days", "الأيام"], ["analytics", "Analytics", "التحليلات"], ["focus", "Focus", "تركيز"], ["ideas", "Ideas", "الأفكار"]]],
+    // (owner, 2027-01-02) Time is the 18 Nov 2026 page again (Today · Quarter · Focus · Days); the newer one, with My week
+    // and the year plan, stays at /time2
+    ["time", "Time", "الوقت", "/time", [["now", "Now", "دلوقتي", "/time#now"], ["week", "My week", "أسبوعي", "/time#week"], ["life", "My year", "سنتي", "/time2#life"]]],
     ["desk", "Product desk", "مكتب المنتجات", "/desk", [["today", "Today", "النهارده"], ["fix", "Fix day", "يوم التصليح"], ["later", "Later", "بعدين"], ["numbers", "Numbers", "الأرقام"],
       ["done", "Done", "خلصت"], ["products", "Products", "المنتجات"], ["rules", "Rules", "القواعد"]]],
     ["finance", "Finance", "الفلوس", "/finance"],
     ["site", "Site content", "محتوى الموقع", "/dashboard", [["content", "Content", "المحتوى"], ["media", "Media library", "مكتبة الوسائط"], ["news", "Newsletter", "النشرة"], ["visits", "Visitors", "الزوّار"]]],
   ];
-  var PAGE = { "/admin": "home", "/time": "time", "/desk": "desk", "/dashboard": "site" }[location.pathname.replace(/\.html$/, "").replace(/\/$/, "")] || "";
+  var PAGE = { "/admin": "home", "/time": "time", "/time2": "time", "/desk": "desk", "/dashboard": "site" }[location.pathname.replace(/\.html$/, "").replace(/\/$/, "")] || "";
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
 
   var open = {};
@@ -47,7 +48,7 @@
   var side = document.createElement("aside");
   side.className = "t-side"; side.id = "side";
   side.setAttribute("aria-label", "Places"); side.setAttribute("data-ar-aria-label", "الأماكن");
-  var html = '<div class="t-side__year"><span id="sideYear"></span><a class="t-side__word" id="sideWord" href="/time#life" title="Your word for the year" data-ar-title="كلمتك للسنة"></a>' +
+  var html = '<div class="t-side__year"><span id="sideYear"></span><a class="t-side__word" id="sideWord" href="/time2#life" title="Your word for the year" data-ar-title="كلمتك للسنة"></a>' +
     '<button type="button" class="t-side__close" data-side-close aria-label="Close" data-ar-aria-label="اقفل">×</button></div><nav class="t-side__nav">';
   PLACES.forEach(function (p) {
     // the page you are on opens its parts, and that is kept: the bar then looks the same on every page and nothing
@@ -59,7 +60,7 @@
       '<a class="t-side__item" href="' + p[3] + '" data-key="' + p[0] + '">' + I(IC[p[0]]) + '<span data-ar="' + esc(p[2]) + '">' + esc(p[1]) + "</span></a>" +
       (kids ? '<button type="button" class="t-side__chev" data-toggle="' + p[0] + '" aria-expanded="' + !!isOpen + '" aria-label="' + esc(p[1]) + '">' + I(IC.chev) + "</button>" : "") + "</div>";
     if (kids) html += '<div class="t-side__kids"><div>' + kids.map(function (k) {
-      return '<a class="t-side__kid" href="' + p[3] + "#" + k[0] + '" data-key="' + p[0] + '" data-part="' + k[0] + '"><span data-ar="' + esc(k[2]) + '">' + esc(k[1]) + "</span></a>";
+      return '<a class="t-side__kid" href="' + (k[3] || p[3] + "#" + k[0]) + '" data-key="' + p[0] + '" data-part="' + k[0] + '"><span data-ar="' + esc(k[2]) + '">' + esc(k[1]) + "</span></a>";
     }).join("") + "</div></div>";
     html += "</div>";
   });
@@ -195,7 +196,7 @@
   if (HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules")) {
     var s = document.createElement("script");
     s.type = "speculationrules";
-    s.textContent = JSON.stringify({ prefetch: [{ source: "list", urls: ["/admin", "/time", "/desk", "/dashboard", "/now", "/finance"], eagerness: "moderate" }] });
+    s.textContent = JSON.stringify({ prefetch: [{ source: "list", urls: ["/admin", "/time", "/time2", "/desk", "/dashboard", "/now", "/finance"], eagerness: "moderate" }] });
     document.head.appendChild(s);
   }
 

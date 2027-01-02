@@ -86,7 +86,9 @@ export default withErrors(async (req, res) => {
   // a client's own calendar feed, by its own key (50): /api/share?cal=<key>
   if (req.query.cal !== undefined && req.method === "GET") return clientCalendar(req, res, await db());
 
-  const token = String(req.query.token || "");
+  // (2027-01-02) a link pasted with the message after it ("…/c/<token> Hi Anfaal! …") still opens: the token is its
+  // first run of URL-safe letters (tokens are base64url), the rest is left out
+  const token = (String(req.query.token || "").trim().match(/^[A-Za-z0-9_-]+/) || [""])[0];
   if (token.length < 16) return json(res, 404, { error: "Invalid link" });
 
   const sql = await db();
