@@ -23,3 +23,41 @@
     if (b) b.click();
   });
 })();
+
+/* (owner, 2027-01-02) the tabs are put in any order by dragging them (mouse, or a finger held a moment on the phone);
+   the order is kept on this device */
+(function () {
+  var bar = document.getElementById("tabbar"); if (!bar) return;
+  var KEY = "time-tab-order";
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || "[]"); saved.forEach(function (k) { var b = bar.querySelector('[data-tab="' + k + '"]'); if (b) bar.appendChild(b); }); } catch (e) {}
+  // a tab that is new since the order was saved stays where the page put it
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify([].map.call(bar.querySelectorAll(".tab"), function (b) { return b.dataset.tab; }))); } catch (e) {} }
+  var drag = null, moved = false, hold = null, sx = 0, sy = 0;
+  bar.addEventListener("pointerdown", function (e) {
+    var b = e.target.closest(".tab"); if (!b || e.button > 0) return;
+    sx = e.clientX; sy = e.clientY; moved = false;
+    var start = function () { drag = b; b.classList.add("is-drag"); bar.classList.add("is-sorting"); try { b.setPointerCapture(e.pointerId); } catch (x) {} if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {} };
+    if (e.pointerType === "mouse") drag = null, hold = b; else hold = setTimeout(start, 350);
+    bar._start = start;
+  });
+  bar.addEventListener("pointermove", function (e) {
+    if (!drag && hold && typeof hold !== "number" && Math.hypot(e.clientX - sx, e.clientY - sy) > 6) { bar._start(); hold = null; }
+    if (typeof hold === "number" && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) { clearTimeout(hold); hold = null; }
+    if (!drag) return;
+    e.preventDefault(); moved = true;
+    var over = document.elementFromPoint(e.clientX, e.clientY), t = over && over.closest && over.closest("#tabbar .tab");
+    if (!t || t === drag) return;
+    var r = t.getBoundingClientRect(), after = r.top + r.height < e.clientY ? true : r.bottom < e.clientY ? true : e.clientY < r.top ? false : e.clientX > r.left + r.width / 2;
+    bar.insertBefore(drag, after ? t.nextSibling : t);
+  });
+  function end() {
+    if (typeof hold === "number") clearTimeout(hold); hold = null;
+    if (!drag) return;
+    drag.classList.remove("is-drag"); bar.classList.remove("is-sorting"); drag = null;
+    if (moved) { keep(); bar._justMoved = Date.now(); }
+  }
+  bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
+  // a drag is not a tap: the tab under the finger does not open
+  bar.addEventListener("click", function (e) { if (bar._justMoved && Date.now() - bar._justMoved < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+  bar.addEventListener("contextmenu", function (e) { if (e.target.closest(".tab")) e.preventDefault(); });
+})();

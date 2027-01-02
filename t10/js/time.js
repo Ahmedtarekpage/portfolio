@@ -39,7 +39,7 @@
     return fetch(path, init).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) {
-          if (r.status === 401 && path.indexOf("action=me") === -1) show("view-login");
+          if (r.status === 401 && path.indexOf("action=me") === -1) { window.__t401 = true; try { localStorage.removeItem("time-authed"); } catch (e) {} show("view-login"); }
           throw new Error(data.error || T("Request failed (" + r.status + ")", "الطلب فشل (" + r.status + ")"));
         }
         return data;
@@ -783,9 +783,15 @@
 
   /* ---------------- auth ---------------- */
 
+  // (2027-01-02, speed) signed in last time on this device: the day starts loading at once, beside the sign-in check
+  var booted = false;
   function boot() {
+    var was = false; try { was = localStorage.getItem("time-authed") === "1"; } catch (e) {}
+    if (was) { booted = true; initApp(); }
     api("/api/auth?action=me").then(function (me) {
-      if (me.authed) return initApp();
+      try { if (me.authed) localStorage.setItem("time-authed", "1"); else localStorage.removeItem("time-authed"); } catch (e) {}
+      if (me.authed) return booted ? null : initApp();
+      window.__t401 = true;
       show(me.hasCredentials ? "view-login" : "view-setup");
     }).catch(function (e) {
       show("view-login");
@@ -830,18 +836,22 @@
   });
 
   $("#btnLogout").addEventListener("click", function () {
+    try { localStorage.removeItem("time-authed"); } catch (e) {}
     api("/api/auth?action=logout", { method: "POST", body: {} }).then(function () { show("view-login"); });
   });
 
   /* ---------------- boot the app shell ---------------- */
 
   function initApp() {
+    window.__t401 = false;
     show("view-loading");
     $("#dayPicker").value = state.currentDate;
     var savedTab = (function () { try { return localStorage.getItem("time-tab"); } catch (e) { return null; } })();
     showTab(savedTab && document.querySelector('.tabpanel[data-tabpanel="' + savedTab + '"]') ? savedTab : "today");
     startCountdownTimer();
-    Promise.all([loadQuarters(), loadDay(state.currentDate), loadHistory()])
+    // (2027-01-02, speed) the page shows as soon as the day is in; the quarters and the history follow
+    var dayIn = loadDay(state.currentDate).then(function () { if (!window.__t401) show("view-app"); }, function () {});
+    Promise.all([loadQuarters(), dayIn, loadHistory()])
       .then(function () {
         show("view-app");
         var activeTab = document.querySelector("#tabbar .tab--active");
@@ -853,7 +863,7 @@
         if ((activeTab && activeTab.dataset.tab === "focus") || pomo.run) loadPomodoros();
         loadGamification();
       })
-      .catch(function (e) { toast(e.message, true); show("view-app"); });
+      .catch(function (e) { if (window.__t401) return; toast(e.message, true); show("view-app"); });
   }
 
   /* ---------------- today: to-do list ---------------- */

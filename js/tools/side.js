@@ -33,7 +33,7 @@
     ["clients", "Clients", "العملاء", "/admin#clients"],
     // (owner, 2027-01-02) Time is the 18 Nov 2026 page again (Today · Quarter · Focus · Days); the newer one, with My week
     // and the year plan, stays at /time2
-    ["time", "Time", "الوقت", "/time", [["now", "Now", "دلوقتي", "/time#now"], ["week", "My week", "أسبوعي", "/time#week"], ["life", "My year", "سنتي", "/time2#life"]]],
+    ["time", "Time", "الوقت", "/time"],   // (owner, 2027-01-02) one tap opens Time, no list under it
     ["desk", "Product desk", "مكتب المنتجات", "/desk", [["today", "Today", "النهارده"], ["fix", "Fix day", "يوم التصليح"], ["later", "Later", "بعدين"], ["numbers", "Numbers", "الأرقام"],
       ["done", "Done", "خلصت"], ["products", "Products", "المنتجات"], ["rules", "Rules", "القواعد"]]],
     ["finance", "Finance", "الفلوس", "/finance"],
