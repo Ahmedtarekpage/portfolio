@@ -38,7 +38,7 @@
   <link rel="stylesheet" href="/t10/css/time.css?v=1" />
   <link rel="stylesheet" href="/t10/css/go.css?v=1" />
   <script src="/vendor/simplewebauthn-browser-13.1.0.umd.min.js" defer></script>
-  <link rel="stylesheet" href="/t10/css/tabs-now.css?v=2" />
+  <link rel="stylesheet" href="/t10/css/tabs-now.css?v=4" />
 </head>
 <body>
 
@@ -108,7 +108,7 @@
         </div>
 
         <div class="countdown" id="goalCounter">
-          <span class="countdown__label"><span data-ar="💰 الوقت الباقي عشان توصل $500K في السنة عند سن">💰 Time left to hit $500K/yr by age</span> <input type="number" id="goalAgeInput" class="countdown__year-input" min="1" max="149" step="1" title="Target age" data-ar-title="السن المستهدف" /></span>
+          <span class="countdown__label"><span id="goalAmtText">💰 Time left to hit $500K/yr by age</span> <input type="number" id="goalAgeInput" class="countdown__year-input" min="1" max="149" step="1" title="Target age" data-ar-title="السن المستهدف" /></span>
           <div class="countdown__units">
             <div class="countdown__unit"><span class="countdown__value" id="goalYears">00</span><span class="countdown__unit-label" data-ar="سنة">yrs</span></div>
             <div class="countdown__unit"><span class="countdown__value" id="goalMonths">00</span><span class="countdown__unit-label" data-ar="شهر">mo</span></div>
@@ -148,10 +148,12 @@
 
       <div class="card">
         <details class="section-collapse milestone-ladder">
-          <summary data-ar="🪜 الخطوات لحد $500K في السنة">🪜 Milestones to $500K/yr</summary>
+          <summary id="ladderTitle">🪜 Milestones to $500K/yr</summary>
           <div class="section-collapse__body">
             <!-- the pace line is written by the script: the steps are spread
                  between today and the age target above (owner, 2026-10-17) -->
+            <!-- (owner, 2027-01-02) the goal a year is his to change; the ladder halves down from it -->
+            <label class="milestone-goal"><span data-ar="🎯 الهدف في السنة: $">🎯 Goal a year: $</span><input type="number" id="goalAmountInput" min="1000" max="100000000" step="1000" inputmode="numeric" title="Goal a year in dollars" data-ar-title="الهدف في السنة بالدولار" /></label>
             <p class="muted" id="milestonePace" style="margin:0 0 10px"></p>
             <p class="milestone-total muted"><span data-ar="💵 إجمالي اللي دخل في كل الخطوات:">💵 Total entered across all milestones:</span> <b id="milestoneTotalAmount">$0</b></p>
             <div class="milestone-list" id="milestoneList"></div>
@@ -177,6 +179,16 @@
 
       <!-- ---- Today ---- -->
       <section class="tabpanel" data-tabpanel="today">
+      <!-- (owner, 2027-01-02) the 3 parts of the day from today's Today: a tap opens that part (/time2, only that part) -->
+      <div class="t10-parts" role="group" aria-label="The 3 parts of the day" data-ar-aria-label="أجزاء اليوم التلاتة">
+        <button type="button" class="t10-part t10-part--m" data-part="m"><span class="t10-part__ico" aria-hidden="true">🌅</span><b data-ar="روتين الصبح">Morning routine</b><small data-ar="افتح ←">Open →</small></button>
+        <button type="button" class="t10-part t10-part--w" data-part="w"><span class="t10-part__ico" aria-hidden="true">💼</span><b data-ar="الشغل">Work</b><small data-ar="افتح ←">Open →</small></button>
+        <button type="button" class="t10-part t10-part--f" data-part="f"><span class="t10-part__ico" aria-hidden="true">🏡</span><b data-ar="الوقت الحر">Free time</b><small data-ar="افتح ←">Open →</small></button>
+      </div>
+      <dialog class="t10-partdlg" id="partDialog" aria-labelledby="partDialogTitle">
+        <div class="t10-partdlg__head"><h2 id="partDialogTitle"></h2><button type="button" class="iconbtn" id="partDialogClose" aria-label="Close" data-ar-aria-label="اقفل">✕</button></div>
+        <iframe class="t10-partdlg__frame" title="The part of the day" data-ar-title="جزء اليوم"></iframe>
+      </dialog>
       <div class="card">
         <div class="card__head">
           <h2 data-ar="مهام النهارده">Today's to-do</h2>
@@ -810,7 +822,7 @@
   <script src="/t10/js/theme.js?v=1"></script>
   <script src="/t10/js/go.js?v=1"></script>
   <script src="/t10/js/chart.js?v=1"></script>
-  <script src="/t10/js/time.js?v=2"></script>
-  <script src="/t10/js/tabs-now.js?v=4"></script>
+  <script src="/t10/js/time.js?v=3"></script>
+  <script src="/t10/js/tabs-now.js?v=5"></script>
 </body>
 </html>

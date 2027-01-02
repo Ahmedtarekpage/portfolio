@@ -61,3 +61,19 @@
   bar.addEventListener("click", function (e) { if (bar._justMoved && Date.now() - bar._justMoved < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
   bar.addEventListener("contextmenu", function (e) { if (e.target.closest(".tab")) e.preventDefault(); });
 })();
+
+/* (owner, 2027-01-02) the 3 parts of the day (morning, work, free time): a tap opens that part of
+   today's Today in a popup (/time2 shows only that part; js/tools/embed.js) */
+(function () {
+  var dlg = document.getElementById("partDialog"); if (!dlg) return;
+  var f = dlg.querySelector("iframe"), h = document.getElementById("partDialogTitle");
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest(".t10-part"); if (!b) return;
+    h.textContent = b.querySelector(".t10-part__ico").textContent + " " + b.querySelector("b").textContent;
+    var src = "/time2?embed=1&part=" + b.dataset.part + "#today";
+    if (f.getAttribute("src") !== src) f.setAttribute("src", src);
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+  });
+  document.getElementById("partDialogClose").addEventListener("click", function () { dlg.close(); });
+  dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });   // a tap outside the popup
+})();

@@ -6,3 +6,26 @@
 #tabbar.is-sorting .tab { touch-action: none; }
 #tabbar .tab.is-drag { opacity: 0.85; transform: scale(1.06); box-shadow: 0 10px 24px -8px rgba(30, 40, 80, 0.45); cursor: grabbing; z-index: 2; position: relative; }
 @media (prefers-reduced-motion: reduce) { #tabbar .tab.is-drag { transform: none; } }
+/* the 3 parts of the day at the top of Today; each opens in a popup */
+.t10-parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 14px; }
+.t10-part { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 92px; padding: 12px 14px; border: 0; border-radius: 16px; cursor: pointer; text-align: start; color: #1d2333; font: inherit;
+  box-shadow: 0 6px 18px -10px rgba(30, 40, 80, 0.45); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.t10-part:hover { transform: translateY(-2px); box-shadow: 0 10px 22px -10px rgba(30, 40, 80, 0.5); }
+.t10-part:active { transform: scale(0.98); }
+.t10-part__ico { font-size: 1.9rem; line-height: 1; margin-bottom: 4px; }
+.t10-part b { font-size: 0.98rem; }
+.t10-part small { opacity: 0.7; font-size: 0.78rem; }
+.t10-part--m { background: linear-gradient(135deg, #ffe3b3, #ffc7a1); }
+.t10-part--w { background: linear-gradient(135deg, #cfe2ff, #b9d0ff); }
+.t10-part--f { background: linear-gradient(135deg, #d4f3dc, #b8e8c8); }
+@media (max-width: 520px) { .t10-parts { gap: 8px; } .t10-part { min-height: 84px; padding: 10px; } .t10-part b { font-size: 0.86rem; } .t10-part small { display: none; } }
+@media (prefers-reduced-motion: reduce) { .t10-part, .t10-part:hover, .t10-part:active { transition: none; transform: none; } }
+.t10-partdlg { position: fixed; inset: 0; margin: auto; max-width: none; max-height: none; width: min(720px, calc(100vw - 16px)); height: min(86vh, 900px); padding: 0; border: 0; border-radius: 18px; overflow: hidden; background: var(--bg, #fff); color: inherit; }
+.t10-partdlg[open] { display: flex; flex-direction: column; }
+.t10-partdlg::backdrop { background: rgba(15, 20, 35, 0.5); }
+.t10-partdlg__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgba(127, 127, 127, 0.2); }
+.t10-partdlg__head h2 { margin: 0; font-size: 1.05rem; }
+.t10-partdlg__frame { flex: 1; width: 100%; border: 0; background: transparent; }
+/* the goal a year, above the ladder */
+.milestone-goal { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 10px; font-weight: 700; }
+.milestone-goal input { width: 9.5em; padding: 6px 10px; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 10px; font: inherit; background: transparent; color: inherit; }

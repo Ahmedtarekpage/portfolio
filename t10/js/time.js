@@ -361,7 +361,31 @@
      five-month cadence carries the ladder forward instead. */
 
   var MILESTONE_HALVINGS = 9;
-  var MILESTONE_TARGET = 500000;
+  /* (owner, 2027-01-02) the goal a year is his to change (it was $500K fixed); kept on this device like the age */
+  var MILESTONE_TARGET = (function () { try { var v = parseInt(localStorage.getItem("time-goal-amount"), 10); if (v >= 1000 && v <= 1e8) return v; } catch (e) {} return 500000; })();
+  // $500K, $1.2M, $977
+  function fmtShort(v) {
+    if (v >= 1e6) return "$" + (Math.round(v / 1e5) / 10) + "M";
+    if (v >= 1e4) return "$" + Math.round(v / 1e3) + "K";
+    return "$" + Math.round(v).toLocaleString("en-US");
+  }
+  function lowest() { return MILESTONE_TARGET / Math.pow(2, MILESTONE_HALVINGS); }
+  function paintGoalTexts() {
+    var g = fmtShort(MILESTONE_TARGET), a = $("#goalAmtText"), l = $("#ladderTitle"), i = $("#goalAmountInput");
+    if (a) a.textContent = T("💰 Time left to hit " + g + "/yr by age", "💰 الوقت الباقي عشان توصل " + g + " في السنة عند سن");
+    if (l) l.textContent = T("🪜 Milestones to " + g + "/yr", "🪜 الخطوات لحد " + g + " في السنة");
+    if (i && document.activeElement !== i) i.value = MILESTONE_TARGET;
+  }
+  paintGoalTexts();
+  var goalAmountInput = $("#goalAmountInput");
+  if (goalAmountInput) goalAmountInput.addEventListener("change", function () {
+    var v = Math.round(Number(goalAmountInput.value));
+    if (!(v >= 1000 && v <= 1e8)) { goalAmountInput.value = MILESTONE_TARGET; toast(T("Pick a number from $1,000 to $100M", "اختار رقم من $1,000 لـ $100M")); return; }
+    MILESTONE_TARGET = v;
+    try { localStorage.setItem("time-goal-amount", String(v)); } catch (e) {}
+    paintGoalTexts(); renderMilestones(); updateNextMilestoneCounter();
+    toast(T("Goal updated ✓", "الهدف اتحدّث ✓"));
+  });
   var MILESTONE_MONTHS_PER_DOUBLING = 5;
 
   function buildMilestones() {
@@ -394,21 +418,21 @@
     var deadline = new Date(GOAL_DATE.getFullYear(), GOAL_DATE.getMonth(), GOAL_DATE.getDate());
     var age = GOAL_DATE.getFullYear() - BIRTH_DATE.getFullYear();
     if (deadline <= today) {
-      return T("Halved down from $500K to ~$976, " + MILESTONE_HALVINGS + " steps. The age " + age +
+      return T("Halved down from " + fmtShort(MILESTONE_TARGET) + " to ~" + fmtShort(lowest()) + ", " + MILESTONE_HALVINGS + " steps. The age " + age +
         " date has gone by, so the ladder keeps a " + MILESTONE_MONTHS_PER_DOUBLING +
         "-month pace from today. Check one off once you've actually reached it.",
-        "متقسّمة بالنص من $500K لحد ~$976، " + MILESTONE_HALVINGS + " خطوات. تاريخ سن " + age +
+        "متقسّمة بالنص من " + fmtShort(MILESTONE_TARGET) + " لحد ~" + fmtShort(lowest()) + "، " + MILESTONE_HALVINGS + " خطوات. تاريخ سن " + age +
         " عدّى، فالسلّم ماشي بمعدل خطوة كل " + MILESTONE_MONTHS_PER_DOUBLING +
         " شهور من النهارده. علّم على الخطوة لما توصلها فعلاً.");
     }
     var weeks = Math.max(1, Math.round((deadline - today) / 604800000 / (MILESTONE_HALVINGS + 1)));
     var every = weeks >= 9 ? I18N.N(Math.round(weeks / 4.345), "month", "months", ["شهر", "شهرين", "شهور", "شهر"]) : I18N.N(weeks, "week", "weeks", ["أسبوع", "أسبوعين", "أسابيع", "أسبوع"]);
     var deadlineLabel = deadline.toLocaleDateString(I18N.loc("en-GB"), { day: "numeric", month: "short", year: "numeric" });
-    return T("Halved down from $500K to ~$976 — doubling every " + every + ", " + MILESTONE_HALVINGS +
+    return T("Halved down from " + fmtShort(MILESTONE_TARGET) + " to ~" + fmtShort(lowest()) + " — doubling every " + every + ", " + MILESTONE_HALVINGS +
       " times in a row, the last landing on your " + age + "th birthday (" +
       deadlineLabel +
       "). Check one off once you've actually reached it.",
-      "متقسّمة بالنص من $500K لحد ~$976 — بتتضاعف كل " + every + "، " + MILESTONE_HALVINGS +
+      "متقسّمة بالنص من " + fmtShort(MILESTONE_TARGET) + " لحد ~" + fmtShort(lowest()) + " — بتتضاعف كل " + every + "، " + MILESTONE_HALVINGS +
       " مرات ورا بعض، وآخر واحدة في عيد ميلادك رقم " + age + " (" +
       deadlineLabel +
       "). علّم على الخطوة لما توصلها فعلاً.");
@@ -1762,7 +1786,7 @@
     { id: "pomo-day", icon: "💯", name: T("A full ten-block day", "يوم كامل بعشر بلوكات"), goal: 1, of: function (s) { return s.focusFullDays; }, unit: T("days", "يوم") },
     { id: "pomo-100", icon: "🧘", name: T("100 focus blocks", "100 بلوك تركيز"), goal: 100, of: function (s) { return s.focusBlocks; }, unit: T("blocks", "بلوك") },
     { id: "milestone-1", icon: "🪜", name: T("First money milestone", "أول محطة فلوس"), goal: 1, of: function (s) { return s.milestonesChecked; }, unit: T("rungs", "محطة") },
-    { id: "milestone-half", icon: "💰", name: T("Halfway up to $500K", "نص الطريق لـ $500K"), goal: 5, of: function (s) { return s.milestonesChecked; }, unit: T("rungs", "محطة") },
+    { id: "milestone-half", icon: "💰", name: T("Halfway up to " + fmtShort(MILESTONE_TARGET), "نص الطريق لـ " + fmtShort(MILESTONE_TARGET)), goal: 5, of: function (s) { return s.milestonesChecked; }, unit: T("rungs", "محطة") },
     { id: "cycle-1", icon: "🎖️", name: T("One 5-month cycle kept", "دورة 5 شهور كاملة"), goal: 1, of: function (s) { return s.cyclesCompleted; }, unit: T("cycles", "دورة") },
     { id: "cycle-2", icon: "🏅", name: T("Ten months kept", "عشر شهور التزام"), goal: 2, of: function (s) { return s.cyclesCompleted; }, unit: T("cycles", "دورة") },
     { id: "cycle-4", icon: "🏆", name: T("A year kept", "سنة التزام"), goal: 4, of: function (s) { return s.cyclesCompleted; }, unit: T("cycles", "دورة") },
